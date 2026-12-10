@@ -99,6 +99,8 @@ const els = {
   sourcePill: document.getElementById('source-pill'),
   sourceNote: document.getElementById('source-note'),
   engLiveMeta: document.getElementById('eng-live-meta'),
+  modeSwitch: document.getElementById('mode-switch'),
+  engScenarioRow: document.getElementById('eng-scenario-row'),
   btnModeMock: document.getElementById('btn-mode-mock'),
   btnModeAh01: document.getElementById('btn-mode-ah01'),
   btnModeLive: document.getElementById('btn-mode-live'),
@@ -821,16 +823,23 @@ function initScenarioSelector() {
   els.scenarioSelect.value = mockTransport.scenarioId;
 }
 
+function shouldHideDesktopModeSwitch() {
+  return typeof window !== 'undefined' && Boolean(window.desktop) && window.desktop.devMode !== true;
+}
+
 function renderEngineeringDetails() {
   const isMock = ui.mode === DATA_MODE.MOCK;
   const isAh01 = ui.mode === DATA_MODE.AH01_REAL_READONLY;
   const isLive = ui.mode === DATA_MODE.HTTP_LIVE;
+  const hideModeSwitch = shouldHideDesktopModeSwitch();
 
+  els.modeSwitch?.classList.toggle('hidden', hideModeSwitch);
+  els.engScenarioRow?.classList.toggle('hidden', hideModeSwitch || !isMock);
   els.btnModeMock.classList.toggle('is-active', isMock);
   els.btnModeAh01.classList.toggle('is-active', isAh01);
   els.btnModeLive.classList.toggle('is-active', isLive);
-  els.scenarioSelectWrap.classList.toggle('hidden', !isMock);
-  els.btnResetScenario.classList.toggle('hidden', !isMock);
+  els.scenarioSelectWrap.classList.toggle('hidden', hideModeSwitch || !isMock);
+  els.btnResetScenario.classList.toggle('hidden', hideModeSwitch || !isMock);
 
   if (isAh01) {
     els.sourcePill.textContent = 'AH-01 历史样本实证 · 只读映射';

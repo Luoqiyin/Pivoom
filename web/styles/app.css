@@ -86,11 +86,15 @@ textarea {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .sim-select-label {
   color: #463a66;
   font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .sim-select {
@@ -101,6 +105,9 @@ textarea {
   color: var(--ink-primary);
   font-size: 12.5px;
   cursor: pointer;
+  min-width: 0;
+  max-width: 100%;
+  text-overflow: ellipsis;
 }
 
 .btn-ghost-xs {
@@ -1937,6 +1944,11 @@ textarea {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+.eng-details__body .mode-switch.hidden,
+.eng-scenario-row.hidden {
+  display: none;
 }
 
 .eng-scenario-row {
