@@ -203,6 +203,47 @@ textarea {
   display: block;
 }
 
+/* 图标动效（规范见设计稿 定稿优化-猪咪狸/说明.md）：门扇绕左侧门轴转。
+   托盘和任务栏只换静态图，动画只用在这里。 */
+.space-mark__icon .door-leaf {
+  transform-box: fill-box;
+  transform-origin: left center;
+  transition: transform 180ms ease-out;
+  animation: door-open 650ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.space-mark:hover .door-leaf {
+  transform: scaleX(1.07) skewY(-2deg);
+  transition: transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.space-mark:active .door-leaf {
+  transform: scaleX(0.92);
+  transition: transform 110ms ease-in;
+}
+
+.space-mark.is-connecting .door-leaf {
+  animation: door-breathe 1600ms ease-in-out infinite;
+}
+
+@keyframes door-open {
+  from { transform: scaleX(0.18); opacity: 0.72; }
+  to { transform: scaleX(1); opacity: 1; }
+}
+
+@keyframes door-breathe {
+  0%, 100% { transform: scaleX(1); }
+  50% { transform: scaleX(0.84); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .space-mark__icon .door-leaf,
+  .space-mark.is-connecting .door-leaf {
+    animation: none;
+    transition: none;
+  }
+}
+
 .topbar__title-row {
   display: flex;
   align-items: center;

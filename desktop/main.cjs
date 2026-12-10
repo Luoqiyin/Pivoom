@@ -22,6 +22,7 @@ protocol.registerSchemesAsPrivileged([
 
 let win = null
 let tray = null
+let coreReady = Promise.resolve({ ok: false, error: 'not started' })
 let quitting = false
 const report = { consoleErrors: [], loadFailures: [] }
 
@@ -65,25 +66,53 @@ function serveUi(request) {
   }))
 }
 
-// Tray states: normal / unread / attention (needs the user) / stopped (core not running).
-const TRAY_STATES = ['normal', 'unread', 'attention', 'stopped']
-let trayState = 'normal'
+// Tray states: normal / unread / attention (needs the user) / connecting (core starting or
+// reconnecting) / stopped (core not running). Tray and taskbar only switch static images;
+// animation lives in the UI (see web/styles.css, .space-mark).
+const TRAY_STATES = ['normal', 'unread', 'attention', 'connecting', 'stopped']
+const TRAY_TIPS = {
+  normal: '枢间',
+  unread: '枢间 · 有未读消息',
+  attention: '枢间 · 有事项待你处理（点击查看）',
+  connecting: '枢间 · 正在唤醒本地核心…',
+  stopped: '枢间 · 核心未运行',
+}
+// Taskbar button overlay: unread gets a quiet dot, attention a red badge; the rest none.
+const OVERLAY = { unread: ['overlay-unread', '有未读消息'], attention: ['overlay-attention', '有事项待你处理'] }
+let trayState = 'connecting'
 
-function trayIcon(state) {
-  // Windows taskbar colour is approximated by the system dark/light setting.
-  const theme = nativeTheme.shouldUseDarkColors ? 'dark' : 'light'
+function loadIcon(name) {
   const image = nativeImage.createEmpty()
   for (const [size, scaleFactor] of [[16, 1], [32, 2]]) {
-    const file = path.join(ICON_DIR, `tray-${theme}-${state}-${size}.png`)
-    image.addRepresentation({ scaleFactor, buffer: fs.readFileSync(file) })
+    image.addRepresentation({ scaleFactor, buffer: fs.readFileSync(path.join(ICON_DIR, `${name}-${size}.png`)) })
   }
   return image
 }
 
-function setTrayState(state) {
+function trayIcon(state) {
+  // Windows taskbar colour is approximated by the system dark/light setting.
+  const theme = nativeTheme.shouldUseDarkColors ? 'dark' : 'light'
+  return loadIcon(`tray-${theme}-${state}`)
+}
+
+// detail: optional live text for the tooltip (member counts come from the core later).
+function setTrayState(state, detail) {
   if (!TRAY_STATES.includes(state)) throw new Error('unknown tray state: ' + state)
+  const previous = trayState
   trayState = state
-  if (tray) tray.setImage(trayIcon(state))
+  if (tray) {
+    tray.setImage(trayIcon(state))
+    tray.setToolTip(detail ? `枢间 · ${detail}` : TRAY_TIPS[state])
+  }
+  if (win && process.platform === 'win32') {
+    const overlay = OVERLAY[state]
+    win.setOverlayIcon(overlay ? loadIcon(overlay[0]) : null, overlay ? overlay[1] : '')
+    // Flash once per new attention, and only when the user is elsewhere; Windows flashes a few
+    // times then stays highlighted until the window is focused. Never loop it.
+    if (state === 'attention' && previous !== 'attention' && !win.isFocused()) win.flashFrame(true)
+    if (state !== 'attention') win.flashFrame(false)
+  }
+  report.overlayByState = { ...(report.overlayByState || {}), [state]: OVERLAY[state] ? OVERLAY[state][0] : null }
 }
 
 function showWindow() {
@@ -99,7 +128,7 @@ function createWindow() {
     height: 800,
     minWidth: 360,
     minHeight: 480,
-    show: !SELFTEST,
+    show: !SELFTEST || process.env.SHELL_SELFTEST_SHOW === '1',
     title: '枢间',
     icon: path.join(ICON_DIR, 'app-icon-256.png'),
     webPreferences: {
@@ -150,6 +179,7 @@ function createWindow() {
     event.preventDefault()
     win.hide()
   })
+  win.on('focus', () => win.flashFrame(false))
   win.on('closed', () => { win = null })
 
   win.loadURL('app://ui/index.html')
@@ -159,7 +189,7 @@ function createWindow() {
 function createTray() {
   tray = new Tray(trayIcon(trayState))
   nativeTheme.on('updated', () => tray.setImage(trayIcon(trayState)))
-  tray.setToolTip('枢间 PivotRoom')
+  tray.setToolTip(TRAY_TIPS[trayState])
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: '打开', click: showWindow },
     { type: 'separator' },
@@ -191,12 +221,16 @@ async function selftest() {
   report.nodeInRenderer = await win.webContents.executeJavaScript('typeof require')
   report.trayCreated = Boolean(tray)
   report.trayStates = TRAY_STATES.map((state) => { setTrayState(state); return state })
-  setTrayState('normal')
+  report.tooltipNormal = (setTrayState('normal'), TRAY_TIPS.normal)
+  // Topbar icon motion: the door leaf opens on load and breathes while reconnecting.
+  report.doorLeaf = await win.webContents.executeJavaScript("(() => { const m = document.querySelector('.space-mark'); const e = m && m.querySelector('.door-leaf'); if (!e) return null; const cs = getComputedStyle(e); const leafW = Math.round(e.getBoundingClientRect().width * 10) / 10; const frameW = Math.round(m.querySelector('path').getBoundingClientRect().width * 10) / 10; const out = { load: cs.animationName, transformAfterLoad: cs.transform, leafW, frameW }; m.classList.add('is-connecting'); out.connecting = getComputedStyle(e).animationName; m.classList.remove('is-connecting'); return out })()")
+  // Leaving the connecting state replays the door opening; let it finish before the screenshot.
+  await new Promise((resolve) => setTimeout(resolve, 900))
   report.devMode = await win.webContents.executeJavaScript('window.desktop.devMode')
   // P5: is localStorage under app://ui kept between launches?
   report.storagePreviousRun = await win.webContents.executeJavaScript("localStorage.getItem('shell-probe')")
   await win.webContents.executeJavaScript("localStorage.setItem('shell-probe', String(Date.now()))")
-  report.core = await runCoreCheck()
+  report.core = await coreReady
   // Working set of all app processes (KB), as reported by Electron.
   const metrics = app.getAppMetrics()
   report.memory = {
@@ -218,6 +252,9 @@ if (!app.requestSingleInstanceLock()) {
     protocol.handle('app', serveUi)
     createWindow()
     createTray()
+    // Tray starts as connecting; the core check decides normal or stopped.
+    coreReady = runCoreCheck()
+    coreReady.then((r) => setTrayState(r && r.ok ? 'normal' : 'stopped'))
     if (SELFTEST) selftest().catch((error) => {
       fs.mkdirSync(OUT_DIR, { recursive: true })
       fs.writeFileSync(path.join(OUT_DIR, 'selftest.json'), JSON.stringify({ ...report, fatal: String(error) }, null, 2))

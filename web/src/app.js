@@ -678,6 +678,7 @@ function trackConnection() {
     return;
   }
   const offline = isOffline();
+  document.querySelector('.space-mark')?.classList.toggle('is-connecting', offline);
   const queued = currentOutbox()?.size || 0;
   if (ui.wasOffline === false && offline) {
     showToast('连接已断开，新发消息会先排队');
