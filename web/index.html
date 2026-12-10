@@ -44,6 +44,8 @@
 
         <!-- 底部输入与草稿区 -->
         <footer class="composer-wrap" aria-label="消息与本机草稿输入区">
+          <!-- 轻量非阻塞提示 Toast（锚定在聊天区输入框上方居中，绝不压住消息气泡） -->
+          <div class="toast-region" id="toast-region" aria-live="polite"></div>
           <!-- 跳到最新：不在底部时出现；有新消息时只显示条数 -->
           <button type="button" class="jump-latest hidden" id="jump-latest" aria-label="跳到最新消息">↓</button>
           <!-- 待发队列（独立在编辑区上方，与下方未点发送的本机草稿/引用清晰分界） -->
@@ -144,9 +146,6 @@
       </aside>
     </div>
   </div>
-
-  <!-- 轻量非阻塞提示 Toast（顶部居中，不遮挡发送按钮与抽屉） -->
-  <div class="toast-region" id="toast-region" aria-live="polite"></div>
 
   <script type="module" src="./src/app.js"></script>
 </body>
