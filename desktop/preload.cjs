@@ -5,4 +5,6 @@ const { contextBridge } = require('electron')
 
 contextBridge.exposeInMainWorld('desktop', Object.freeze({
   shell: 'electron',
+  // true only when the shell was started in developer mode (SHELL_DEV=1); the UI hides engineering switches otherwise.
+  devMode: process.argv.includes('--desktop-dev-mode'),
 }))

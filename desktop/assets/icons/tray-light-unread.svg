@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16">
+  <defs>
+    <mask id="m">
+      <rect width="16" height="16" fill="white"/>
+      <circle cx="12.8" cy="3.2" r="3.4" fill="black"/>
+    </mask>
+  </defs>
+  <g mask="url(#m)">
+    <path d="M 4.92 3.44 A 5.5 5.5 0 0 1 11.08 3.44" fill="none" stroke="#1E293B" stroke-width="2.1" stroke-linecap="round"/>
+    <path d="M 13.49 7.62 A 5.5 5.5 0 0 1 10.41 12.94" fill="none" stroke="#334155" stroke-width="2.1" stroke-linecap="round"/>
+    <path d="M 5.59 12.94 A 5.5 5.5 0 0 1 2.51 7.62" fill="none" stroke="#334155" stroke-width="2.1" stroke-linecap="round"/>
+    <circle cx="8" cy="8" r="2.3" fill="#D97706"/>
+  </g>
+  <circle cx="12.8" cy="3.2" r="2.5" fill="#0EA5E9"/>
+</svg>

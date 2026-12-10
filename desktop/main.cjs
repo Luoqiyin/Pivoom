@@ -4,13 +4,16 @@
 // SHELL_SELFTEST=1 loads the UI, captures a screenshot, runs the core check, writes a report and quits.
 'use strict'
 
-const { app, BrowserWindow, Tray, Menu, nativeImage, protocol, net, shell, utilityProcess } = require('electron')
+const { app, BrowserWindow, Tray, Menu, nativeImage, nativeTheme, protocol, net, shell, utilityProcess } = require('electron')
 const path = require('node:path')
 const fs = require('node:fs')
 const { pathToFileURL } = require('node:url')
 
 const UI_ROOT = path.resolve(__dirname, '..', 'web')
 const SELFTEST = process.env.SHELL_SELFTEST === '1'
+// Developer mode shows the UI's engineering switches (mock / lab modes). Off in normal use.
+const DEV_MODE = process.env.SHELL_DEV === '1'
+const ICON_DIR = path.join(__dirname, 'assets', 'png')
 const OUT_DIR = path.join(__dirname, 'out')
 
 protocol.registerSchemesAsPrivileged([
@@ -62,22 +65,25 @@ function serveUi(request) {
   }))
 }
 
-// 16x16 placeholder tray icon (BGRA), replaced once the real icon is designed.
-function trayIcon() {
-  const size = 16
-  const buf = Buffer.alloc(size * size * 4)
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const i = (y * size + x) * 4
-      const d = Math.hypot(x - 7.5, y - 7.5)
-      const on = d < 7
-      buf[i] = on ? 0xd8 : 0
-      buf[i + 1] = on ? 0x8a : 0
-      buf[i + 2] = on ? 0x3b : 0
-      buf[i + 3] = on ? 0xff : 0
-    }
+// Tray states: normal / unread / attention (needs the user) / stopped (core not running).
+const TRAY_STATES = ['normal', 'unread', 'attention', 'stopped']
+let trayState = 'normal'
+
+function trayIcon(state) {
+  // Windows taskbar colour is approximated by the system dark/light setting.
+  const theme = nativeTheme.shouldUseDarkColors ? 'dark' : 'light'
+  const image = nativeImage.createEmpty()
+  for (const [size, scaleFactor] of [[16, 1], [32, 2]]) {
+    const file = path.join(ICON_DIR, `tray-${theme}-${state}-${size}.png`)
+    image.addRepresentation({ scaleFactor, buffer: fs.readFileSync(file) })
   }
-  return nativeImage.createFromBitmap(buf, { width: size, height: size })
+  return image
+}
+
+function setTrayState(state) {
+  if (!TRAY_STATES.includes(state)) throw new Error('unknown tray state: ' + state)
+  trayState = state
+  if (tray) tray.setImage(trayIcon(state))
 }
 
 function showWindow() {
@@ -95,11 +101,13 @@ function createWindow() {
     minHeight: 480,
     show: !SELFTEST,
     title: 'Agent Hub',
+    icon: path.join(ICON_DIR, 'app-icon-256.png'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
+      additionalArguments: DEV_MODE ? ['--desktop-dev-mode'] : [],
     },
   })
   win.removeMenu()
@@ -129,7 +137,8 @@ function createWindow() {
 }
 
 function createTray() {
-  tray = new Tray(trayIcon())
+  tray = new Tray(trayIcon(trayState))
+  nativeTheme.on('updated', () => tray.setImage(trayIcon(trayState)))
   tray.setToolTip('Agent Hub')
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: '打开', click: showWindow },
@@ -161,6 +170,12 @@ async function selftest() {
   report.preload = await win.webContents.executeJavaScript('typeof window.desktop === "object" ? window.desktop.shell : null')
   report.nodeInRenderer = await win.webContents.executeJavaScript('typeof require')
   report.trayCreated = Boolean(tray)
+  report.trayStates = TRAY_STATES.map((state) => { setTrayState(state); return state })
+  setTrayState('normal')
+  report.devMode = await win.webContents.executeJavaScript('window.desktop.devMode')
+  // P5: is localStorage under app://ui kept between launches?
+  report.storagePreviousRun = await win.webContents.executeJavaScript("localStorage.getItem('shell-probe')")
+  await win.webContents.executeJavaScript("localStorage.setItem('shell-probe', String(Date.now()))")
   report.core = await runCoreCheck()
   // Working set of all app processes (KB), as reported by Electron.
   const metrics = app.getAppMetrics()
