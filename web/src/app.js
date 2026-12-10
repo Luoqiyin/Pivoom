@@ -916,11 +916,11 @@ function renderTopbar() {
   }
   els.readinessPill.innerHTML = `<span class="status-dot" aria-hidden="true"></span><span>${escapeHtml(pillText)}</span>`;
 
+  const isNarrow = typeof window !== 'undefined' && window.innerWidth <= 960;
   els.inspectorDrawer.classList.toggle('is-collapsed', !ui.drawerOpen);
   els.btnToggleDrawer.setAttribute('aria-expanded', String(ui.drawerOpen));
-  els.drawerToggleLabel.textContent = ui.drawerOpen ? '收起详情' : '展开详情';
+  els.drawerToggleLabel.textContent = ui.drawerOpen ? (isNarrow ? '返回聊天' : '收起详情') : '展开详情';
 
-  const isNarrow = typeof window !== 'undefined' && window.innerWidth <= 960;
   els.drawerBackdrop.classList.toggle('hidden', !(ui.drawerOpen && isNarrow));
   syncDrawerOffset();
 }
@@ -2405,7 +2405,13 @@ function bindEvents() {
     }
   });
 
+  let lastIsNarrowViewport = typeof window !== 'undefined' && window.innerWidth <= 960;
   window.addEventListener('resize', () => {
+    const nowNarrow = window.innerWidth <= 960;
+    if (nowNarrow && !lastIsNarrowViewport && ui.drawerOpen) {
+      ui.drawerOpen = false;
+    }
+    lastIsNarrowViewport = nowNarrow;
     renderTopbar();
   });
 

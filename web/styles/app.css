@@ -2039,6 +2039,11 @@ textarea {
     box-shadow: var(--shadow-sm);
     width: min(340px, 92vw);
   }
+
+  /* 窄屏下统一由顶栏「返回聊天」收起抽屉，避免与抽屉内 × 形成双重关闭入口 */
+  .inspector__close {
+    display: none;
+  }
 }
 
 /* 移动端 / 375px 窄屏（N17-V02：可分步，不缺功能，不横向溢出） */
