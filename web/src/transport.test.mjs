@@ -457,6 +457,6 @@ test('MockHubTransport.setAutonomy and setNames validate, reset defaults, and pr
   // null / empty restores default name
   mock.setNames({ human: null, members: { mem_shenbai: '' } });
   const snap3 = mock.getSnapshot();
-  assert.equal(snap3.members.find((m) => m.kind === 'human').display_name, '甲');
+  assert.equal(snap3.members.find((m) => m.kind === 'human').display_name, '我');
   assert.equal(snap3.members.find((m) => m.member_id === 'mem_shenbai').display_name, '深白');
 });

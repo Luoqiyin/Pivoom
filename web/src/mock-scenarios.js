@@ -7,11 +7,11 @@ function makeBaseMembers(overrides = {}) {
   const members = [
     {
       member_id: 'mem_jia',
-      display_name: '甲',
+      display_name: '我',
       kind: 'human',
       role_label: '本机用户 · 最终决策者',
       avatar_key: 'human',
-      avatar_char: '甲',
+      avatar_char: '我',
       native_binding: {
         platform: 'local_host',
         platform_label: '本机人类入口',
@@ -82,10 +82,10 @@ export const SCENARIOS = [
             created_at: '2026-12-07T00:18:10+08:00',
             author: {
               member_id: 'mem_jia',
-              display_name: '甲',
+              display_name: '我',
               kind: 'human',
               avatar_key: 'human',
-              avatar_char: '甲',
+              avatar_char: '我',
               platform_label: '本机人类入口',
             },
             audience: {
@@ -221,10 +221,10 @@ export const SCENARIOS = [
             created_at: '2026-12-07T00:22:05+08:00',
             author: {
               member_id: 'mem_jia',
-              display_name: '甲',
+              display_name: '我',
               kind: 'human',
               avatar_key: 'human',
-              avatar_char: '甲',
+              avatar_char: '我',
               platform_label: '本机人类入口',
             },
             audience: {
@@ -260,7 +260,7 @@ export const SCENARIOS = [
                   delivery_state: 'delivered',
                   outcome_kind: 'legitimate_silence',
                   reply_message_id: null,
-                  reason: '本轮已点名深白且深白已完整回答，闭崽确认已阅后合法保持安静',
+                  reason: '本轮已点名深白且深白已完整回答，闭崽确认已阅后保持安静',
                   observed_at: '2026-12-07T00:22:09+08:00',
                 },
               ],
@@ -288,7 +288,7 @@ export const SCENARIOS = [
             },
             reply_to: {
               message_id: 'msg_201',
-              author_name: '甲',
+              author_name: '我',
               excerpt: '@深白 昨晚那份回归用例清单的编号到第几条了？',
             },
             natural_followup_of_message_id: null,
@@ -309,10 +309,10 @@ export const SCENARIOS = [
             created_at: '2026-12-07T00:24:11+08:00',
             author: {
               member_id: 'mem_jia',
-              display_name: '甲',
+              display_name: '我',
               kind: 'human',
               avatar_key: 'human',
-              avatar_char: '甲',
+              avatar_char: '我',
               platform_label: '本机人类入口',
             },
             audience: {
@@ -393,10 +393,10 @@ export const SCENARIOS = [
             created_at: '2026-12-07T00:27:20+08:00',
             author: {
               member_id: 'mem_jia',
-              display_name: '甲',
+              display_name: '我',
               kind: 'human',
               avatar_key: 'human',
-              avatar_char: '甲',
+              avatar_char: '我',
               platform_label: '本机人类入口',
             },
             audience: {
@@ -507,10 +507,10 @@ export const SCENARIOS = [
             created_at: '2026-12-07T00:15:02+08:00',
             author: {
               member_id: 'mem_jia',
-              display_name: '甲',
+              display_name: '我',
               kind: 'human',
               avatar_key: 'human',
-              avatar_char: '甲',
+              avatar_char: '我',
               platform_label: '本机人类入口',
             },
             audience: {
@@ -611,10 +611,10 @@ export const SCENARIOS = [
             created_at: '2026-12-07T00:10:00+08:00',
             author: {
               member_id: 'mem_jia',
-              display_name: '甲',
+              display_name: '我',
               kind: 'human',
               avatar_key: 'human',
-              avatar_char: '甲',
+              avatar_char: '我',
               platform_label: '本机人类入口',
             },
             audience: {
@@ -642,10 +642,10 @@ export const SCENARIOS = [
             created_at: '2026-12-07T00:12:40+08:00',
             author: {
               member_id: 'mem_jia',
-              display_name: '甲',
+              display_name: '我',
               kind: 'human',
               avatar_key: 'human',
-              avatar_char: '甲',
+              avatar_char: '我',
               platform_label: '本机人类入口',
             },
             audience: {
@@ -695,7 +695,7 @@ export const SCENARIOS = [
             },
             reply_to: {
               message_id: 'msg_502',
-              author_name: '甲',
+              author_name: '我',
               excerpt: '【仅有权本机用户可见】外部材料写入授权已撤销...',
             },
             natural_followup_of_message_id: null,

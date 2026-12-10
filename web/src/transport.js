@@ -337,7 +337,7 @@ export class PublicGroupHttpTransport {
       headers: { Accept: 'application/json' },
     });
     if (res.status === 404) {
-      const err = new Error('同源公共群服务未就位或当前会话无权访问（HTTP 404）');
+      const err = new Error('本机公共群服务暂未启动或当前会话无权访问（HTTP 404）');
       err.code = 'not_found';
       throw err;
     }
@@ -1101,8 +1101,8 @@ export class MockHubTransport {
               if (secDelivery) {
                 secDelivery.outcome_kind = OUTCOME_KIND.LEGITIMATE_SILENCE;
                 secDelivery.reason = mentionedOnlyPrimary
-                  ? `本轮已点名 ${primaryAgent.display_name} 且已回复，${secondaryAgent.display_name}确认已阅后合法保持安静`
-                  : `${primaryAgent.display_name}已给出完整回应，${secondaryAgent.display_name}避免重复发言，合法保持安静`;
+                  ? `本轮已点名 ${primaryAgent.display_name} 且已回复，${secondaryAgent.display_name}确认已阅后保持安静`
+                  : `${primaryAgent.display_name}已给出完整回应，${secondaryAgent.display_name}避免重复发言，保持安静`;
                 secDelivery.observed_at = new Date().toISOString();
               }
               this.emit();
@@ -1368,7 +1368,7 @@ export function mapAh01EvidenceToSnapshot(envelope) {
     pending_verification: [
       '第二原生 Agent（Codex CLI 0.174.0-alpha.17）真实往返尚未执行，当前为 1/2 单成员实证、双成员 F1 待验',
       '普通公共群的“有据沉默（legitimate_silence）”在 e1-e3.json 中未取证，本模式绝不伪造该信号',
-      '公共群同源 HTTP/SSE 服务（CONTRACT v0.2）就位后，点击顶栏「v0.2 同源接驳」即可通过 Cookie 实时接入',
+      '本机公共群服务就位后，在工程详情点击「本地实时连接」即可实时接入',
       '真实原生回合取消/停止、跨主机/跨账户及非原作者独立验收仍待后续取证',
     ],
   };

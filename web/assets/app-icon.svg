@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <linearGradient id="bgA" x1="20" y1="16" x2="236" y2="240" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E3A5F"/>
+      <stop offset="100%" stop-color="#0E1D34"/>
+    </linearGradient>
+    <linearGradient id="coreA" x1="100" y1="96" x2="156" y2="160" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FDE047"/>
+      <stop offset="55%" stop-color="#FBBF24"/>
+      <stop offset="100%" stop-color="#F59E0B"/>
+    </linearGradient>
+  </defs>
+  <!-- 柔和圆角方底 -->
+  <rect x="12" y="12" width="232" height="232" rx="56" fill="url(#bgA)"/>
+  <!-- 三段 120° 围坐厚圆弧（留出呼吸开口） -->
+  <path d="M 88.86 69.97 A 70 70 0 0 1 167.14 69.97" fill="none" stroke="#FFFFFF" stroke-width="26" stroke-linecap="round"/>
+  <path d="M 197.83 123.12 A 70 70 0 0 1 158.69 190.92" fill="none" stroke="#CFE6FF" stroke-width="26" stroke-linecap="round"/>
+  <path d="M 97.31 190.92 A 70 70 0 0 1 58.17 123.12" fill="none" stroke="#CFE6FF" stroke-width="26" stroke-linecap="round"/>
+  <!-- 中心温暖圆核（唯一公共空间） -->
+  <circle cx="128" cy="128" r="28" fill="url(#coreA)"/>
+</svg>

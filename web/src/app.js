@@ -99,6 +99,8 @@ const els = {
   sourcePill: document.getElementById('source-pill'),
   sourceNote: document.getElementById('source-note'),
   engLiveMeta: document.getElementById('eng-live-meta'),
+  modeSwitch: document.getElementById('mode-switch'),
+  engScenarioRow: document.getElementById('eng-scenario-row'),
   btnModeMock: document.getElementById('btn-mode-mock'),
   btnModeAh01: document.getElementById('btn-mode-ah01'),
   btnModeLive: document.getElementById('btn-mode-live'),
@@ -821,32 +823,39 @@ function initScenarioSelector() {
   els.scenarioSelect.value = mockTransport.scenarioId;
 }
 
+function shouldHideDesktopModeSwitch() {
+  return typeof window !== 'undefined' && Boolean(window.desktop) && window.desktop.devMode !== true;
+}
+
 function renderEngineeringDetails() {
   const isMock = ui.mode === DATA_MODE.MOCK;
   const isAh01 = ui.mode === DATA_MODE.AH01_REAL_READONLY;
   const isLive = ui.mode === DATA_MODE.HTTP_LIVE;
+  const hideModeSwitch = shouldHideDesktopModeSwitch();
 
+  els.modeSwitch?.classList.toggle('hidden', hideModeSwitch);
+  els.engScenarioRow?.classList.toggle('hidden', hideModeSwitch || !isMock);
   els.btnModeMock.classList.toggle('is-active', isMock);
   els.btnModeAh01.classList.toggle('is-active', isAh01);
   els.btnModeLive.classList.toggle('is-active', isLive);
-  els.scenarioSelectWrap.classList.toggle('hidden', !isMock);
-  els.btnResetScenario.classList.toggle('hidden', !isMock);
+  els.scenarioSelectWrap.classList.toggle('hidden', hideModeSwitch || !isMock);
+  els.btnResetScenario.classList.toggle('hidden', hideModeSwitch || !isMock);
 
   if (isAh01) {
     els.sourcePill.textContent = 'AH-01 历史样本实证 · 只读映射';
     els.sourceNote.textContent = `e1-e3.json（commit ${(ui.snapshot.source_commit || '').slice(0, 8)}，契约 Blob ${(ui.snapshot.contract_blob || '').slice(0, 8)}）· 单原生样本只读映射`;
   } else if (isLive) {
     if (ui.snapshot.service_unavailable) {
-      els.sourcePill.textContent = 'v0.2 同源接驳 · 服务未就位';
-      els.sourceNote.textContent = `${ui.snapshot.service_error || '未检测到 /api/v1/public-group 同源服务'}；本机草稿照常保留。`;
+      els.sourcePill.textContent = '本地实时连接 · 服务暂未启动';
+      els.sourceNote.textContent = `${ui.snapshot.service_error || '未检测到本机公共群服务'}；本机草稿照常保留。`;
     } else {
       const serverMode = ui.snapshot.server_mode || 'unknown';
       const streamText = STREAM_STATUS_LABELS[ui.snapshot.stream_status] || '未连接';
       els.sourcePill.textContent =
         serverMode === 'synthetic'
-          ? 'v0.2 同源接驳 · 合成联调服务'
-          : `v0.2 同源接驳 · ${serverMode}`;
-      els.sourceNote.textContent = `同源 Cookie 鉴权（无前端 token）· ${streamText} · cursor=${ui.snapshot.cursor || '—'}`;
+          ? '本地实时连接 · 合成联调服务'
+          : `本地实时连接 · ${serverMode}`;
+      els.sourceNote.textContent = `本机会话鉴权（无前端 token）· ${streamText} · cursor=${ui.snapshot.cursor || '—'}`;
     }
   } else {
     els.sourcePill.textContent = '模拟样本 · 仅验证界面与交互';
@@ -907,11 +916,11 @@ function renderTopbar() {
   }
   els.readinessPill.innerHTML = `<span class="status-dot" aria-hidden="true"></span><span>${escapeHtml(pillText)}</span>`;
 
+  const isNarrow = typeof window !== 'undefined' && window.innerWidth <= 960;
   els.inspectorDrawer.classList.toggle('is-collapsed', !ui.drawerOpen);
   els.btnToggleDrawer.setAttribute('aria-expanded', String(ui.drawerOpen));
-  els.drawerToggleLabel.textContent = ui.drawerOpen ? '收起详情' : '展开详情';
+  els.drawerToggleLabel.textContent = ui.drawerOpen ? (isNarrow ? '返回聊天' : '收起详情') : '展开详情';
 
-  const isNarrow = typeof window !== 'undefined' && window.innerWidth <= 960;
   els.drawerBackdrop.classList.toggle('hidden', !(ui.drawerOpen && isNarrow));
   syncDrawerOffset();
 }
@@ -1090,7 +1099,7 @@ function renderEmptyStreamHtml() {
         <div class="empty-state-card__eyebrow">已登记 ${nativeAgents.length} 位成员 · 暂未上线</div>
         <h2 class="empty-state-card__title">公共群已就绪，正在等待成员上线</h2>
         <p class="empty-state-card__desc">当前已登记 ${escapeHtml(names)}，但暂时都处于不可用状态。在本机启动或恢复成员连接后，这里会自动变为在线。</p>
-        <p class="empty-state-card__desc">等待期间你可以先在下方写本机草稿，草稿只留在你的浏览器里，绝不会自动发出。</p>
+        <p class="empty-state-card__desc">等待期间你可以先在下方写本机草稿，草稿只留在这台电脑上，绝不会自动发出。</p>
         <div class="empty-state-card__actions">
           <button type="button" class="btn-secondary" data-action="open-members">查看成员状态</button>
         </div>
@@ -1175,9 +1184,22 @@ function renderMessageStream() {
 
     const hostReceiptLabel = HOST_STATUS_LABELS[msg.receipt?.host_status] || '已记录';
     const authorPlatform = friendlyPlatformLabel(msg.author);
-    const receiptSummary = isHuman
-      ? `<span class="receipt-tag">${escapeHtml(hostReceiptLabel)}</span>`
-      : `<span class="receipt-tag">作者：${escapeHtml(authorDisplay.name)} · ${escapeHtml(authorPlatform)}</span>`;
+    const audienceLabel = friendlyAudienceLabel(msg.audience);
+    const isDefaultPublicAudience =
+      !(msg.audience?.mentioned_member_ids?.length > 0) &&
+      (audienceLabel === '唯一公共群' ||
+        audienceLabel === '唯一公共群（群内全部成员）' ||
+        audienceLabel === '唯一公共群（群内成员均可见）');
+    const footerParts = [];
+    if (!isDefaultPublicAudience) {
+      footerParts.push(`<span>受众：${escapeHtml(audienceLabel)}</span>`);
+    }
+    if (isHuman) {
+      footerParts.push(`<span class="receipt-tag">${escapeHtml(hostReceiptLabel)}</span>`);
+    }
+    const footerHtml = footerParts.length
+      ? `<div class="msg-footer">${footerParts.join('')}</div>`
+      : '';
 
     const outcomePills = [];
     for (const d of msg.receipt?.deliveries || []) {
@@ -1264,10 +1286,7 @@ function renderMessageStream() {
           ${quoteHtml}
           <p class="msg-body">${escapeHtml(msg.body)}</p>
 
-          <div class="msg-footer">
-            <span>受众：${escapeHtml(friendlyAudienceLabel(msg.audience))}</span>
-            ${receiptSummary}
-          </div>
+          ${footerHtml}
         </div>
         ${outcomePills.length > 0 ? `<div class="turn-outcomes">${outcomePills.join('')}</div>` : ''}
       </article>
@@ -1388,10 +1407,10 @@ function renderComposerState() {
       readiness.totalNative === 0
         ? '可以先在这里写本机草稿…（Shift+Enter 换行）'
         : '先写点什么存作本机草稿…（Shift+Enter 换行）';
-    els.composerFootnote.textContent = '按 Enter 或点「仅存本机草稿」保存在本机浏览器，刷新不丢失，绝不会自动发出。';
+    els.composerFootnote.textContent = '按 Enter 或点「仅存本机草稿」保存在这台电脑，关掉窗口也不会丢，绝不会自动发出。';
   } else {
     els.composerInput.placeholder = '在群里聊点什么，或输入 @名字 点名…（按 Enter 发送，Shift+Enter 换行）';
-    els.composerFootnote.textContent = '按 Enter 或点击「发送」提交；未点发送的内容为本机草稿，刷新不丢失，绝不自动发出。';
+    els.composerFootnote.textContent = '按 Enter 或点击「发送」提交；未点发送的内容为本机草稿，关掉窗口也不会丢，绝不会自动发出。';
   }
 }
 
@@ -1535,7 +1554,8 @@ function renderMembersPanel() {
 function renderSettingsPanel() {
   const isAh01 = ui.mode === DATA_MODE.AH01_REAL_READONLY;
   const isLive = ui.mode === DATA_MODE.HTTP_LIVE;
-  const disabled = isAh01 || (isLive && ui.snapshot.service_unavailable);
+  const offlineDisconnected = isOffline() && !(isLive && ui.snapshot.service_unavailable);
+  const disabled = isAh01 || (isLive && ui.snapshot.service_unavailable) || offlineDisconnected;
   const off = disabled ? 'disabled' : '';
   const settings = getCurrentSettings();
   const { autonomy, autonomy_defaults: defaults, names } = settings;
@@ -1657,7 +1677,9 @@ function renderSettingsPanel() {
         ? '<div class="timeline-item"><span class="notice-card__desc">历史记录只读视图下不可修改设置。</span></div>'
         : isLive && ui.snapshot.service_unavailable
           ? '<div class="timeline-item"><span class="notice-card__desc">本机服务暂未连接，连上后即可修改设置。</span></div>'
-          : ''
+          : offlineDisconnected
+            ? '<div class="timeline-item"><span class="notice-card__desc">当前连接已断开，修改设置暂无法保存，恢复连接后即可调整。</span></div>'
+            : ''
     }
 
     <div class="panel-section">
@@ -1670,7 +1692,7 @@ function renderSettingsPanel() {
             <div class="setting-meta">当前：${unattendedEnabled ? '已开启' : '已关闭'} · 默认：关闭</div>
             <div class="notice-card__desc">只管群里安静时成员是否自己开新话题。关掉不影响你发话后的回复，也不影响成员之间互相接话。</div>
           </div>
-          <input type="checkbox" class="toggle-checkbox" id="chk-unattended" ${unattendedEnabled ? 'checked' : ''} ${off} />
+          <input type="checkbox" role="switch" class="toggle-checkbox" id="chk-unattended" ${unattendedEnabled ? 'checked' : ''} ${off} />
         </label>
         ${
           unattendedEnabled
@@ -2394,9 +2416,34 @@ function bindEvents() {
     if (e.key === 'Escape' && ui.drawerOpen) {
       setDrawerOpen(false);
     }
+    if (shouldHideDesktopModeSwitch()) {
+      const isReloadKey = e.key === 'F5' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'r');
+      if (isReloadKey) {
+        e.preventDefault();
+      }
+    }
   });
 
+  if (shouldHideDesktopModeSwitch()) {
+    document.addEventListener('contextmenu', (e) => {
+      const target = e.target;
+      const isEditable =
+        target instanceof HTMLElement &&
+        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
+      const hasSelection = Boolean(window.getSelection?.()?.toString());
+      if (!isEditable && !hasSelection) {
+        e.preventDefault();
+      }
+    });
+  }
+
+  let lastIsNarrowViewport = typeof window !== 'undefined' && window.innerWidth <= 960;
   window.addEventListener('resize', () => {
+    const nowNarrow = window.innerWidth <= 960;
+    if (nowNarrow && !lastIsNarrowViewport && ui.drawerOpen) {
+      ui.drawerOpen = false;
+    }
+    lastIsNarrowViewport = nowNarrow;
     renderTopbar();
   });
 
