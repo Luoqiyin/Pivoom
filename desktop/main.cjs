@@ -100,7 +100,7 @@ function createWindow() {
     minWidth: 360,
     minHeight: 480,
     show: !SELFTEST,
-    title: 'Agent Hub',
+    title: '枢间',
     icon: path.join(ICON_DIR, 'app-icon-256.png'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -159,7 +159,7 @@ function createWindow() {
 function createTray() {
   tray = new Tray(trayIcon(trayState))
   nativeTheme.on('updated', () => tray.setImage(trayIcon(trayState)))
-  tray.setToolTip('Agent Hub')
+  tray.setToolTip('枢间 PivotRoom')
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: '打开', click: showWindow },
     { type: 'separator' },
