@@ -120,6 +120,26 @@ function createWindow() {
   win.webContents.on('will-navigate', (event, url) => {
     if (!url.startsWith('app://ui/')) event.preventDefault()
   })
+  // Electron has no context menu of its own: give editable fields and selected text the usual edit actions.
+  win.webContents.on('context-menu', (_event, params) => {
+    const template = []
+    if (params.isEditable) {
+      template.push(
+        { label: '撤销', role: 'undo', enabled: params.editFlags.canUndo },
+        { label: '重做', role: 'redo', enabled: params.editFlags.canRedo },
+        { type: 'separator' },
+        { label: '剪切', role: 'cut', enabled: params.editFlags.canCut },
+        { label: '复制', role: 'copy', enabled: params.editFlags.canCopy },
+        { label: '粘贴', role: 'paste', enabled: params.editFlags.canPaste },
+        { type: 'separator' },
+        { label: '全选', role: 'selectAll' },
+      )
+    } else if (params.selectionText) {
+      template.push({ label: '复制', role: 'copy' })
+    }
+    if (DEV_MODE) template.push({ type: 'separator' }, { label: '检查元素', click: () => win.webContents.inspectElement(params.x, params.y) })
+    if (template.length) Menu.buildFromTemplate(template).popup({ window: win })
+  })
   win.webContents.on('console-message', (details) => {
     if (details.level === 'error') report.consoleErrors.push(details.message)
   })
