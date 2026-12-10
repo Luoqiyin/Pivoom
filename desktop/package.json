@@ -1,8 +1,8 @@
 {
-  "name": "pivotroom-desktop",
+  "name": "pivoom-desktop",
   "private": true,
   "version": "0.0.0",
-  "description": "枢间 PivotRoom 桌面应用（外壳原型）",
+  "description": "枢间 Pivoom 桌面应用（外壳原型）",
   "main": "main.cjs",
   "scripts": {
     "start": "electron ."
@@ -11,5 +11,5 @@
   "devDependencies": {
     "electron": "^45.6.2"
   },
-  "productName": "PivotRoom"
+  "productName": "Pivoom"
 }
