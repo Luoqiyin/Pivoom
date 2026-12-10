@@ -1544,7 +1544,8 @@ function renderMembersPanel() {
 function renderSettingsPanel() {
   const isAh01 = ui.mode === DATA_MODE.AH01_REAL_READONLY;
   const isLive = ui.mode === DATA_MODE.HTTP_LIVE;
-  const disabled = isAh01 || (isLive && ui.snapshot.service_unavailable);
+  const offlineDisconnected = isOffline() && !(isLive && ui.snapshot.service_unavailable);
+  const disabled = isAh01 || (isLive && ui.snapshot.service_unavailable) || offlineDisconnected;
   const off = disabled ? 'disabled' : '';
   const settings = getCurrentSettings();
   const { autonomy, autonomy_defaults: defaults, names } = settings;
@@ -1666,7 +1667,9 @@ function renderSettingsPanel() {
         ? '<div class="timeline-item"><span class="notice-card__desc">历史记录只读视图下不可修改设置。</span></div>'
         : isLive && ui.snapshot.service_unavailable
           ? '<div class="timeline-item"><span class="notice-card__desc">本机服务暂未连接，连上后即可修改设置。</span></div>'
-          : ''
+          : offlineDisconnected
+            ? '<div class="timeline-item"><span class="notice-card__desc">当前连接已断开，修改设置暂无法保存，恢复连接后即可调整。</span></div>'
+            : ''
     }
 
     <div class="panel-section">
@@ -1679,7 +1682,7 @@ function renderSettingsPanel() {
             <div class="setting-meta">当前：${unattendedEnabled ? '已开启' : '已关闭'} · 默认：关闭</div>
             <div class="notice-card__desc">只管群里安静时成员是否自己开新话题。关掉不影响你发话后的回复，也不影响成员之间互相接话。</div>
           </div>
-          <input type="checkbox" class="toggle-checkbox" id="chk-unattended" ${unattendedEnabled ? 'checked' : ''} ${off} />
+          <input type="checkbox" role="switch" class="toggle-checkbox" id="chk-unattended" ${unattendedEnabled ? 'checked' : ''} ${off} />
         </label>
         ${
           unattendedEnabled
