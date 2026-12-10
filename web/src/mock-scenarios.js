@@ -260,7 +260,7 @@ export const SCENARIOS = [
                   delivery_state: 'delivered',
                   outcome_kind: 'legitimate_silence',
                   reply_message_id: null,
-                  reason: '本轮已点名深白且深白已完整回答，闭崽确认已阅后合法保持安静',
+                  reason: '本轮已点名深白且深白已完整回答，闭崽确认已阅后保持安静',
                   observed_at: '2026-12-07T00:22:09+08:00',
                 },
               ],

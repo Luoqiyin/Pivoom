@@ -1184,9 +1184,22 @@ function renderMessageStream() {
 
     const hostReceiptLabel = HOST_STATUS_LABELS[msg.receipt?.host_status] || '已记录';
     const authorPlatform = friendlyPlatformLabel(msg.author);
-    const receiptSummary = isHuman
-      ? `<span class="receipt-tag">${escapeHtml(hostReceiptLabel)}</span>`
-      : `<span class="receipt-tag">作者：${escapeHtml(authorDisplay.name)} · ${escapeHtml(authorPlatform)}</span>`;
+    const audienceLabel = friendlyAudienceLabel(msg.audience);
+    const isDefaultPublicAudience =
+      !(msg.audience?.mentioned_member_ids?.length > 0) &&
+      (audienceLabel === '唯一公共群' ||
+        audienceLabel === '唯一公共群（群内全部成员）' ||
+        audienceLabel === '唯一公共群（群内成员均可见）');
+    const footerParts = [];
+    if (!isDefaultPublicAudience) {
+      footerParts.push(`<span>受众：${escapeHtml(audienceLabel)}</span>`);
+    }
+    if (isHuman) {
+      footerParts.push(`<span class="receipt-tag">${escapeHtml(hostReceiptLabel)}</span>`);
+    }
+    const footerHtml = footerParts.length
+      ? `<div class="msg-footer">${footerParts.join('')}</div>`
+      : '';
 
     const outcomePills = [];
     for (const d of msg.receipt?.deliveries || []) {
@@ -1273,10 +1286,7 @@ function renderMessageStream() {
           ${quoteHtml}
           <p class="msg-body">${escapeHtml(msg.body)}</p>
 
-          <div class="msg-footer">
-            <span>受众：${escapeHtml(friendlyAudienceLabel(msg.audience))}</span>
-            ${receiptSummary}
-          </div>
+          ${footerHtml}
         </div>
         ${outcomePills.length > 0 ? `<div class="turn-outcomes">${outcomePills.join('')}</div>` : ''}
       </article>

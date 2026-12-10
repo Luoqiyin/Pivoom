@@ -1101,8 +1101,8 @@ export class MockHubTransport {
               if (secDelivery) {
                 secDelivery.outcome_kind = OUTCOME_KIND.LEGITIMATE_SILENCE;
                 secDelivery.reason = mentionedOnlyPrimary
-                  ? `本轮已点名 ${primaryAgent.display_name} 且已回复，${secondaryAgent.display_name}确认已阅后合法保持安静`
-                  : `${primaryAgent.display_name}已给出完整回应，${secondaryAgent.display_name}避免重复发言，合法保持安静`;
+                  ? `本轮已点名 ${primaryAgent.display_name} 且已回复，${secondaryAgent.display_name}确认已阅后保持安静`
+                  : `${primaryAgent.display_name}已给出完整回应，${secondaryAgent.display_name}避免重复发言，保持安静`;
                 secDelivery.observed_at = new Date().toISOString();
               }
               this.emit();
