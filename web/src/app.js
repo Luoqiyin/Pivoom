@@ -2406,7 +2406,26 @@ function bindEvents() {
     if (e.key === 'Escape' && ui.drawerOpen) {
       setDrawerOpen(false);
     }
+    if (shouldHideDesktopModeSwitch()) {
+      const isReloadKey = e.key === 'F5' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'r');
+      if (isReloadKey) {
+        e.preventDefault();
+      }
+    }
   });
+
+  if (shouldHideDesktopModeSwitch()) {
+    document.addEventListener('contextmenu', (e) => {
+      const target = e.target;
+      const isEditable =
+        target instanceof HTMLElement &&
+        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
+      const hasSelection = Boolean(window.getSelection?.()?.toString());
+      if (!isEditable && !hasSelection) {
+        e.preventDefault();
+      }
+    });
+  }
 
   let lastIsNarrowViewport = typeof window !== 'undefined' && window.innerWidth <= 960;
   window.addEventListener('resize', () => {
