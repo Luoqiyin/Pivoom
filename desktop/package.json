@@ -1,0 +1,14 @@
+{
+  "name": "agent-hub-desktop",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Desktop shell prototype (P0)",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron ."
+  },
+  "license": "Apache-2.0",
+  "devDependencies": {
+    "electron": "^45.6.2"
+  }
+}
