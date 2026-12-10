@@ -1649,6 +1649,11 @@ textarea {
   background: var(--bg-elevated);
 }
 
+.settings-shortcut .chip-btn {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
 .setting-item {
   margin-bottom: 8px;
   padding: 10px 12px;
