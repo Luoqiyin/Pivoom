@@ -837,16 +837,16 @@ function renderEngineeringDetails() {
     els.sourceNote.textContent = `e1-e3.json（commit ${(ui.snapshot.source_commit || '').slice(0, 8)}，契约 Blob ${(ui.snapshot.contract_blob || '').slice(0, 8)}）· 单原生样本只读映射`;
   } else if (isLive) {
     if (ui.snapshot.service_unavailable) {
-      els.sourcePill.textContent = 'v0.2 同源接驳 · 服务未就位';
-      els.sourceNote.textContent = `${ui.snapshot.service_error || '未检测到 /api/v1/public-group 同源服务'}；本机草稿照常保留。`;
+      els.sourcePill.textContent = '本地实时连接 · 服务暂未启动';
+      els.sourceNote.textContent = `${ui.snapshot.service_error || '未检测到本机公共群服务'}；本机草稿照常保留。`;
     } else {
       const serverMode = ui.snapshot.server_mode || 'unknown';
       const streamText = STREAM_STATUS_LABELS[ui.snapshot.stream_status] || '未连接';
       els.sourcePill.textContent =
         serverMode === 'synthetic'
-          ? 'v0.2 同源接驳 · 合成联调服务'
-          : `v0.2 同源接驳 · ${serverMode}`;
-      els.sourceNote.textContent = `同源 Cookie 鉴权（无前端 token）· ${streamText} · cursor=${ui.snapshot.cursor || '—'}`;
+          ? '本地实时连接 · 合成联调服务'
+          : `本地实时连接 · ${serverMode}`;
+      els.sourceNote.textContent = `本机会话鉴权（无前端 token）· ${streamText} · cursor=${ui.snapshot.cursor || '—'}`;
     }
   } else {
     els.sourcePill.textContent = '模拟样本 · 仅验证界面与交互';
@@ -1090,7 +1090,7 @@ function renderEmptyStreamHtml() {
         <div class="empty-state-card__eyebrow">已登记 ${nativeAgents.length} 位成员 · 暂未上线</div>
         <h2 class="empty-state-card__title">公共群已就绪，正在等待成员上线</h2>
         <p class="empty-state-card__desc">当前已登记 ${escapeHtml(names)}，但暂时都处于不可用状态。在本机启动或恢复成员连接后，这里会自动变为在线。</p>
-        <p class="empty-state-card__desc">等待期间你可以先在下方写本机草稿，草稿只留在你的浏览器里，绝不会自动发出。</p>
+        <p class="empty-state-card__desc">等待期间你可以先在下方写本机草稿，草稿只留在这台电脑上，绝不会自动发出。</p>
         <div class="empty-state-card__actions">
           <button type="button" class="btn-secondary" data-action="open-members">查看成员状态</button>
         </div>
@@ -1388,10 +1388,10 @@ function renderComposerState() {
       readiness.totalNative === 0
         ? '可以先在这里写本机草稿…（Shift+Enter 换行）'
         : '先写点什么存作本机草稿…（Shift+Enter 换行）';
-    els.composerFootnote.textContent = '按 Enter 或点「仅存本机草稿」保存在本机浏览器，刷新不丢失，绝不会自动发出。';
+    els.composerFootnote.textContent = '按 Enter 或点「仅存本机草稿」保存在这台电脑，关掉窗口也不会丢，绝不会自动发出。';
   } else {
     els.composerInput.placeholder = '在群里聊点什么，或输入 @名字 点名…（按 Enter 发送，Shift+Enter 换行）';
-    els.composerFootnote.textContent = '按 Enter 或点击「发送」提交；未点发送的内容为本机草稿，刷新不丢失，绝不自动发出。';
+    els.composerFootnote.textContent = '按 Enter 或点击「发送」提交；未点发送的内容为本机草稿，关掉窗口也不会丢，绝不会自动发出。';
   }
 }
 
