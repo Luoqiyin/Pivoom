@@ -10,7 +10,7 @@ const sameSession = b => digest(JSON.stringify([b.domain, b.session_ref]))
 const runtimeHash = b => digest(JSON.stringify([b.executable, b.cwd]))
 
 export function validateBinding(b) {
-  if (!b || b.platform !== 'agy' || !validId(b.member_id) || b.member_id === operator || !validId(b.space_id) ||
+  if (!b || !(b.platform === 'agy' || (b.platform === 'codex' && b.domain === 'cli')) || !validId(b.member_id) || b.member_id === operator || !validId(b.space_id) ||
       typeof b.display_name !== 'string' || !b.display_name.trim() || b.display_name.length > 40 ||
       !['chat','work','existing'].includes(b.purpose) || !['cli','desktop'].includes(b.domain) ||
       !positive(b.binding_rev) || !positive(b.policy_rev) || !validId(b.session_ref) ||
