@@ -51,7 +51,9 @@ export function attemptView(attempt, name) {
     return { text, warn: amended === 'unconfirmed', actions: ['amend', 'stop_checkpoint', 'stop_now'] }
   }
   const saved = checkpoint ? ` 进度：${checkpoint.progress}。下一步：${checkpoint.next}` : ''
-  if (state === 'stopped') return { text: `已停下。${saved}`.trim(), actions: [] }
+  // control is cleared when the user lets the member go on. That alone never redoes what was stopped, so ask for it.
+  if (state === 'stopped' && control) return { text: `已停下。${saved}`.trim(), actions: [] }
+  if (state === 'stopped') return { text: checkpoint ? `上次停在这里。${saved}` : `${name} 当时被你叫停，这件没有做完`, next: checkpoint?.next, actions: ['go_on'] }
   if (state === 'legitimate_silence') return { text: `${name} 看过了，选择不回复`, actions: [] }
   if (state === 'withheld' && attempt.reply_message_id) return { text: `${name} 的答复已经转过来，但没说明停在哪一步`, actions: [] }
   if (state === 'withheld') return { text: `没有把 ${name} 的输出转过来：${WITHHELD[reason] || '没法确认那是给这里的答复'}。可以到对应的平台窗口里看。`, warn: true, actions: [] }
@@ -96,12 +98,22 @@ const HELD = {
   unavailable: (name) => `${name} 现在连不上，连上后再转过去`,
 }
 
+const TOGETHER = (name) => `${name} 会和下面那条一起看`
+const SEEN = (name) => `${name} 看过了`
+const PASSED = (name) => `${name} 看过了，没有接`
+
 // Rows shown under a message: only members this message woke (wake). Others just find it in their inbox,
 // which stays in the detail page. messages and members are those of the same space.
 export function deliveryRows(message, { attempts, messages, members, nameOf, offline = false }) {
   if (message.status !== 'posted') return []
   const rows = []
-  for (const { member_id, mode, wake, state, attempt_id } of message.deliveries) {
+  // Members in the same situation share one line, and whoever has read it still says so: a hint never just disappears.
+  const lines = new Map()
+  const join = (words, name) => {
+    if (!lines.has(words)) { lines.set(words, []); rows.push({ words, actions: [] }) }
+    lines.get(words).push(name)
+  }
+  for (const { member_id, wake, state, attempt_id } of message.deliveries) {
     if (!wake) continue
     const name = nameOf(member_id)
     const attempt = attempt_id && attempts.find((item) => item.attempt_id === attempt_id)
@@ -115,21 +127,26 @@ export function deliveryRows(message, { attempts, messages, members, nameOf, off
         rows.push({ text: `${name} 的权限申请先交给了你电脑上的另一个工具，枢间还没收到。请到那个工具里处理。`, warn: true, actions: [] })
       }
       if (newest !== message) {
-        if (ACTIVE.has(attempt.state)) rows.push({ text: `${name} 会和下面那条一起看`, actions: [] })
+        if (ACTIVE.has(attempt.state)) join(TOGETHER, name)
+        else if (['replied', 'legitimate_silence'].includes(attempt.state)) join(SEEN, name)
+        else rows.push({ text: `${name} 把这条和下面那条放在一起处理，结果见下面`, actions: [] })
       } else if (offline && ACTIVE.has(attempt.state)) {
         // Away from the core nobody knows whether this is still going on.
         rows.push({ text: `${name} 现在的进展，要等核心恢复后才知道`, actions: [] })
       } else if (attempt.state === 'legitimate_silence' && !ADDRESSED.has(wake)) {
-        if (mode === 'duty') rows.push({ text: `${name} 看过了，没有接`, actions: [] })
+        join(PASSED, name)
       } else {
         const view = attemptView(attempt, name)
-        if (view) rows.push({ ...view, attempt_id })
+        const again = view?.actions.includes('go_on') && messages.some((item) => item.status === 'posted' && item.reply_to_message_id === message.message_id && item.deliveries?.some((entry) => entry.member_id === member_id && entry.wake))
+        if (again) rows.push({ text: `${name} 当时停在这里，后来接着做了，见下面`, actions: [] })
+        else if (view) rows.push({ ...view, attempt_id, member_id, message_id: message.message_id })
       }
     } else if (state === 'queued') {
       const held = HELD[members.find((item) => item.member_id === member_id)?.state]
-      if (held) rows.push({ text: held(name), actions: [] })
+      if (held) join(held, name)
     } else if (state === 'blocked') rows.push({ text: `没有转给 ${name}：对方换过会话或授权，这条不再适用。需要的话再说一次。`, warn: true, actions: [] })
   }
+  for (const row of rows) if (row.words) { row.text = row.words(lines.get(row.words).join('、')); delete row.words }
   for (const id of message.mentioned_member_ids) {
     if (!message.deliveries.some((entry) => entry.member_id === id)) rows.push({ text: `${nameOf(id)} 当时用不了，这条没有转过去`, warn: true, actions: [] })
   }

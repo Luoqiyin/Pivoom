@@ -81,7 +81,8 @@ app.whenReady().then(async () => {
   const report = { calm, electron: process.versions.electron, errors: [], steps: {} }
   win.webContents.on('console-message', (details) => { if (['error', 'warning'].includes(details.level) && !/Electron Security Warning|favicon/.test(details.message)) report.errors.push(details.message) })
   const run = (code) => win.webContents.executeJavaScript(`(async () => { ${PAGE}\n${code} })()`, true)
-  const step = async (name, code) => { try { report.steps[name] = await run(code) } catch (error) { report.errors.push(`${name}: ${error.message}`) } }
+  // Says how far it got, should a step never end.
+  const step = async (name, code) => { fs.writeFileSync(path.join(OUT, 'motion-step.txt'), name); try { report.steps[name] = await run(code) } catch (error) { report.errors.push(`${name}: ${error.message}`) } }
   const shot = async (name) => { const image = await win.webContents.capturePage(); fs.writeFileSync(path.join(OUT, `motion-${calm ? 'calm-' : ''}${name}.png`), image.toPNG()) }
   fs.mkdirSync(OUT, { recursive: true })
 
@@ -93,10 +94,18 @@ app.whenReady().then(async () => {
   await wait(6500)
   await step('one sent', `return record(() => topOf('连发 5'), 500, noise(async () => send('就一条')))`)
   await wait(6500)
-  await step('reading older messages', `$('stream').scrollTop = 200; await wait(80); const seen = await record(() => topOf('第 3 条'), 500, noise(async () => { demo.arrive('lobby', 2); await wait(120); demo.arrive('lobby', 1) })); return { ...seen, jump: $('jump').textContent, shown: !$('jump').classList.contains('hidden') }`)
-  await step('to the newest', `$('jump').click(); await wait(300); return { atBottom: $('rows').offsetHeight - $('stream').clientHeight - $('stream').scrollTop, hidden: $('jump').classList.contains('hidden'), idle: idle() }`)
+  await step('reading older messages', `$('stream').scrollTop = 200; await wait(80); const seen = await record(() => topOf('第 3 条'), 500, noise(async () => { demo.arrive('lobby', 2); await wait(120); demo.arrive('lobby', 1) })); return { ...seen, jump: $('jump').textContent, title: $('jump').title, shown: !$('jump').classList.contains('hidden') }`)
+  await shot('unread')
+  await step('to the first unread', `const inView = () => { const at = document.querySelector('.desk-line').getBoundingClientRect(); const box = $('stream').getBoundingClientRect(); return at.top >= box.top && at.bottom <= box.bottom }; $('jump').click(); await wait(700); return { seen: inView(), hidden: $('jump').classList.contains('hidden'), atBottom: $('rows').offsetHeight - $('stream').clientHeight - $('stream').scrollTop < 48, idle: idle() }`)
+  await step('only scrolled up', `$('stream').scrollTop = 200; await wait(400); const out = { jump: !$('jump').classList.contains('hidden'), words: $('jump').textContent }; const way = await record(() => document.querySelector('.msg-row:last-child').getBoundingClientRect().bottom, 600, async () => $('jump').click()); return { ...out, after: !$('jump').classList.contains('hidden'), way, idle: idle() }`)
+  await step('back after missing some', `const inView = () => { const at = document.querySelector('.desk-line').getBoundingClientRect(); const box = $('stream').getBoundingClientRect(); return at.top >= box.top && at.bottom <= box.bottom }; key('inbox').click(); await wait(300); demo.arrive('lobby', 14); await wait(300); key('s:lobby').click(); await wait(500); return { there: inView(), words: $('jump').textContent, title: $('jump').title, idle: idle() }`)
+  await shot('unread-line')
+  await step('and on to the newest', `$('jump').click(); await wait(800); return { atBottom: $('rows').offsetHeight - $('stream').clientHeight - $('stream').scrollTop, hidden: $('jump').classList.contains('hidden'), idle: idle() }`)
+  await step('reading again', `$('stream').scrollTop = 200; await wait(700); return { idle: idle() }`)
+  await step('to the newest', `$('jump').click(); await wait(700); return { atBottom: $('rows').offsetHeight - $('stream').clientHeight - $('stream').scrollTop, hidden: $('jump').classList.contains('hidden'), idle: idle() }`)
   await shot('lobby')
   await step('selection', `const order = ['s:room_trip', 's:room_notes', 'inbox', 's:lobby', 's:direct_claude', 's:room_trip', 'inbox', 's:room_notes']; const seen = await record(() => $('pick').getBoundingClientRect().top, 600, noise(async () => { for (const each of order) { key(each).click(); await wait(110) } })); return { ...seen, off: pickOff(), idle: idle() }`)
+  await step('stopped, resumed, taken up again', `key('s:room_trip').click(); await wait(400); const under = (text) => [...(rowAt(text)?.querySelectorAll('.desk-attempt') || [])].map((node) => node.textContent); button('做到检查点再停').click(); await wait(100); for (const text of ['排队一', '排队二']) { send('@Gemini ' + text); await wait(120) } await wait(3700); const paused = under('适合拍照'); const held = under('排队一'); button('恢复').click(); await wait(300); const resumed = under('适合拍照'); button('接着做').click(); await wait(400); const after = under('适合拍照'); await wait(14000); const asked = rowAt('接着做：标第三处')?.textContent || ''; const ends = ['排队一', '排队二'].map(under); key('s:lobby').click(); await wait(400); return { paused, held, resumed, after, asked, ends, idle: idle() }`)
   await step('new room and back', `document.querySelector('[aria-label="新建房间"]').click(); await wait(60); const there = { hidden: $('pick').classList.contains('hidden'), moving: idle() }; key('s:lobby').click(); await wait(30); const back = { offAtOnce: pickOff(), moving: idle() }; await wait(500); return { there, back }`)
   await step('panel opens', `key('m:mem_claude').focus(); const seen = await record(() => document.querySelector('.msg-row').getBoundingClientRect().left, 700, noise(async () => key('m:mem_claude').click())); return { ...seen, panelLeft: $('panel').getBoundingClientRect().left, focus: document.activeElement.id, idle: idle(), gaps: $('rows').offsetHeight - $('stream').clientHeight - $('stream').scrollTop }`)
   await shot('panel')
@@ -298,6 +307,9 @@ app.whenReady().then(async () => {
   const look = (value, at = '') => { for (const [key, entry] of Object.entries(value || {})) if (key === 'idle') must(`${at} nothing left running`, entry === 0); else if (entry && typeof entry === 'object') look(entry, `${at} ${key}`) }
   look(seen)
   for (const name of ['many at once', 'six sent fast', 'to the newest']) must(name + ' at the bottom', Math.abs(seen[name]?.atBottom) < 2)
+  must('the button counts and leads to the first unread', /^[34]$/.test(seen['reading older messages']?.jump) && seen['reading older messages'].title === '去看第一条未读' && seen['to the first unread']?.seen && seen['to the first unread'].hidden === seen['to the first unread'].atBottom)
+  must('scrolling up is enough for the way back', seen['only scrolled up']?.jump && seen['only scrolled up'].words === '↓' && !seen['only scrolled up'].after)
+  must('coming back starts at the first unread', seen['back after missing some']?.there && /^\d+$/.test(seen['back after missing some'].words) && seen['back after missing some'].title === '回到最新' && seen['and on to the newest']?.hidden && Math.abs(seen['and on to the newest'].atBottom) < 2)
   must('older messages stay put', seen['reading older messages']?.biggestStep === 0 && seen['reading older messages'].shown)
   must('old messages only rise', seen['six sent fast']?.up === 0 && seen['one sent']?.up === 0)
   if (!calm) for (const name of ['six sent fast', 'one sent', 'selection', 'panel opens', 'panel turned back eight times']) must(name + ' without a jump', seen[name]?.biggestStep < 40)
@@ -313,6 +325,9 @@ app.whenReady().then(async () => {
   must('the chosen room keeps its background', seen['a chosen room moves with its group']?.worst < 1)
   must('no dot is cut off', seen['every dot beside the icons']?.some((dot) => dot.of === '私聊') && seen['every dot beside the icons'].every((dot) => dot.seen && dot.left > 8 && dot.right <= dot.edge - 1))
   must('a heading is lit under the pointer', seen['a heading under the pointer'] && seen['a heading under the pointer'].before !== seen['a heading under the pointer'].under)
+  const taken = seen['stopped, resumed, taken up again']
+  must('what was stopped can be taken up again', taken && /^已停下/.test(taken.paused[0]) && /恢复后会看到/.test(taken.held[0]) && /^上次停在这里.*接着做$/.test(taken.resumed[0]) && /后来接着做了/.test(taken.after[0]) && taken.asked.includes('@Gemini'))
+  must('messages read together keep their hint', /看过了/.test(taken?.ends[0][0]))
   must('a closed group says something is new', seen['something new in a closed group']?.said)
   const toggled = seen['one button for the details']
   must('the details button stays under the pointer', toggled?.off < 0.5 && toggled.states.join() === 'true,false,true,false,true,false')

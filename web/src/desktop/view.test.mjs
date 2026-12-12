@@ -12,7 +12,7 @@ test('a stop request never reads as stopped', () => {
   assert.match(asked.text, /等对方确认/)
   assert.deepEqual(asked.actions, [])
   assert.deepEqual(attemptView({ ...base, control: 'stop_checkpoint' }, '青竹').actions, ['stop_now'], 'finishing can still be cut short')
-  assert.match(attemptView({ ...base, state: 'stopped', checkpoint: { progress: '一半', next: '继续' } }, '青竹').text, /^已停下.*一半.*继续/)
+  assert.match(attemptView({ ...base, state: 'stopped', control: 'stop_checkpoint', checkpoint: { progress: '一半', next: '继续' } }, '青竹').text, /^已停下.*一半.*继续/)
 })
 
 test('every outcome without a reply says why, and only the risky ones warn', () => {
@@ -57,6 +57,31 @@ test('rows under a message follow who it woke, and shared progress shows once on
   assert.deepEqual(rowsOf(later, attempts, all), [])
 })
 
+test('once the user lets a member go on, what was stopped can be taken up again, once', () => {
+  const stopped = { ...base, attempt_id: 's', state: 'stopped', checkpoint: { progress: '一半', next: '后半' } }
+  const asked = posted('m1', [{ member_id: 'a', mode: 'full', wake: 'mention', attempt_id: 's' }])
+  assert.deepEqual(rowsOf(asked, [{ ...stopped, control: 'stop_checkpoint' }])[0].actions, [], 'still paused')
+  const [row] = rowsOf(asked, [{ ...stopped, control: null }])
+  assert.match(row.text, /上次停在这里.*一半.*后半/)
+  assert.deepEqual([row.actions, row.next, row.message_id, row.member_id], [['go_on'], '后半', 'm1', 'a'])
+  assert.match(rowsOf(asked, [{ ...stopped, control: null, checkpoint: null }])[0].text, /没有做完/)
+  const again = { ...posted('m2', [{ member_id: 'a', mode: 'full', wake: 'mention', attempt_id: null }]), reply_to_message_id: 'm1' }
+  const after = rowsOf(asked, [{ ...stopped, control: null }], [asked, again])
+  assert.match(after[0].text, /后来接着做了/)
+  assert.deepEqual(after[0].actions, [])
+})
+
+test('messages read together keep a word each after the turn is over', () => {
+  const wake = (id) => posted(id, [{ member_id: 'a', mode: 'summary', wake: 'conversation', attempt_id: 't' }, { member_id: 'b', mode: 'summary', wake: 'conversation', attempt_id: 'u' }])
+  const all = [wake('m1'), wake('m2')]
+  const texts = (message, one, two) => rowsOf(message, [{ ...base, attempt_id: 't', state: one }, { ...base, attempt_id: 'u', state: two }], all).map((row) => row.text)
+  assert.deepEqual(texts(all[0], 'replied', 'legitimate_silence'), ['深白、青竹 看过了'])
+  assert.deepEqual(texts(all[1], 'replied', 'legitimate_silence'), ['青竹 看过了，没有接'])
+  assert.deepEqual(texts(all[1], 'legitimate_silence', 'legitimate_silence'), ['深白、青竹 看过了，没有接'])
+  assert.match(texts(all[0], 'withheld', 'replied')[0], /结果见下面/)
+  assert.deepEqual(texts(all[0], 'running', 'submitted'), ['深白、青竹 会和下面那条一起看'])
+})
+
 test('a permission request refused unseen is reported once, whatever the attempt came to', () => {
   const at = (state, reason) => rowsOf(posted('m', [{ member_id: 'a', wake: 'mention', attempt_id: 'p' }]), [{ ...base, attempt_id: 'p', state, reason, approval_reason: 'approval_incomplete' }]).map((row) => row.text)
   assert.equal(at('replied', 'approval_incomplete').length, 1)
@@ -97,7 +122,7 @@ test('waiting, refused and unheard messages each say why', () => {
   assert.match(by('duty', 'duty')[0].text, /没有接/)
   assert.match(by('conversation', 'duty')[0].text, /没有接/, 'everyone was busy and this member was picked to look')
   assert.match(by('mention')[0].text, /选择不回复/)
-  assert.deepEqual(by('conversation'), [], 'not joining a chat is not an event')
+  assert.match(by('conversation')[0].text, /看过了，没有接/, 'a hint that was there must not just disappear')
   assert.deepEqual(deliveryRows({ status: 'native_reply', deliveries: [] }, {}), [])
   assert.match(deliveryDetail({ mode: 'summary', wake: null, state: 'queued' }).step, /还没看到/)
 })

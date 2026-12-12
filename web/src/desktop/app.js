@@ -23,7 +23,7 @@ export const ui = {
   human: { member_id: 'mem_jia', display_name: '我' },
   spaces: [], roster: [], members: [], messages: [], attempts: [], inbox: [],
   space: 'lobby', view: 'space', panel: null, loaded: false,
-  waiting: 0, hint: '', replyTo: null, amend: null, follow: true, fresh: 0, filter: '', open: unfolded(),
+  waiting: 0, hint: '', replyTo: null, amend: null, follow: true, filter: '', open: unfolded(),
 }
 const outbox = new Outbox(window.localStorage)
 const order = new Order(window.localStorage)
@@ -58,10 +58,10 @@ export async function load() {
   if (snapshot.ok) {
     const known = new Set(ui.messages.map((message) => message.message_id))
     const added = ui.loaded ? snapshot.data.messages.filter((message) => !known.has(message.message_id)) : []
-    if (!ui.follow) ui.fresh += added.length
     if (ui.view !== 'space' && added.some((message) => message.author_id !== ui.human.member_id)) knock()
     ui.messages = snapshot.data.messages
     ui.loaded = true
+    tally()
   }
   if (native.ok) {
     ui.attempts = native.data.attempts
@@ -73,11 +73,46 @@ export async function load() {
   render()
   quiet = false
   const here = spaceOf()
-  if (ui.view === 'space' && has('markRead') && (here?.unread || here?.dot) && ui.follow) {
+  if (ui.view === 'space' && has('markRead') && (here?.unread || here?.dot) && ui.follow && !document.hidden) {
     Object.assign(here, { unread: 0, dot: false })
     renderNav()
     core.markRead({ space_id: space })
   }
+}
+
+// ---- read and unread ----
+
+// The newest message of each space that has been on screen, kept on this computer.
+const SEEN = 'pivoom_desktop_seen_v1'
+let seen = {}
+try { seen = { ...JSON.parse(localStorage.getItem(SEEN)) } } catch { /* unreadable: nothing known */ }
+let away = true // another space, another page or a hidden window since the messages were last looked at
+let landing = null // the first message that came in meanwhile: coming back starts there
+let line = null // the message that "以下是未读" stands above
+
+const seenAt = () => ui.messages.findLastIndex((message) => message.message_id === seen[ui.space])
+function read(index) {
+  const id = ui.messages[index]?.message_id
+  if (!id || index <= seenAt()) return
+  seen[ui.space] = id
+  try { localStorage.setItem(SEEN, JSON.stringify(seen)) } catch { /* still held in memory */ }
+}
+function unread() {
+  const others = (list) => list.filter((message) => message.author_id !== ui.human.member_id)
+  const at = seenAt()
+  if (at >= 0) return others(ui.messages.slice(at + 1))
+  const count = spaceOf()?.unread || 0
+  return count ? others(ui.messages).slice(-count) : []
+}
+
+// After the messages were loaded: what is new to the reader?
+function tally() {
+  if (ui.view !== 'space' || document.hidden) { away = true; return }
+  const fresh = unread()
+  if (fresh.length && (away || !ui.follow) && ui.messages.findIndex((message) => message.message_id === line) <= seenAt()) line = fresh[0].message_id
+  if (fresh.length && away && ui.follow) landing = fresh[0].message_id
+  away = false
+  if (ui.follow && !landing) read(ui.messages.length - 1)
 }
 
 // Until the core keeps this list itself: the two kinds the shell already knows about.
@@ -90,7 +125,8 @@ export function openSpace(id) {
   saveDraft()
   if (motion.offset('stream').y) motion.to('stream', $('rows'), {}, { shift: { y: -motion.offset('stream').y } })
   if (ui.space !== id) Object.assign(ui, { messages: [], members: [], attempts: [], loaded: false, panel: null })
-  Object.assign(ui, { view: 'space', space: id, follow: true, fresh: 0, hint: '', amend: null })
+  if (ui.space !== id || ui.view !== 'space') { away = true; landing = line = null }
+  Object.assign(ui, { view: 'space', space: id, follow: true, hint: '', amend: null })
   closeNav()
   readDraft()
   render()
@@ -100,6 +136,7 @@ export function openSpace(id) {
 
 export function openView(view) {
   saveDraft()
+  away = true
   Object.assign(ui, { view, panel: null })
   closeNav()
   render()
@@ -187,6 +224,7 @@ function send() {
   $('input').value = ''
   requestId = null
   Object.assign(ui, { replyTo: null, follow: true })
+  landing = line = null
   drafts().clear()
   render()
   flush()
@@ -429,7 +467,7 @@ function spaceNotices(space) {
     if (member.state === 'paused') {
       const paused = pausedAttempt(ui.attempts.filter((entry) => entry.member_id === member.member_id))
       const resume = paused ? () => control(paused.attempt_id, 'resume') : has('updateMember') && (() => act('updateMember', { member_id: member.member_id, paused: false }))
-      notices.push(notice(member.member_id, `你叫停了 ${member.display_name}。恢复后才接新消息，停下的那件事不会自动重做。`, resume && button('恢复', resume)))
+      notices.push(notice(member.member_id, `你叫停了 ${member.display_name}。恢复后才接新消息。停下的那件事不会自动重做，恢复后可以点它下面的「接着做」。`, resume && button('恢复', resume)))
     } else if (memberProblem(member) && space?.kind === 'direct') notices.push(notice(member.member_id, memberProblem(member)))
   }
   if (space?.state === 'paused') notices.push(notice('space', '房间已暂停：成员不会自己在这里继续，你说话照常有人看。', change('恢复房间', 'active')))
@@ -458,10 +496,21 @@ function renderTop() {
   noticesFor = where
 }
 
-const ACTION = { stop_now: '立刻停', stop_checkpoint: '做到检查点再停', amend: '改要求', settle: '看过了，不等了' }
+const ACTION = { stop_now: '立刻停', stop_checkpoint: '做到检查点再停', amend: '改要求', settle: '看过了，不等了', go_on: '接着做' }
+
+// Going on with something stopped is a new message that quotes it, sent by the user like any other.
+function goOn({ member_id, message_id, next }) {
+  const direct = spaceOf()?.kind === 'direct'
+  outbox.add({ space_id: ui.space, client_request_id: generateClientRequestId(), body: `${direct ? '' : `@${nameOf(member_id)} `}接着做${next ? '：' + next : '上面这件'}`, mentioned_member_ids: direct ? [] : [member_id], reply_to_message_id: message_id })
+  ui.follow = true
+  render()
+  flush()
+}
 
 function progress(row) {
-  const actions = row.actions.map((action) => button(ACTION[action], () => {
+  const sent = outbox.items.some((entry) => entry.reply_to_message_id === row.message_id)
+  const actions = row.actions.filter((action) => action !== 'go_on' || (!sent && spaceOf()?.state !== 'archived')).map((action) => button(ACTION[action], () => {
+    if (action === 'go_on') return goOn(row)
     if (action !== 'amend') return control(row.attempt_id, action)
     ui.amend = ui.amend?.id === row.attempt_id ? null : { id: row.attempt_id, text: '' }
     renderStream()
@@ -550,14 +599,17 @@ function renderStream() {
   const still = quiet || !ui.loaded || drawn !== ui.space
   drawn = ui.loaded ? ui.space : null
   const waiting = outbox.items.filter((entry) => entry.space_id === ui.space && !ui.messages.some((message) => message.client_request_id === entry.client_request_id))
-  const rows = [...ui.messages.map(messageRow), ...waiting.map(pendingRow)]
+  const rows = [...ui.messages.flatMap((message) => (message.message_id === line ? [el('div', { className: 'desk-line', role: 'separator', data: { motion: 'line' } }, '以下是未读'), messageRow(message)] : [messageRow(message)])), ...waiting.map(pendingRow)]
   const places = new Map(rows.map((row) => [row.dataset.motion, row]))
-  const kept = [...$('rows').children].filter((row) => places.has(row.dataset.motion))
+  const kept = [...$('rows').children].filter((row) => row.dataset.motion !== 'line' && places.has(row.dataset.motion))
   const anchor = ui.follow ? kept.at(-1) : kept.find((row) => row.offsetTop + row.offsetHeight > top)
   const before = anchor && anchor.offsetTop - top
   const now = anchor && places.get(anchor.dataset.motion)
   swap($('rows'), rows.length ? rows : [emptyRow()], { keepText: true })
-  if (ui.follow) pin()
+  const start = landing && rowOf(landing) ? rowOf(landing).offsetTop - ABOVE : Infinity
+  landing = null
+  if (start < newest()) { stream.scrollTop = start; ui.follow = atBottom() }
+  else if (ui.follow) pin()
   else stream.scrollTop = now ? now.offsetTop - before : top
   const added = rows.filter((row) => !met.has(row.dataset.motion))
   added.forEach((row) => met.add(row.dataset.motion))
@@ -569,7 +621,6 @@ function renderStream() {
     // Many at once only rise together.
     if (added.length < 4) for (const row of added) motion.to(row.dataset.motion, row, {}, { from: { y: moves ? 0 : MOTION.distance.nudge, o: 0 } })
   }
-  if (ui.follow) ui.fresh = 0
   renderJump()
 }
 
@@ -579,9 +630,46 @@ function toggleLine(id, open, options) {
   if (!open) { motion.stop(id); node.classList.add('hidden') } else if (node.classList.contains('hidden')) motion.reveal(id, node, true, { fade: true, ...options })
 }
 
+const ABOVE = 56 // px left over the first unread message, for the line that says so
+const rowOf = (id) => $('rows').querySelector(`[data-message="${CSS.escape(id)}"]`)
+// The first unread message, while it is still further down than what is on screen.
+function ahead() {
+  const row = line && unread().length ? rowOf(line) : null
+  return row && row.offsetTop > $('stream').scrollTop + $('stream').clientHeight - ABOVE ? row : null
+}
+
+// One button over the input, only while the newest message is out of sight. It leads there; with unread messages it
+// counts them, and leads to the first of them as long as that one is still further down.
 function renderJump() {
-  if (ui.fresh) $('jump').textContent = `有 ${ui.fresh} 条新消息`
-  toggleLine('jump', ui.fresh > 0, { y: MOTION.distance.nudge, spring: 'settle' })
+  const { scrollTop: top, clientHeight: height } = $('stream')
+  if (ui.loaded && !away && !document.hidden) {
+    const rows = [...$('rows').children].filter((row) => row.dataset.message)
+    read(ui.follow ? ui.messages.length - 1 : rows.findLastIndex((row) => row.offsetTop + Math.min(row.offsetHeight, height) <= top + height + 8))
+  }
+  const shown = ui.loaded && !ui.follow && !atBottom()
+  if (shown) {
+    const count = unread().length
+    const words = count ? (count > 99 ? '99+' : String(count)) : '↓'
+    const title = ahead() ? '去看第一条未读' : '回到最新'
+    if ($('jump').textContent !== words) $('jump').textContent = words
+    $('jump').title = title
+    $('jump').setAttribute('aria-label', count ? `${count} 条未读，${title}` : title)
+    $('jump').classList.toggle('desk-jump--count', count > 0)
+  }
+  toggleLine('jump', shown, { y: MOTION.distance.nudge, spring: 'settle' })
+}
+
+// Goes there at once and shows the last stretch of the way.
+function leap() {
+  const stream = $('stream')
+  const row = ahead()
+  const was = stream.scrollTop
+  stream.scrollTop = row ? row.offsetTop - ABOVE : newest()
+  ui.follow = atBottom()
+  const far = MOTION.distance.maxShift
+  motion.to('stream', $('rows'), {}, { shift: { y: Math.max(-far, Math.min(far, stream.scrollTop - was)) }, spring: 'space' })
+  renderJump()
+  if (ui.follow) load()
 }
 
 function renderComposer() {
@@ -711,11 +799,14 @@ function closePanel() {
 }
 
 $('btn-send').addEventListener('click', send)
-$('jump').addEventListener('click', () => { ui.follow = true; pin() })
+$('jump').addEventListener('click', leap)
+document.addEventListener('visibilitychange', () => { if (document.hidden) away = true; else load() })
 // follow stays true while the reader is at the newest message; notices and the input growing must not break it.
 $('stream').addEventListener('scroll', () => {
+  const before = ui.follow
   ui.follow = atBottom()
-  if (ui.follow && ui.fresh) { ui.fresh = 0; renderJump(); load() }
+  renderJump()
+  if (ui.follow && !before) load()
 })
 new ResizeObserver(() => { if (ui.follow) pin() }).observe($('stream'))
 $('filter').addEventListener('input', (event) => { ui.filter = event.target.value.trim(); renderNav() })

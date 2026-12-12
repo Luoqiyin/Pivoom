@@ -86,7 +86,8 @@ function start(who, message) {
 }
 
 function drainQueue(who) {
-  const waitingFor = messages.filter((message) => message.deliveries.some((delivery) => delivery.member_id === who.member_id && delivery.wake && delivery.state === 'queued'))
+  const queued = messages.filter((message) => message.deliveries.some((delivery) => delivery.member_id === who.member_id && delivery.wake && delivery.state === 'queued'))
+  const waitingFor = queued.filter((message) => message.space_id === queued[0].space_id)
   if (!waitingFor.length) return
   // Everything that queued up becomes one turn, as approved.
   const last = waitingFor.at(-1)
@@ -144,7 +145,7 @@ const core = {
     else if (action === 'amend') { entry.amendment_state = 'requested'; entry.amendment = text; setTimeout(() => { entry.amendment_state = 'confirmed'; changed() }, 1200) }
     else {
       entry.control = action
-      setTimeout(() => { if (action === 'stop_checkpoint') entry.checkpoint = { progress: '已标好两处', next: '标第三处' }; settle(entry, 'stopped') }, action === 'stop_now' ? 1500 : 3500)
+      setTimeout(() => { if (action === 'stop_checkpoint') entry.checkpoint = entry.attempt_id === 'x2' ? { progress: '已标好两处', next: '标第三处' } : { progress: '看完了要求，开了个头', next: '把剩下的做完' }; settle(entry, 'stopped') }, action === 'stop_now' ? 1500 : 3500)
     }
     changed()
     return ok({ state: 'stop_requested' })
