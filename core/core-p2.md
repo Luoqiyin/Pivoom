@@ -28,7 +28,7 @@
 
 N06 §2.3、N08 §2.1、N09 §2.7、N19 V25 和后端定案 §6 共同适用。不要展示“没有 @ 就只请一位值守”。mode 只描述送达内容，另读 wake。
 
-- 全文给点名和主责，重合去重，wake 为 mention 或 owner。私聊 direct。只有明确需求尚无归属、无人点名时才走 duty。普通聊天不触发认领。
+- 全文给点名和主责，重合去重，wake 为 mention 或 owner。私聊 direct。明确需求尚无归属、无人点名时按 wake=duty 询问值守。普通聊天不触发认领。
 - 其他成员得到摘要。wake=null 只入收件箱，引用对象 quoted、已有参与者 participant、订阅 subscription、接续 conversation 可合批交给成员自行判断，允许多人发言、稍后接话或沉默。明确广播只入收件箱。
 - 当前工程缺少完整工作台和话题来源。受信 init 可给 routing 数组，每项用 space_id 加 client_request_id 或所引用的 message_id 指向已知事项，可给 kind=request 或 broadcast、owner_id、participants。成员可用绑定 follow 表达关注。没有业务依据不会把一句闲聊判为需求。允许按原尝试重核权限取全文的 readMessage 在适配器边界，未给普通页面开放。
 - 当前工程的初始策略是新对话无其他线索时给在场空闲聊天成员一次合批摘要，之后优先接续前次实际回应、被引用或关注的成员，无匹配时轮转。它是可调整的实现选择。纯自动回访默认不扩展；受信配置 continuation_budget 允许按空间和成员累计有限回访，有重复内容或授权耗尽则只收摘要。
@@ -39,3 +39,14 @@ N06 §2.3、N08 §2.1、N09 §2.7、N19 V25 和后端定案 §6 共同适用。�
 - 队列、修改和停止沿用外壳接口。核心在可派前保存合批，忙时的 queued 是核心等待。交给 Codex 时用原 attempt_id 作 clientUserMessageId，thread/queue/add 后观察原生消费。只对仍在队列的本次 ID 请求 start。原生 queued / started / terminal 各有独立回执。核不到终态保留未知，重启查 thread/read 的原输入、修改与最终答复。平台明确失败对应 ended_without_reply 和 platform_failed。
 - 修改和检查点用 turn/steer 附带 expectedTurnId，立刻停用 turn/interrupt 指向同一 turnId。只采纳原线程原回合的 final_answer。审批走 P1 受信窗口，权限仅作用于平台提交审批的请求，Codex 权限请求按 turn 范围返回，不批准整会话。
 - 假适配器回归用 `node --test core/dispatch.test.mjs core/codex.test.mjs core/native.test.mjs core/acp.test.mjs`。本机受控样本可离线执行 `node core/verify-p2.mjs <证据目录>`，只需要 events.ndjson、readback.json 和 state/core.sqlite。不要传入平台目录。
+
+## 12 月 12 日全忙与引用补充
+
+- 人发到大厅、没有点名或既定主责、没有明确标为纯广播，且能接收的在线成员全忙时，只选其中一位排队。投递为 `mode=duty, wake=conversation, state=queued`，其他成员只留被动摘要。忙完自动取出，合批和幂等沿用原规则。此处的 duty 只表示忙时暂存给一人先看，不产生任务或主责。仍有人空闲时按上面的普通接话规则。暂停成员可以排队，恢复前不派发。没有可用或可等待的绑定时，消息仍发布，deliveries 为空。
+- /snapshot 的成员答复带 reply_to_message_id，指向本批首条实际触发的原消息，跳过随带的被动摘要。多位成员同时答同一条时各有独立 message_id、attempt_id，reply_to_message_id 一致。引用不可见时仍按原有授权规则隐藏。
+
+## 两批评审修正
+
+- 继续聊天时优先核对引用或上一条人类消息对应的原投递，包括仍排队和正在办理的尝试。一直忙时只排给一位，wake=conversation，旧记录中的 wake=busy 保留。暂停期间的新消息可持久排队，恢复后只派未领走的部分。
+- 成员答复含非空 mentioned_member_ids 时按结构化 ID 处理，否则按花名册最长匹配正文中的 @名字 或 @ID。允许紧接中文，英文、数字、下划线后不能紧接同类字符。重名不猜。授权过期但明确列在本大厅绑定中的成员可被提及，不给其投递或补授权限。未知成员、无关空间与无权引用仍拒绝。
+- Codex 在决定权限之前核对完整申请。命令、执行环境、工作目录、额外权限、目标协议和主机、读写路径及范围按实际请求进入受信窗口的 title 与 impact。未限定主机的联网会明确说明。只有纯读申请可归入 read。无法完整表达的申请直接拒绝，包括未知字段、不支持的路径表达式、缺失操作详情、超长或含控制字符的内容。该检查优先于四档权限。

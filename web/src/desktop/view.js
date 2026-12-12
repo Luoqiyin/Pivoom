@@ -100,7 +100,7 @@ const HELD = {
 export function deliveryRows(message, { attempts, messages, members, nameOf }) {
   if (message.status !== 'posted') return []
   const rows = []
-  for (const { member_id, wake, state, attempt_id } of message.deliveries) {
+  for (const { member_id, mode, wake, state, attempt_id } of message.deliveries) {
     if (!wake) continue
     const name = nameOf(member_id)
     const attempt = attempt_id && attempts.find((item) => item.attempt_id === attempt_id)
@@ -110,7 +110,7 @@ export function deliveryRows(message, { attempts, messages, members, nameOf }) {
       if (newest !== message) {
         if (ACTIVE.has(attempt.state)) rows.push({ text: `${name} 会和下面那条一起看`, actions: [] })
       } else if (attempt.state === 'legitimate_silence' && !ADDRESSED.has(wake)) {
-        if (wake === 'duty') rows.push({ text: `${name} 看过了，没有接`, actions: [] })
+        if (mode === 'duty') rows.push({ text: `${name} 看过了，没有接`, actions: [] })
       } else {
         const view = attemptView(attempt, name)
         if (view) rows.push({ ...view, attempt_id })

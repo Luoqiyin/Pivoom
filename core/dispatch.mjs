@@ -4,6 +4,28 @@ import { atomic, CoreError, record } from './storage.mjs'
 
 const key = (space, member) => JSON.stringify([space, member])
 
+// Resolve names against the roster before filtering recipients. A longer,
+// ineligible name must never accidentally activate a shorter one.
+function textMentions(text, roster) {
+  const names = new Map()
+  for (const {member_id,display_name} of roster) {
+    for (const name of [display_name,member_id]) {
+      if (!name) continue
+      if (!names.has(name)) names.set(name,member_id)
+      else if (names.get(name) !== member_id) names.set(name,null)
+    }
+  }
+  const longest = [...names.keys()].sort((a,b)=>b.length-a.length)
+  const matched = new Set()
+  for (let at=text.indexOf('@'); at!==-1; at=text.indexOf('@',at+1)) {
+    const name = longest.find(n=>text.startsWith(n,at+1))
+    if (!name) continue
+    if (/[a-z0-9_]$/i.test(name) && /[a-z0-9_]/i.test(text.charAt(at+1+name.length))) continue
+    if (names.get(name)) matched.add(names.get(name))
+  }
+  return [...matched]
+}
+
 // Routing and the message append are one transaction. Only the timer below
 // crosses the platform boundary, after a second transaction reserves the batch.
 export class Dispatch {
@@ -85,10 +107,9 @@ export class Dispatch {
     const audience = this.roster(space).filter(m => m.member_id !== author && inputs.every(source =>
       this.db.prepare('SELECT 1 FROM readers WHERE space_id=? AND message_id=? AND member_id=?')
         .get(space,source,m.member_id)))
-    const tokens = [...answer.reply.matchAll(/(?:^|\s)@([^\s,，。！？:：]+)/gu)].map(m => m[1])
-    const mentions = audience.filter(m => Array.isArray(answer.mentions) ? answer.mentions.includes(m.member_id)
-      : tokens.includes(m.member_id) || (tokens.includes(m.display_name) &&
-        audience.filter(a => a.display_name === m.display_name).length === 1)).map(m => m.member_id)
+    const requested = Array.isArray(answer.mentions) && answer.mentions.length
+      ? answer.mentions : textMentions(answer.reply,this.members(space))
+    const mentions = [...new Set(requested)].filter(id=>audience.some(m=>m.member_id===id))
     this.db.prepare('UPDATE messages SET mentions=? WHERE space_id=? AND message_id=?')
       .run(JSON.stringify(mentions), space, id)
     // An explicit new contribution may return to a participant only with
@@ -121,7 +142,8 @@ export class Dispatch {
     const at = Date.now()
     const direct = this.ledger.space(space).kind === 'direct'
     const members = this.members(space).filter(m => m.tier && (!replyAudience || replyAudience.includes(m.member_id)))
-    if (members.every(m => m.state === 'unavailable')) return
+    const online = members.filter(m => ['ready','loading','busy','paused'].includes(m.state))
+    if (!online.length) return
     const post = db.prepare('SELECT * FROM messages WHERE space_id=? AND message_id=?').get(space,id)
     const quote = post.reply_to_message_id
     // Trusted work/thread facts are tied to a specific object. Free-form chat
@@ -137,22 +159,29 @@ export class Dispatch {
       else if (mentions.includes(m.member_id)) wake.set(m.member_id,'mention')
       else if (owner === m.member_id) wake.set(m.member_id,'owner')
     }
-    if (!direct && !replyAudience && !mentions.length && !owner && !openWork && fact?.kind !== 'broadcast') {
-      const active = db.prepare(`SELECT DISTINCT t.member_id FROM native_turns t JOIN deliveries d USING(attempt_id)
-        JOIN messages m ON d.message_id=m.message_id AND d.space_id=m.space_id
-        JOIN native_bindings b ON b.space_id=t.space_id AND b.member_id=t.member_id AND b.binding_rev=t.binding_rev
-        WHERE t.space_id=? AND d.wake IS NOT NULL AND m.posted=1 AND t.state='replied'
+    const undirected = !direct && !replyAudience && !mentions.length && !owner && fact?.kind !== 'broadcast'
+    // All-busy fallback reserves one future look. It neither claims work
+    // nor changes the rules for a conversation with available participants.
+    const waiting = online.every(m => ['busy','paused'].includes(m.state))
+    const allBusy = waiting && online.some(m=>m.state==='busy')
+    let dutyId
+    if (undirected && !openWork) {
+      const active = db.prepare(`SELECT d.member_id,d.binding_rev,d.policy_rev FROM deliveries d
+        LEFT JOIN native_turns t USING(attempt_id)
+        WHERE d.space_id=? AND d.wake IS NOT NULL AND
+          (d.state='queued' OR t.state IN ('submitted','running','replied'))
         AND d.message_id=coalesce(?,(SELECT message_id FROM messages WHERE space_id=? AND posted=1
           AND message_id<>? ORDER BY rowid DESC LIMIT 1))`).all(space,quote,space,id)
       const quoted = quote && db.prepare('SELECT author_id FROM messages WHERE space_id=? AND message_id=?').get(space,quote)
-      for (const m of members) {
+      for (const m of online) {
         const member = m.member_id
         if (quoted?.author_id === member) wake.set(member,'quoted')
         else if (fact?.participants?.includes(member)) wake.set(member,'participant')
-        else if (active.some(r => r.member_id === member)) wake.set(member,'conversation')
+        else if (active.some(r => r.member_id === member && r.binding_rev === m.binding_rev &&
+          r.policy_rev === m.policy_rev)) wake.set(member,'conversation')
         else if (this.sessions.get(key(space,member)).binding.follow === true) wake.set(member,'subscription')
       }
-      if (!wake.size) {
+      if (!wake.size && !waiting) {
         // A new conversation with no focus has no task duty. Offer the
         // coalesced summary to available participants, with no duty to reply.
         const candidates = members.filter(m => ['ready','loading'].includes(m.state) &&
@@ -169,18 +198,22 @@ export class Dispatch {
         }
       }
     }
-    if (!direct && openWork && !mentions.length) {
+    if (undirected && (openWork || waiting)) {
       const last = db.prepare("SELECT * FROM deliveries WHERE space_id=? AND mode='duty' ORDER BY rowid DESC LIMIT 1")
         .get(space)
-      const index = members.findIndex(m => m.member_id === last?.member_id)
-      const rotated = [...members.slice(index + 1), ...members.slice(0, index + 1)]
-      const available = rotated.find(m => m.state === 'ready') ?? rotated.find(m => m.state === 'busy') ?? rotated[0]
-      const duty = index >= 0 && last.state === 'queued' && last.due_ms > at ? members[index] : available
-      if (duty) wake.set(duty.member_id,'duty')
+      const ongoing = online.filter(m => wake.has(m.member_id))
+      const pool = ongoing.length ? ongoing : online
+      const index = pool.findIndex(m => m.member_id === last?.member_id)
+      const rotated = [...pool.slice(index + 1), ...pool.slice(0, index + 1)]
+      const available = rotated.find(m=>m.state==='ready') ?? rotated.find(m=>m.state==='busy') ?? rotated[0]
+      const selected = index >= 0 && last.state === 'queued' && last.due_ms > at ? pool[index] : available
+      wake.clear()
+      wake.set(selected.member_id,openWork ? 'duty' : 'conversation')
+      if (openWork || allBusy) dutyId = selected.member_id
     }
     for (const m of members) {
       const reason = wake.get(m.member_id) ?? null
-      const mode = ['direct','mention','owner'].includes(reason) ? 'full' : reason === 'duty' ? 'duty' : 'summary'
+      const mode = ['direct','mention','owner'].includes(reason) ? 'full' : m.member_id === dutyId ? 'duty' : 'summary'
       const args = [space,m.member_id,m.binding_rev,m.policy_rev]
       let batch = null
       let due = null

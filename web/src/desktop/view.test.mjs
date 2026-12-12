@@ -68,8 +68,9 @@ test('waiting, refused and unheard messages each say why', () => {
   assert.match(rowsOf(posted('m', []))[0].text, /没有能看的成员/)
   assert.ok(rowsOf(posted('m', [{ member_id: 'a', wake: 'mention', state: 'blocked' }]))[0].warn)
   const silent = [{ ...base, state: 'legitimate_silence', attempt_id: 'd' }]
-  const by = (wake) => rowsOf(posted('m', [{ member_id: 'b', wake, attempt_id: 'd' }]), silent)
-  assert.match(by('duty')[0].text, /没有接/)
+  const by = (wake, mode) => rowsOf(posted('m', [{ member_id: 'b', mode, wake, attempt_id: 'd' }]), silent)
+  assert.match(by('duty', 'duty')[0].text, /没有接/)
+  assert.match(by('conversation', 'duty')[0].text, /没有接/, 'everyone was busy and this member was picked to look')
   assert.match(by('mention')[0].text, /选择不回复/)
   assert.deepEqual(by('conversation'), [], 'not joining a chat is not an event')
   assert.deepEqual(deliveryRows({ status: 'native_reply', deliveries: [] }, {}), [])
