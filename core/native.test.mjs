@@ -40,7 +40,12 @@ async function fixture(t, steering = false) {
     cancel() { controls.push('cancel') },
     async close() {},
   }
-  if (steering) client.steer = async (id, text) => { controls.push(text); return true }
+  let resolveSteer
+  if (steering) client.steer = async (id, text) => {
+    controls.push(text)
+    if (steering === 'deferred') return new Promise(resolve => { resolveSteer = resolve })
+    return true
+  }
   async function start(binding = b) {
     host = await openHost({ data_dir: root, agy: binding }, {
       factory: (_, cb) => { callbacks = cb; return client },
@@ -68,6 +73,7 @@ async function fixture(t, steering = false) {
   const command = (turn, args) => host.command({ type: 'control', command_id: randomUUID(),
     instance_id: host.keys.instance_id, attempt_id: turn?.attempt_id, ...args })
   return { root, b, requests, notices, history, send, command, controls, request,
+    resolveSteer: () => resolveSteer({ stopReason: 'end_turn' }),
     snapshot: () => request('snapshot'), view: () => request('native'), start, close: () => host.close(),
     update: value => callbacks.update(value), callbacks: () => callbacks,
     finish: async reason => { finish(reason); await sleep() } }
@@ -238,4 +244,70 @@ test('untrusted fields, stale binding, secret-like output and unrelated replay n
   assert.equal((await f.snapshot()).messages.length, 1)
   assert.ok(!JSON.stringify(view).includes(f.b.session_ref))
   assert.ok(!JSON.stringify(view).includes(f.b.executable))
+})
+
+test('highest survives restart until user disables it and expires on a new grant or binding', async t => {
+  const f = await fixture(t)
+  const mode = { type: 'permission.mode', binding_rev: 1, policy_rev: 1, highest: true, member_id: 'member' }
+  await f.command(null, mode)
+  await f.close()
+  await f.start()
+  assert.equal((await f.view()).binding.highest, true)
+  const { attempt } = await f.send()
+  for (let i = 0; i < 2; i++) assert.equal(await f.callbacks().permission(operation), 'yes')
+  assert.equal(f.notices.length, 0)
+  f.update(chunk(answer(attempt)))
+  await f.finish()
+  await f.command(null, { ...mode, highest: false })
+  await f.close()
+  await f.start()
+  assert.equal((await f.view()).binding.highest, false)
+  await f.command(null, mode)
+  await f.close()
+  await f.start({ ...f.b, policy_rev: 2 })
+  assert.equal((await f.view()).binding.highest, false)
+  await assert.rejects(f.command(null, mode), /forbidden/)
+  await f.command(null, { ...mode, policy_rev: 2 })
+  await f.close()
+  await f.start({ ...f.b, binding_rev: 2, policy_rev: 2, session_ref: 'replacement' })
+  assert.equal((await f.view()).binding.highest, false)
+  const next = await f.request('turns', { member_id: 'member', binding_rev: 2, body: '新授权', client_request_id: 'new' })
+  const pending = f.callbacks().permission(operation)
+  await f.command(next.attempt, { type: 'permission.decide', challenge: f.notices.at(-1).challenge, allow: false })
+  assert.equal(await pending, 'no')
+  await f.close()
+  await assert.rejects(f.start(), /binding_conflict/)
+  const db = new DatabaseSync(join(f.root,'core.sqlite'), { readOnly: true })
+  assert.equal(db.prepare("SELECT count(*) n FROM receipts WHERE kind='permission.highest'").get().n, 2)
+  assert.equal(db.prepare("SELECT count(*) n FROM receipts WHERE kind='permission.invalidated'").get().n, 2)
+  db.close()
+})
+
+test('busy is explicit and leaves no pending request; duplicate replay still succeeds', async t => {
+  const f = await fixture(t)
+  const { attempt } = await f.send('one')
+  assert.deepEqual(await f.send('two'), { status: 409, error: 'member_busy' })
+  assert.equal((await f.send('one')).deduplicated, true)
+  assert.equal((await f.send('one','不同')).error, 'request_conflict')
+  assert.equal((await f.view()).attempts.length, 1)
+  f.update(chunk(answer(attempt)))
+  await f.finish()
+  assert.equal(f.requests.length, 1)
+  assert.equal((await f.send('two')).status, 201)
+})
+
+test('early end_turn after amendment keeps the same stream until the second RPC settles', async t => {
+  const f = await fixture(t, 'deferred')
+  const { attempt } = await f.send()
+  const change = await f.command(attempt, { action: 'amend', text: '使用新要求' })
+  assert.equal(change.state, 'steer_requested')
+  const tag = f.controls[0].match(/"change":"([^"]+)"/)[1]
+  await f.finish()
+  assert.equal((await f.view()).binding.state, 'busy')
+  assert.equal((await f.send()).error, 'member_busy')
+  f.update(chunk(answer(attempt, { change: tag, reply: '新答复' })))
+  f.resolveSteer()
+  await sleep()
+  assert.equal((await f.view()).attempts[0].amendment_state, 'acknowledged')
+  assert.equal((await f.snapshot()).messages.at(-1).body, '新答复')
 })

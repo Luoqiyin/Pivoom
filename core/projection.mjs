@@ -35,6 +35,7 @@ export function outward(text, attempt) {
 export class TurnStream {
   constructor(turn) {
     this.turn = turn
+    this.steering = []
     this.mixed = !!turn.mixed
     this.answer = ''
   }

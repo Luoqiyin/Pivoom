@@ -13,7 +13,6 @@ export class NativeSession {
   #active
   #permissions = new Map()
   #seen = new Set()
-  #highest = false
   #phase = 'loading'
   #replay
   #cancel = 'DOCUMENTED'
@@ -71,14 +70,15 @@ export class NativeSession {
     const attempts = this.turns.view(space)
     const binding = space_id !== space ? null : {
       member_id, display_name, space_id, purpose, binding_rev, policy_rev, state: this.status,
-      highest: this.#highest, steer: this.#client?.steer ? 'DOCUMENTED' : 'UNKNOWN',
+      highest: this.status !== 'unavailable' && !!this.turns.check().highest,
+      steer: this.#client?.steer ? 'DOCUMENTED' : 'UNKNOWN',
       cancel: this.#cancel, tools: null,
     }
     return { binding, attempts }
   }
 
   submit(space, input) {
-    const { prompt, ...response } = this.turns.register(space, input, this.status === 'ready')
+    const { prompt, ...response } = this.turns.register(space, input, this.status)
     if (prompt) {
       this.#active = new TurnStream(this.turns.get(response.attempt.attempt_id))
       this.changed()
@@ -124,7 +124,13 @@ export class NativeSession {
     const id = stream.turn.attempt_id
     try {
       this.turns.check()
-      const result = await this.#client.prompt(prompt)
+      let result = await this.#client.prompt(prompt)
+      // agy can end the first RPC as soon as it accepts a second prompt.
+      // Keep the original attempt and stream until every in-flight control settles.
+      for (const pending of stream.steering) {
+        const ack = await pending
+        if (ack?.stopReason === cancelled || !result?.stopReason) result = ack
+      }
       if (this.#active !== stream) return
       const turn = this.turns.get(id)
       if (turn.reply_message_id) return
@@ -194,9 +200,10 @@ export class NativeSession {
       this.changed()
     }
     try {
-      Promise.resolve(this.#client.steer(id, request)).then(result => {
+      stream.steering.push(Promise.resolve(this.#client.steer(id, request)).then(result => {
         if (result === false) failed()
-      }, failed)
+        return result
+      }, failed))
     } catch { failed() }
     return { state: 'steer_requested', earliest: 'current_turn' }
   }
@@ -211,8 +218,11 @@ export class NativeSession {
     const allow = options.find(o => o.kind === 'allow_once')?.optionId
     const reject = options.find(o => o.kind === 'reject_once')?.optionId
     if (!allow || !toolCall?.toolCallId) return null
-    if (this.#highest) {
-      record(this.turns.db, b.space_id, 'permission.highest', id, { tool: toolCall.kind ?? 'unknown' })
+    if (b.highest) {
+      record(this.turns.db, b.space_id, 'permission.highest', id, {
+        member_id: b.member_id, binding_rev: b.binding_rev, policy_rev: b.policy_rev,
+        tool: toolCall.kind ?? 'unknown', call_hash: digest(String(toolCall.toolCallId)),
+      })
       return allow
     }
     const challenge = randomUUID()
@@ -240,10 +250,17 @@ export class NativeSession {
     if (msg.type === 'permission.mode') {
       if (typeof msg.highest !== 'boolean' || msg.member_id !== b.member_id ||
           msg.binding_rev !== b.binding_rev || msg.policy_rev !== b.policy_rev) throw forbidden()
-      record(this.turns.db, b.space_id, 'permission.mode', b.member_id, { highest: msg.highest })
-      this.#highest = msg.highest
+      atomic(this.turns.db, () => {
+        this.turns.db.prepare(`UPDATE native_bindings SET highest=?
+          WHERE space_id=? AND member_id=? AND binding_rev=? AND policy_rev=?`)
+          .run(Number(msg.highest), b.space_id, b.member_id, b.binding_rev, b.policy_rev)
+        record(this.turns.db, b.space_id, 'permission.mode', b.member_id, {
+          highest: msg.highest, binding_rev: b.binding_rev, policy_rev: b.policy_rev,
+        })
+        this.turns.bump()
+      })
       this.changed()
-      return { highest: this.#highest }
+      return { highest: msg.highest }
     }
     const id = msg.attempt_id
     if (!validId(id)) throw forbidden()

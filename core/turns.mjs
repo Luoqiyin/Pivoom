@@ -7,6 +7,7 @@ import { project } from './projection.mjs'
 const deny = () => new CoreError('not_found', 404)
 const positive = n => Number.isSafeInteger(n) && n > 0
 const sameSession = b => digest(JSON.stringify([b.domain, b.session_ref]))
+const runtimeHash = b => digest(JSON.stringify([b.executable, b.cwd]))
 
 export function validateBinding(b) {
   if (!b || !validId(b.member_id) || b.member_id === operator || !validId(b.space_id) ||
@@ -31,18 +32,43 @@ export class Turns {
     atomic(db, () => {
       const space = this.ledger.space(b.space_id, true)
       const prior = db.prepare('SELECT * FROM native_bindings ORDER BY rowid DESC LIMIT 1').get()
+      const replacing = prior && b.binding_rev > prior.binding_rev
       if (prior) {
-        // One pinned exclusive session for P1. No silent rebinding or implicit reauthorization.
-        if (prior.session_hash !== sameSession(b) || ['space_id','member_id','purpose','display_name',
-          'binding_rev','policy_rev','expires_at'].some(k => prior[k] !== b[k])) throw new CoreError('binding_conflict')
-      } else {
+        const policyChanged = b.policy_rev > prior.policy_rev
+        const different = prior.session_hash !== sameSession(b) ||
+          (prior.runtime_hash && prior.runtime_hash !== runtimeHash(b)) ||
+          prior.purpose !== b.purpose || prior.display_name !== b.display_name
+        if (prior.space_id !== b.space_id || prior.member_id !== b.member_id ||
+            b.binding_rev < prior.binding_rev || b.policy_rev < prior.policy_rev ||
+            (!replacing && different) ||
+            (!replacing && !policyChanged && prior.expires_at !== b.expires_at)) {
+          throw new CoreError('binding_conflict')
+        }
+        if (replacing || policyChanged) {
+          // A new grant cannot authorize recovery of an action from a different context.
+          if (db.prepare("SELECT 1 FROM native_turns WHERE state IN ('submitted','running','unknown_outcome')").get()) {
+            throw new CoreError('binding_conflict')
+          }
+          db.prepare('UPDATE native_bindings SET highest=0 WHERE space_id=? AND member_id=? AND binding_rev=?')
+            .run(b.space_id, b.member_id, prior.binding_rev)
+          record(db, b.space_id, 'permission.invalidated', b.member_id, {
+            binding_rev: prior.binding_rev, policy_rev: prior.policy_rev, was_highest: !!prior.highest,
+          })
+        }
+        if (!replacing) db.prepare(`UPDATE native_bindings SET policy_rev=?,expires_at=?,runtime_hash=?
+          WHERE space_id=? AND member_id=? AND binding_rev=?`).run(b.policy_rev, b.expires_at,
+          runtimeHash(b), b.space_id, b.member_id, b.binding_rev)
+      }
+      if (!prior || replacing) {
         if (space.kind !== 'lobby' && !db.prepare('SELECT 1 FROM spaces WHERE space_id=? AND peer_id=?')
           .get(b.space_id, b.member_id)) throw deny()
         db.prepare('INSERT OR IGNORE INTO members VALUES(?,?)').run(b.member_id, b.display_name)
         db.prepare('INSERT OR IGNORE INTO grants(space_id,member_id,can_read,can_write) VALUES(?,?,1,0)')
           .run(b.space_id, b.member_id)
-        db.prepare('INSERT INTO native_bindings VALUES(?,?,?,?,?,?,?,?,NULL)').run(b.space_id,
-          b.member_id, b.binding_rev, b.policy_rev, sameSession(b), b.purpose, b.display_name, b.expires_at)
+        db.prepare(`INSERT INTO native_bindings(space_id,member_id,binding_rev,policy_rev,session_hash,
+          purpose,display_name,expires_at,paused_by,runtime_hash) VALUES(?,?,?,?,?,?,?,?,?,?)`).run(b.space_id,
+          b.member_id, b.binding_rev, b.policy_rev, sameSession(b), b.purpose, b.display_name, b.expires_at,
+          prior?.paused_by ?? null, runtimeHash(b))
         record(db, b.space_id, 'binding.selected', b.member_id,
           { binding_rev: b.binding_rev, policy_rev: b.policy_rev, purpose: b.purpose })
       }
@@ -57,7 +83,8 @@ export class Turns {
     const row = this.db.prepare(`SELECT b.* FROM native_bindings b JOIN grants g USING(space_id,member_id)
       WHERE space_id=? AND member_id=? AND binding_rev=? AND policy_rev=? AND can_read=1`)
       .get(b.space_id, b.member_id, b.binding_rev, b.policy_rev)
-    if (!row || row.session_hash !== sameSession(b) || !(Date.parse(row.expires_at) > Date.now())) throw deny()
+    if (!row || row.session_hash !== sameSession(b) || row.runtime_hash !== runtimeHash(b) ||
+        !(Date.parse(row.expires_at) > Date.now())) throw deny()
     return row
   }
 
@@ -94,7 +121,7 @@ export class Turns {
     if (quote) this.db.prepare('INSERT INTO sources VALUES(?,?,?)').run(space, key, quote)
   }
 
-  register(space, data, ready) {
+  register(space, data, status) {
     const b = this.binding
     if (space !== b.space_id || data?.member_id !== b.member_id || data.binding_rev !== b.binding_rev) throw deny()
     const { client_request_id: req, body } = data
@@ -111,7 +138,8 @@ export class Turns {
         if (old.kind !== 'turn' || old.digest !== hash) throw new CoreError('request_conflict', 409)
         return { attempt: this.view(space).find(t => t.message_id === old.result_id), deduplicated: true }
       }
-      if (!ready || binding.paused_by || this.pending()) throw new CoreError('not_ready', 409)
+      if (status === 'busy') throw new CoreError('member_busy', 409)
+      if (status !== 'ready' || binding.paused_by || this.pending()) throw new CoreError('not_ready', 409)
       const key = randomUUID()
       const attempt = randomUUID()
       const prompt = project(b, attempt, body)
