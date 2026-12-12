@@ -350,10 +350,10 @@ export async function openDirect(memberId) {
 
 export function say(text, { action = null, duration = 6000 } = {}) {
   const toast = $('toast')
-  toast.replaceChildren(
+  toast.replaceChildren(...[
     el('span', { className: 'desk-toast__text' }, text),
     action ? el('button', { type: 'button', className: 'desk-toast__act', onclick: () => { dismissToast(); action.run() } }, action.label) : null,
-  )
+  ].filter(Boolean))
   if (toast.classList.contains('hidden')) motion.reveal('toast', toast, true, { y: MOTION.distance.nudge, fade: true, spring: 'settle' })
   hideToast(duration)
 }

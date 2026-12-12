@@ -216,7 +216,7 @@ li.is-lifted .desk-item::before, .desk-group.is-lifted::before { background: var
 .desk-dialog__head h2 { margin: 0; font-size: 16px; }
 .desk-dialog__body { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-gutter: stable both-edges; padding: 16px 12px 24px; }
 .desk-dialog__body > * { margin: 0 0 14px; }
-.desk-toast { position: fixed; bottom: 24px; left: 0; right: 0; width: fit-content; margin: 0 auto; z-index: 60; display: flex; align-items: center; gap: 12px; max-width: min(520px, 90vw); padding: 10px 16px; border-radius: var(--radius-sm); background: var(--ink-primary); color: var(--bg-surface); font-size: 13px; line-height: 1.6; }
+.desk-toast { position: fixed; bottom: 128px; left: 0; right: 0; width: fit-content; margin: 0 auto; z-index: 60; display: flex; align-items: center; gap: 12px; max-width: min(520px, 90vw); padding: 10px 16px; border-radius: var(--radius-sm); background: var(--ink-primary); color: var(--bg-surface); font-size: 13px; line-height: 1.6; }
 .desk-toast.hidden { display: none; }
 .desk-toast__act { flex-shrink: 0; padding: 2px 6px; border: 0; border-radius: 4px; background: none; color: #ffbe55; font: inherit; font-weight: 600; cursor: pointer; }
 .desk-toast__act:hover { text-decoration: underline; }
@@ -337,7 +337,7 @@ li.is-lifted .desk-item::before, .desk-group.is-lifted::before { background: var
 .desk-popmenu__sep { height: 1px; margin: 4px 6px; background: var(--border-hairline); }
 
 /* ---- Room origin quote banner at top of stream ---- */
-.desk-source-card { max-width: var(--column); padding: 12px 14px; border: 1px solid var(--border-hairline); border-left: 3px solid var(--accent-dsh); border-radius: var(--radius-md); background: var(--bg-surface); display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.desk-source-card { width: 100%; max-width: var(--column); margin: 0 auto; padding: 12px 14px; border: 1px solid var(--border-hairline); border-left: 3px solid var(--accent-dsh); border-radius: var(--radius-md); background: var(--bg-surface); display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
 .desk-source-card__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--ink-muted); }
 .desk-source-card__body { color: var(--ink-secondary); line-height: 1.55; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .desk-source-card__author { font-weight: 600; color: var(--ink-primary); margin-right: 6px; }
