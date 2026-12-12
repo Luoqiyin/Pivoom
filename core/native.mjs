@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { createAdapter } from './adapters.mjs'
 import { tiers, decide } from './permissions.mjs'
-import { Turns } from './turns.mjs'
+import { Turns, managed } from './turns.mjs'
 import { approvalLabel, cleanText, publicReply, Replay, TurnStream } from './projection.mjs'
 import { atomic, CoreError, digest, record, validId } from './storage.mjs'
 
@@ -26,7 +26,7 @@ export class NativeSession {
   #reloadPending = false
 
   constructor(ledger, config, changed, notify, factory = createAdapter, lifecycle = {}) {
-    this.binding = Object.freeze({ platform: 'agy', ...config })
+    this.binding = Object.freeze({ platform: 'agy', ...config, [managed]:!!lifecycle.resolve })
     this.turns = new Turns(ledger, this.binding)
     this.turns.recoverInterrupted()
     this.lifecycle=lifecycle
@@ -46,6 +46,11 @@ export class NativeSession {
     this.notify = notify
     this.factory = factory
     if (this.#installError) this.problemSince()
+    if (!this.#installError) this.#watchExpiry()
+  }
+
+  #watchExpiry() {
+    clearTimeout(this.#expiry)
     const expiry = () => {
       const remaining = Date.parse(this.binding.expires_at)-Date.now()
       if (remaining>0) this.#expiry=setTimeout(expiry,Math.min(remaining,2147483647)).unref()
@@ -55,7 +60,21 @@ export class NativeSession {
         this.changed()
       }
     }
-    if (!this.#installError) expiry()
+    expiry()
+  }
+
+  async renew(expires_at) {
+    this.binding=this.turns.binding=Object.freeze({...this.binding,expires_at})
+    this.#problemAt=undefined
+    this.#watchExpiry()
+    if (this.#installError==='expired') {
+      this.#installError=null
+      this.#phase='loading'
+      await this.start()
+    } else if (this.#phase==='unavailable' && !this.#installError && !this.#active) {
+      await this.#reopen()
+    }
+    this.changed()
   }
 
   async start() {
@@ -68,9 +87,15 @@ export class NativeSession {
     const pending = this.turns.pending()
     this.#replay = new Replay(pending)
     try {
+      if (this.lifecycle.resolve && !this.lifecycle.staged) {
+        const executable=this.lifecycle.resolve(this.binding)
+        if (!executable) throw Error('platform_unavailable')
+        this.binding=this.turns.binding=Object.freeze({...this.binding,executable})
+      }
       if (this.lifecycle.allocate) {
-        const next=Object.freeze(await this.lifecycle.allocate(this.binding))
+        const allocated=await this.lifecycle.allocate(this.binding)
         if (!current()) return
+        const next=Object.freeze({...allocated,expires_at:this.binding.expires_at})
         this.turns.materialize(next,db=>this.lifecycle.persist(db,next))
         this.binding=next
         this.lifecycle.allocate=null
@@ -143,7 +168,7 @@ export class NativeSession {
       if (current()) {
         this.#phase = 'unavailable'
         this.problemSince()
-        this.#failure = err?.message === 'native_permission_mismatch' ? err.message : 'load_failed'
+        this.#failure = ['native_permission_mismatch','platform_unavailable'].includes(err?.message) ? err.message : 'load_failed'
       }
     } finally {
       if (current()) {

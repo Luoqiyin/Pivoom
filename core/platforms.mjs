@@ -56,10 +56,10 @@ export class Platforms {
         if (platform==='codex') {
           const {data}=await rpc.request('thread/list',{limit:100,archived:false})
           return data.filter(t=>!['active','systemError'].includes(t.status?.type))
-            .map(t=>({session_ref:t.id,cwd:t.cwd,last_used:t.updatedAt*1000}))
+            .map(t=>({session_ref:t.id,cwd:t.cwd,title:t.name??t.title,last_used:t.updatedAt*1000}))
         }
         const result=await rpc.request('session/list',{})
-        return result.sessions.map(t=>({session_ref:t.sessionId,cwd:t.cwd,last_used:t.updatedAt}))
+        return result.sessions.map(t=>({session_ref:t.sessionId,cwd:t.cwd,title:t.title,last_used:t.updatedAt}))
       })
       return {installed:true,executable,sessions}
     } catch { return {installed:true,executable,sessions:[],problem:'discovery_failed'} }
