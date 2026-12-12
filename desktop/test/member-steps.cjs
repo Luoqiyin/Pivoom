@@ -92,13 +92,31 @@ module.exports = async function memberSteps({ win, approval, outDir }) {
   }
   report.approval = 'deny and allow both reached the agent'
 
+  // A long command: "allow" stays off until it has been scrolled to the end, then works.
+  await type('@青竹 需要批准的长命令')
+  await until(approval, `document.getElementById('title').textContent.includes('rm -rf demo')`, 'long request')
+  await new Promise((resolve) => setTimeout(resolve, 1300))
+  report.longHeld = await run(approval(), `document.getElementById('allow').disabled && !document.getElementById('more').hidden`)
+  await shot(approval(), 'approval-long.png')
+  await run(approval(), `(() => { const n = document.getElementById('title'); n.scrollTop = n.scrollHeight })()`)
+  await until(approval, `!document.getElementById('allow').disabled && document.getElementById('more').hidden`, 'allow after reading to the end')
+  await shot(approval(), 'approval-long-end.png')
+  await run(approval(), `document.getElementById('allow').click()`)
+  await until(page, `[...document.querySelectorAll('.msg-row--agent')].filter((n) => n.textContent.includes('已经执行')).length === 2`, 'long command allowed')
+  await free()
+  await type('@青竹 需要批准的藏字命令')
+  await seen('已经自动拒绝')
+  await free()
+  report.hidden = 'a request that cannot be shown in full is refused and reported'
+  await shot(win, 'member-refused.png')
+
   // Tightening needs no dialog; loosening opens a native one and is left to a person.
   await run(win, `[...document.querySelectorAll('#nav .desk-item')].find((n) => n.textContent.includes('青竹') && n.dataset.key.startsWith('m:')).click()`)
   await until(page, `Boolean(document.querySelector('[data-key="tier:observe"]'))`, 'tier picker')
   await run(win, `document.querySelector('[data-key="tier:observe"]').click()`)
   await until(page, `document.querySelector('.desk-tier--on')?.textContent.startsWith('观察')`, 'observe in force')
   await type('@青竹 还是需要批准的事')
-  await until(page, `[...document.querySelectorAll('.msg-row--agent')].filter((n) => n.textContent.includes('没有执行')).length === 2`, 'refused without asking')
+  await until(page, `[...document.querySelectorAll('.msg-row--agent')].filter((n) => n.textContent.includes('没有执行')).length === 3`, 'refused without asking')
   report.observe = 'refused without asking the user'
   // Reading older messages: new ones are counted and never move the page.
   await free()

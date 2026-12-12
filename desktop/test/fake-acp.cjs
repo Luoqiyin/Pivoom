@@ -15,6 +15,12 @@ function say(sessionId, attempt, reply, change) {
   send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } } } })
 }
 
+// 长 asks with a long multi-line command, 藏 hides a zero-width character in it.
+function titleFor(user) {
+  if (user.includes('长')) return '执行 ' + JSON.stringify(Array.from({ length: 40 }, (_, i) => `echo step ${i + 1}`).join('\n') + '\nrm -rf demo')
+  return user.includes('藏') ? '执行 "echo a\u200bb"' : '删除 <b>临时文件</b>'
+}
+
 async function prompt({ id, params: { sessionId, prompt: [{ text }] } }) {
   if (turn && text.startsWith('仅修改')) {
     say(sessionId, turn.attempt, '按新要求改好了', /"change":"([^"]+)"/.exec(text)[1])
@@ -31,7 +37,7 @@ async function prompt({ id, params: { sessionId, prompt: [{ text }] } }) {
   if (user.includes('批准')) {
     const request = ++seq
     const outcome = new Promise((resolve) => waiting.set(request, resolve))
-    send({ id: request, method: 'session/request_permission', params: { sessionId, toolCall: { toolCallId: 't1', kind: 'delete', title: '删除 <b>临时文件</b>', locations: [{ path: 'demo/tmp.txt' }] }, options: [{ optionId: 'yes', kind: 'allow_once', name: 'y' }, { optionId: 'no', kind: 'reject_once', name: 'n' }] } })
+    send({ id: request, method: 'session/request_permission', params: { sessionId, toolCall: { toolCallId: 't1', kind: 'delete', title: titleFor(user), locations: [{ path: 'demo/tmp.txt' }] }, options: [{ optionId: 'yes', kind: 'allow_once', name: 'y' }, { optionId: 'no', kind: 'reject_once', name: 'n' }] } })
     reply = (await outcome).optionId === 'yes' ? '已经执行' : '没有执行'
   }
   say(sessionId, attempt, reply)

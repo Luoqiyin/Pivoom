@@ -225,10 +225,10 @@ function showApproval() {
     return
   }
   approvalWin = new BrowserWindow({
-    width: 480,
-    height: 400,
-    minWidth: 360,
-    minHeight: 320,
+    width: 560,
+    height: 480,
+    minWidth: 400,
+    minHeight: 400,
     show: !SELFTEST,
     maximizable: false,
     fullscreenable: false,

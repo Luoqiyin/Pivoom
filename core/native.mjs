@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { createAdapter } from './adapters.mjs'
 import { tiers, decide } from './permissions.mjs'
 import { Turns } from './turns.mjs'
-import { cleanText, publicReply, Replay, TurnStream } from './projection.mjs'
+import { approvalLabel, cleanText, publicReply, Replay, TurnStream } from './projection.mjs'
 import { atomic, CoreError, digest, record, validId } from './storage.mjs'
 
 const forbidden = () => new CoreError('forbidden', 403)
@@ -69,6 +69,7 @@ export class NativeSession {
           }
           this.changed()
         },
+        approvalBlocked: id => { if (current()) this.#approvalBlocked(id) },
         permission: params => current() ? this.#permission(params) : null,
         lost: () => { if (current()) this.#lost() },
         readMessage: (attempt, id) => {
@@ -276,6 +277,17 @@ export class NativeSession {
     return { state: 'steer_requested', earliest: 'current_turn' }
   }
 
+  #approvalBlocked(id) {
+    if (this.#closed || !id || this.#active?.turn.attempt_id !== id) return
+    atomic(this.turns.db, () => {
+      record(this.turns.db,this.binding.space_id,'permission.incomplete',id,{
+        reason:'approval_incomplete', decision:'reject',
+      })
+      this.turns.bump()
+    })
+    this.changed()
+  }
+
   #permission({ toolCall, options }) {
     const stream = this.#active
     if (!stream || stream.mixed || this.#closed || !Array.isArray(options)) return null
@@ -285,7 +297,16 @@ export class NativeSession {
     if (this.turns.get(id).control === 'stop_now') return null
     const allow = options.find(o => o.kind === 'allow_once')?.optionId
     const reject = options.find(o => o.kind === 'reject_once')?.optionId
-    if (!toolCall?.toolCallId) return null
+    const tool = approvalLabel(toolCall?.kind)
+    const title = approvalLabel(toolCall?.title)
+    const locations = toolCall?.locations ?? []
+    const impact = Array.isArray(locations) && locations.every(l=>approvalLabel(l?.path))
+      ? approvalLabel(locations.length ? locations.map(l=>l.path).join(', ') : '未另列文件路径')
+      : null
+    if (!toolCall?.toolCallId || !tool || !title || !impact) {
+      this.#approvalBlocked(id)
+      return reject ?? null
+    }
     const decision = decide(b.tier, this.binding.cwd, toolCall)
     if (decision !== 'ask') {
       record(this.turns.db, b.space_id, 'permission.automatic', id, {
@@ -297,7 +318,6 @@ export class NativeSession {
     }
     if (!allow) return reject ?? null
     const challenge = randomUUID()
-    const label = s => cleanText(s, 300) ? s : '平台未提供可安全展示的说明'
     return new Promise(resolve => {
       this.#permissions.set(challenge, { tier:b.tier, id, allow, reject, resolve: value => {
         this.#permissions.delete(challenge)
@@ -306,8 +326,7 @@ export class NativeSession {
       } })
       this.notify({ type: 'permission.request', challenge, attempt_id: id, member_id: b.member_id,
         space_id: b.space_id, binding_rev: b.binding_rev, policy_rev: b.policy_rev,
-        tool: label(toolCall.kind), title: label(toolCall.title),
-        impact: label(toolCall.locations?.map(l => l.path).join(', ') || '影响范围待用户在平台核对') })
+        tool, title, impact })
     })
   }
 

@@ -155,10 +155,14 @@ export class CodexClient extends LocalRpc {
     let yes = false
     let grant
     try {
-      if (a && p.threadId === this.threadId && p.turnId === await a.started.promise && a === this.active) {
-        const { request, permissions } = approval(method,p,a.changes.get(p.itemId))
-        grant = permissions
-        yes = await this.callbacks.permission(request) === 'accept' && this.active === a && !a.finished
+      if (a && p.threadId === this.threadId && p.turnId === await a.started.promise && a === this.active && !a.finished) {
+        let scope
+        try { scope = approval(method,p,a.changes.get(p.itemId)) }
+        catch { this.callbacks.approvalBlocked?.(a.attempt) }
+        if (scope) {
+          grant = scope.permissions
+          yes = await this.callbacks.permission(scope.request) === 'accept' && this.active === a && !a.finished
+        }
       }
     } catch { yes = false }
     if (this.dead) return

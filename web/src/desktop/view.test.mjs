@@ -57,6 +57,14 @@ test('rows under a message follow who it woke, and shared progress shows once on
   assert.deepEqual(rowsOf(later, attempts, all), [])
 })
 
+test('a permission request refused unseen is reported once, whatever the attempt came to', () => {
+  const at = (state, reason) => rowsOf(posted('m', [{ member_id: 'a', wake: 'mention', attempt_id: 'p' }]), [{ ...base, attempt_id: 'p', state, reason, approval_reason: 'approval_incomplete' }]).map((row) => row.text)
+  assert.equal(at('replied', 'approval_incomplete').length, 1)
+  assert.match(at('running', 'approval_incomplete')[0], /自动拒绝/)
+  assert.match(at('ended_without_reply', 'approval_incomplete')[1], /没有获准/)
+  assert.match(at('ended_without_reply', 'max_tokens')[1], /长度上限/)
+})
+
 test('waiting, refused and unheard messages each say why', () => {
   const queued = (wake = 'mention') => posted('m', [{ member_id: 'b', mode: 'full', wake, state: 'queued', attempt_id: null }])
   const held = (state) => rowsOf(queued(), [], undefined, [{ ...b, state }])[0]?.text

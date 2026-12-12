@@ -34,7 +34,7 @@ const WITHHELD = {
   answer_too_long: '答复太长，超过了能转的上限',
   completed_before_cancel: '你叫停时已经做完了',
 }
-const ENDED = { max_tokens: '写到了长度上限', max_turn_requests: '步数用完了', refusal: '对方拒绝了这次请求', platform_failed: '平台报错，没做完' }
+const ENDED = { max_tokens: '写到了长度上限', max_turn_requests: '步数用完了', refusal: '对方拒绝了这次请求', platform_failed: '平台报错，没做完', approval_incomplete: '有一项操作没有获准' }
 
 const ACTIVE = new Set(['submitted', 'running'])
 
@@ -107,6 +107,9 @@ export function deliveryRows(message, { attempts, messages, members, nameOf }) {
     if (attempt) {
       // Several messages can share one attempt; only the newest one carries its progress and buttons.
       const newest = messages.findLast((item) => item.deliveries?.some((entry) => entry.attempt_id === attempt_id && entry.wake))
+      if (newest === message && attempt.approval_reason === 'approval_incomplete') {
+        rows.push({ text: `${name} 有一项操作的权限申请没法完整、安全地显示，已经自动拒绝。具体内容到对应的平台窗口里看。`, warn: true, actions: [] })
+      }
       if (newest !== message) {
         if (ACTIVE.has(attempt.state)) rows.push({ text: `${name} 会和下面那条一起看`, actions: [] })
       } else if (attempt.state === 'legitimate_silence' && !ADDRESSED.has(wake)) {
