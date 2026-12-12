@@ -21,15 +21,46 @@ export function cleanText(text, max = 4000) {
     !/(?:-----BEGIN .*PRIVATE KEY|\bBearer\s+\S+|\bsk-[a-z\d_-]{12,}|(?:password|api[_-]?key|access[_-]?token|密钥)\s*[:=])/i.test(text)
 }
 
-export function outward(text, attempt) {
+const maxReply = 64 * 1024
+const maxEnvelope = maxReply * 6 + 8192
+const masked = '[已遮盖]'
+
+// Apply after chunk assembly and JSON decoding. Never persist the matched values.
+// Remove the whole PEM block, including an unterminated final block.
+function redact(text) {
+  return text
+    .replace(/-----BEGIN [A-Z0-9 -]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 -]*PRIVATE KEY-----|$)/gi, masked)
+    .replace(/\bBearer\s+[^\s"',;，。；]+/gi, 'Bearer ' + masked)
+    .replace(/((?:password|api[_-]?key|access[_-]?token|密钥)["']?\s*[:=]\s*)(?:"(?:\\[\s\S]|[^"\\])*(?:"|$)|'(?:\\[\s\S]|[^'\\])*(?:'|$)|[^\s,;，。；]+)/gi,
+      '$1' + masked)
+    .replace(/\bsk-[a-z\d_-]{12,}/gi, masked)
+}
+
+export function publicReply(text) {
+  if (typeof text !== 'string' || text.length > maxReply || !text.trim()) return null
+  const reply = redact(text.trim())
+  return { kind: 'reply', reply, redacted: reply !== text.trim(), checkpoint: null }
+}
+
+export function outward(text, attempt, allowPlain = false) {
+  const raw = text.trim()
+  let value
   try {
-    const value = JSON.parse(text.trim().replace(/^```(?:json)?\s*\n([\s\S]*?)\n```$/i, '$1'))
-    if (value.attempt !== attempt || !['reply','silence'].includes(value.kind) ||
-        !cleanText(value.reply) || Boolean(value.reply.trim()) !== (value.kind === 'reply')) return null
-    const checkpoint = [value.progress, value.next].every(s => cleanText(s, 500) && s.trim())
-      ? { progress: value.progress.trim(), next: value.next.trim() } : null
-    return { kind: value.kind, reply: value.reply.trim(), checkpoint, change: value.change }
-  } catch { return null }
+    value = JSON.parse(raw.replace(/^```(?:json)?\s*\n([\s\S]*?)\n```$/i, '$1'))
+  } catch {
+    // Only a live, exclusive, completed RPC identifies a plain answer.
+    // Never downgrade a malformed envelope or an old attempt to prose.
+    if (!allowPlain || /^(?:\{|\[\s*[{"\[]|```json)|["'](?:attempt|change|kind|reply)["']\s*:/i.test(raw)) return null
+    return publicReply(raw)
+  }
+  if (allowPlain && (typeof value === 'number' || typeof value === 'boolean')) return publicReply(raw)
+  if (!value || value.attempt !== attempt || !['reply','silence'].includes(value.kind) ||
+      typeof value.reply !== 'string' || !!value.reply.trim() !== (value.kind === 'reply')) return null
+  const result = value.kind === 'reply' ? publicReply(value.reply) : { kind: 'silence', reply: '' }
+  if (!result) return null
+  const checkpoint = [value.progress, value.next].every(s => cleanText(s, 500) && s.trim() && redact(s) === s)
+    ? { progress: value.progress.trim(), next: value.next.trim() } : null
+  return { ...result, checkpoint, change: value.change }
 }
 
 export class TurnStream {
@@ -37,7 +68,11 @@ export class TurnStream {
     this.turn = turn
     this.steering = []
     this.mixed = !!turn.mixed
+    this.resetAnswer()
+  }
+  resetAnswer() {
     this.answer = ''
+    this.overflow = false
   }
   accept(update) {
     const { sessionUpdate: type, content } = update
@@ -45,18 +80,24 @@ export class TurnStream {
       if (content?.type !== 'text' || (digest(content.text) !== this.turn.prompt_hash &&
           !JSON.parse(this.turn.amendments).some(a => a.hash === digest(content.text)))) this.mixed = true
     } else if (type === 'agent_message_chunk' && content?.type === 'text') {
-      if (this.answer.length + content.text.length > 32768) this.mixed = true
+      if (this.overflow || this.answer.length + content.text.length > maxEnvelope) this.overflow = true
       else this.answer += content.text
     } else if (type === 'tool_call' || type === 'agent_thought_chunk') {
-      this.answer = ''
+      this.resetAnswer()
     }
   }
-  final() {
-    if (this.mixed) return null
-    const answer = outward(this.answer, this.turn.attempt_id)
-    const last = JSON.parse(this.turn.amendments).at(-1)
-    // A completed pre-amendment answer may still be in the stream or replay.
-    return last && answer?.change !== last.tag ? null : answer
+  final(allowPlain = false) {
+    if (this.mixed) this.reason = 'mixed'
+    else if (this.overflow) this.reason = 'answer_too_long'
+    else if (!this.answer.trim()) this.reason = 'no_outward_answer'
+    else {
+      const last = JSON.parse(this.turn.amendments).at(-1)
+      const answer = outward(this.answer, this.turn.attempt_id, allowPlain && !last)
+      if (last && answer?.change !== last.tag) this.reason = 'change_unconfirmed'
+      else if (answer) return answer
+      else this.reason = this.answer.length > maxReply ? 'answer_too_long' : 'invalid_answer'
+    }
+    return null
   }
 }
 
@@ -69,7 +110,7 @@ export class Replay {
     if (update.sessionUpdate === 'user_message_chunk') {
       if (this.stream && update.content?.type === 'text' &&
           JSON.parse(this.turn.amendments).some(a => a.hash === digest(update.content.text))) {
-        this.stream.answer = ''
+        this.stream.resetAnswer()
         return
       }
       if (this.stream) {

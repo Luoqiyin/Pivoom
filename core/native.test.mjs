@@ -61,7 +61,8 @@ async function fixture(t, steering = false) {
   await start()
   const request = async (path, body) => {
     const { keys } = host
-    const res = await fetch('http://127.0.0.1:' + keys.port + '/api/v2/spaces/lobby/' + path, {
+    const res = await fetch('http://127.0.0.1:' + keys.port + '/api/v2/' +
+      (path.startsWith('/') ? path.slice(1) : 'spaces/lobby/' + path), {
       method: body ? 'POST' : 'GET',
       headers: { Authorization: 'Bearer ' + (body ? keys.write_token : keys.read_token),
         'X-Pivoom-Instance': keys.instance_id, 'Content-Type': 'application/json' },
@@ -75,7 +76,7 @@ async function fixture(t, steering = false) {
   const command = (turn, args) => host.command({ type: 'control', command_id: randomUUID(),
     instance_id: host.keys.instance_id, attempt_id: turn?.attempt_id, ...args })
   return { root, b, requests, notices, history, send, command, controls, request,
-    resolveSteer: () => resolveSteer({ stopReason: 'end_turn' }),
+    resolveSteer: (stopReason = 'end_turn') => resolveSteer({ stopReason }),
     snapshot: () => request('snapshot'), view: () => request('native'), start, close: () => host.close(),
     update: value => callbacks.update(value), callbacks: () => callbacks,
     finish: async reason => { finish(reason); await sleep() } }
@@ -155,7 +156,9 @@ test('recovery follows original prompt only, ignores unrelated private replies, 
   assert.equal((await f.snapshot()).messages.length, 2)
   assert.equal(f.requests.length, 1)
   await f.close()
-  await assert.rejects(f.start({ ...f.b, session_ref: 'different' }), /binding_conflict/)
+  await f.start({ ...f.b, session_ref: 'different' })
+  assert.equal((await f.view()).binding.reason, 'binding_conflict')
+  assert.equal((await f.snapshot()).messages.length, 2)
 })
 
 test('immediate controls never enqueue, checkpoint upgrades, late results stay withheld', async t => {
@@ -242,8 +245,9 @@ test('untrusted fields, stale binding, secret-like output and unrelated replay n
   await f.finish()
   const view = await f.view()
   assert.deepEqual(view.attempts[0].usage, { used: 34, size: 3000 })
-  assert.equal(view.attempts[0].state, 'withheld')
-  assert.equal((await f.snapshot()).messages.length, 1)
+  assert.equal(view.attempts[0].state, 'replied')
+  assert.equal(view.attempts[0].reason, 'redacted')
+  assert.equal((await f.snapshot()).messages[1].body, 'password=[已遮盖]')
   assert.ok(!JSON.stringify(view).includes(f.b.session_ref))
   assert.ok(!JSON.stringify(view).includes(f.b.executable))
 })
@@ -278,7 +282,10 @@ test('highest survives restart until user disables it and expires on a new grant
   await f.command(next.attempt, { type: 'permission.decide', challenge: f.notices.at(-1).challenge, allow: false })
   assert.equal(await pending, 'no')
   await f.close()
-  await assert.rejects(f.start(), /binding_conflict/)
+  await f.start()
+  assert.equal((await f.view()).binding.reason, 'binding_conflict')
+  assert.equal((await f.view()).binding.highest, false)
+  await f.close()
   const db = new DatabaseSync(join(f.root,'core.sqlite'), { readOnly: true })
   assert.equal(db.prepare("SELECT count(*) n FROM receipts WHERE kind='permission.highest'").get().n, 2)
   assert.equal(db.prepare("SELECT count(*) n FROM receipts WHERE kind='permission.invalidated'").get().n, 2)
@@ -326,4 +333,211 @@ test('history with two native answers and one amendment recovers only the confir
   replay.accept(user('platform-only'))
   replay.accept(chunk('private'))
   assert.equal(replay.final().reply, '修订答复')
+})
+
+test('invalid, expired and conflicting bindings cannot break the host or activate an old grant', async t => {
+  const f = await fixture(t)
+  const first = f.callbacks()
+  for (const [changes, reason] of [
+    [{ expires_at: '2000-01-01T00:00:00Z' }, 'expired'],
+    [{ exclusive: false }, 'invalid_binding'],
+    [{ expires_at: 'bad' }, 'invalid_binding'],
+    [{ session_ref: 'other' }, 'binding_conflict'],
+    [{ purpose: 'work' }, 'binding_conflict'],
+  ]) {
+    await f.close()
+    await f.start({ ...f.b, ...changes })
+    const { binding } = await f.view()
+    assert.equal(binding.state, 'unavailable')
+    assert.equal(binding.reason, reason)
+    assert.equal(f.callbacks(), first)
+    assert.equal((await f.request('/health')).available_native_count, 0)
+    const direct = await f.request('/spaces', { peer_id: 'member' })
+    const path = '/spaces/' + direct.space.space_id
+    assert.equal((await f.request(path + '/messages', {
+      body: '私聊', local_only: true, client_request_id: randomUUID(),
+    })).status, 201)
+    assert.equal((await f.request(path + '/snapshot')).messages.at(-1).body, '私聊')
+    assert.equal((await f.send()).status, 409)
+    await assert.rejects(f.command(null, { type: 'permission.mode', highest: true,
+      member_id: 'member', binding_rev: 1, policy_rev: 1 }), /forbidden/)
+    assert.equal((await f.request('messages', { local_only: true, body: '本机消息', client_request_id: randomUUID() })).status, 201)
+    assert.equal((await f.snapshot()).messages.at(-1).body, '本机消息')
+  }
+  assert.equal(f.requests.length, 0)
+})
+
+test('confirmed terminal limits never block a new turn and only expose fixed reasons', async t => {
+  const f = await fixture(t, 'deferred')
+  for (const reason of ['max_tokens','max_turn_requests','refusal']) {
+    const { attempt } = await f.send()
+    f.update(chunk(answer(attempt)))
+    await f.finish(reason)
+    const { binding, attempts } = await f.view()
+    assert.equal(binding.state, 'ready')
+    assert.equal(attempts[0].state, 'ended_without_reply')
+    assert.equal(attempts[0].reason, reason)
+    await assert.rejects(f.command(attempt, { action: 'settle' }), /not_active/)
+  }
+  const { attempt } = await f.send()
+  await f.command(attempt, { action: 'amend', text: '补充条件' })
+  await f.finish()
+  f.resolveSteer('max_tokens')
+  await sleep()
+  await f.close()
+  await f.start()
+  assert.equal((await f.view()).attempts[0].reason, 'max_tokens')
+  assert.equal((await f.snapshot()).messages.length, 4)
+  assert.equal((await f.send()).status, 201)
+})
+
+test('trusted settlement is final and audited, never republishes, fences late events and keeps deduplication', async t => {
+  const f = await fixture(t)
+  const cmd = { action: 'settle' }
+  const { attempt } = await f.send('settle-once')
+  const stale = f.callbacks()
+  await assert.rejects(f.command(attempt, cmd), /not_active/)
+  await f.finish('private platform diagnostic')
+  const view = await f.view()
+  assert.equal(view.attempts[0].state, 'unknown_outcome')
+  assert.equal(view.attempts[0].reason, 'outcome_unconfirmed')
+  assert.ok(!JSON.stringify(view).includes('private platform diagnostic'))
+  assert.equal((await f.request('control', { ...cmd, attempt_id: attempt.attempt_id })).status, 404)
+  await assert.rejects(f.command(attempt, { ...cmd, instance_id: 'old' }), /forbidden/)
+  await assert.rejects(f.command({ attempt_id: 'wrong' }, cmd), /not_active/)
+  f.history.push(user(f.requests[0]), chunk(answer(attempt)))
+  assert.deepEqual(await f.command(attempt, cmd), { state: 'settled' })
+  await assert.rejects(f.command(attempt, cmd), /not_active/)
+  const old = await f.send('settle-once')
+  assert.equal(old.deduplicated, true)
+  assert.equal(old.attempt.state, 'settled')
+  assert.equal(old.attempt.reason, 'operator_settled')
+  assert.equal(f.requests.length, 1)
+  assert.equal((await f.view()).binding.state, 'ready')
+  assert.equal((await f.send()).status, 201)
+  stale.update(chunk('迟到的原回复'))
+  stale.lost()
+  assert.throws(() => stale.groupReply(attempt.attempt_id, '原回合迟到'), /forbidden/)
+  f.update(chunk('当前回复'))
+  await f.finish()
+  await f.close()
+  await f.start()
+  assert.deepEqual((await f.snapshot()).messages.map(m => m.body), ['合成输入','合成输入','当前回复'])
+  assert.equal(f.requests.length, 2)
+  const db = new DatabaseSync(join(f.root, 'core.sqlite'), { readOnly: true })
+  const log = db.prepare("SELECT detail FROM receipts WHERE kind='turn.settled' AND subject_id=?").all(attempt.attempt_id)
+  assert.equal(log.length, 1)
+  assert.equal(JSON.parse(log[0].detail).previous_reason, 'outcome_unconfirmed')
+  db.close()
+})
+
+test('unknown can be settled after expiry or a blocked replacement without granting platform access', async t => {
+  const f = await fixture(t)
+  const { attempt } = await f.send()
+  f.callbacks().lost()
+  await f.close()
+  const replacement = { ...f.b, binding_rev: 2, session_ref: 'new-session' }
+  await f.start(replacement)
+  assert.equal((await f.view()).binding.reason, 'binding_conflict')
+  await f.close()
+  await f.start({ ...f.b, expires_at: new Date(0).toISOString() })
+  assert.equal((await f.view()).binding.reason, 'expired')
+  await f.command(attempt, { action: 'settle' })
+  assert.equal((await f.view()).binding.state, 'unavailable')
+  assert.equal((await f.view()).attempts[0].state, 'settled')
+  await f.close()
+  await f.start(replacement)
+  assert.equal((await f.view()).binding.state, 'ready')
+  assert.equal(f.requests.length, 1)
+})
+
+test('settling a lost cancellation cannot undo a user pause', async t => {
+  const f = await fixture(t)
+  const { attempt } = await f.send()
+  await f.command(attempt, { action: 'stop_now' })
+  f.callbacks().lost()
+  await f.command(attempt, { action: 'settle' })
+  assert.equal((await f.view()).binding.state, 'paused')
+  assert.equal((await f.send()).status, 409)
+  await f.command(attempt, { action: 'resume' })
+  assert.equal((await f.view()).binding.state, 'ready')
+  assert.equal(f.requests.length, 1)
+})
+
+test('long and live plain replies work, secrets are masked across chunks without swallowing the answer', async t => {
+  const f = await fixture(t)
+  const long = '长'.repeat(65536)
+  const { attempt } = await f.send()
+  f.update(chunk(answer(attempt, { reply: long })))
+  await f.finish()
+  assert.equal((await f.snapshot()).messages.at(-1).body, long)
+  await f.send()
+  f.update(chunk('RAW 普通一句话'))
+  await f.finish()
+  assert.equal((await f.snapshot()).messages.at(-1).body, 'RAW 普通一句话')
+  await f.send()
+  f.update(chunk('说明 api_ke'))
+  f.update(chunk('y = "示例 值"，后文 Bearer synthetic-only\n'))
+  f.update(chunk('-----BEGIN PRIVATE KEY-----\n测试值\n-----END PRIVATE KEY-----\n结尾'))
+  await f.finish()
+  const view = await f.view()
+  assert.equal(view.attempts[0].reason, 'redacted')
+  assert.equal((await f.snapshot()).messages.at(-1).body, '说明 api_key = [已遮盖]，后文 Bearer [已遮盖]\n[已遮盖]\n结尾')
+  assert.ok(!JSON.stringify(view).includes('测试值'))
+  const extra = (await f.send()).attempt
+  f.update(chunk(answer(extra, { reply: long + '溢' })))
+  await f.finish()
+  assert.equal((await f.view()).attempts[0].reason, 'answer_too_long')
+  assert.equal((await f.snapshot()).messages.length, 7)
+})
+
+test('plain fallback cannot bypass mixed provenance, amendment, malformed envelope or history guards', async t => {
+  const f = await fixture(t, true)
+  for (const [text, reason] of [
+    [answer({attempt_id: 'wrong'}), 'invalid_answer'],
+    ['未完整的 {"attempt":"wrong"', 'invalid_answer'],
+    ['原生平台直接回复', 'mixed'],
+    ['修改前的旧答复', 'change_unconfirmed'],
+    ['', 'no_outward_answer'],
+  ]) {
+    const { attempt } = await f.send()
+    if (reason === 'mixed') f.update(user('私人输入'))
+    if (reason === 'change_unconfirmed') await f.command(attempt, { action: 'amend', text: '新要求' })
+    f.update(chunk(text))
+    await f.finish()
+    const current = (await f.view()).attempts[0]
+    assert.equal(current.state, 'withheld')
+    assert.equal(current.reason, reason)
+    assert.equal(current.reply_message_id, null)
+  }
+  await f.send()
+  f.callbacks().lost()
+  await f.close()
+  f.history.push(user(f.requests.at(-1)), chunk('历史中没有正式标记的回答'))
+  await f.start()
+  assert.equal((await f.view()).binding.state, 'unknown')
+  assert.equal((await f.snapshot()).messages.length, 6)
+})
+
+test('v3 upgrade preserves old audit, backfills safe codes and leaves interrupted work recoverable', async t => {
+  const f = await fixture(t)
+  await f.send()
+  f.update(user('混合'))
+  await f.finish()
+  const { attempt } = await f.send()
+  await f.close()
+  const db = new DatabaseSync(join(f.root, 'core.sqlite'))
+  db.exec('ALTER TABLE native_turns DROP COLUMN reason; PRAGMA user_version=3')
+  db.prepare("UPDATE native_turns SET state='running' WHERE attempt_id=?").run(attempt.attempt_id)
+  db.close()
+  await f.start({ ...f.b, binding_rev: 2 })
+  const { binding, attempts } = await f.view()
+  assert.equal(binding.reason, 'binding_conflict')
+  assert.equal(attempts[0].reason, 'interrupted')
+  assert.equal(attempts[1].reason, 'mixed')
+  await f.command(attempt, { action: 'settle' })
+  await f.close()
+  await f.start({ ...f.b, binding_rev: 2 })
+  assert.equal((await f.view()).binding.state, 'ready')
+  assert.equal((await f.view()).attempts[0].state, 'settled')
 })

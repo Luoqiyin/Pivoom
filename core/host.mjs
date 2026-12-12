@@ -91,18 +91,18 @@ export async function openHost({ data_dir, legacy_path, agy }, { factory, notify
   const health = { instance_id: keys.instance_id, status: 'running', last_error: null,
     available_native_count: 0, unread_count: 0 }
   let native
-  const changed = (space, reason) => {
-    health.available_native_count = ['ready', 'busy'].includes(native?.status) ? 1 : 0
-    stream.changed(space, reason)
-  }
+  const changed = (space, reason) => stream.changed(space, reason)
+  const currentHealth = () => ({ ...health,
+    available_native_count: health.status === 'running' && ['ready','busy'].includes(native?.status) ? 1 : 0,
+  })
 
   async function route(req, res) {
     authorize(req, keys)
     if (health.status !== 'running') throw new CoreError('draining', 503)
     const url = req.url
     if (req.method === 'GET') {
-      if (url === prefix + '/health') return json(res, 200, health)
-      if (url === prefix + '/events') return stream.subscribe(res, health)
+      if (url === prefix + '/health') return json(res, 200, currentHealth())
+      if (url === prefix + '/events') return stream.subscribe(res, currentHealth())
       if (url === prefix + '/spaces') return json(res, 200, ledger.list())
       const nativeRead = /^\/api\/v2\/spaces\/([\w-]{1,100})\/native$/.exec(url)
       if (nativeRead) {
