@@ -1,0 +1,290 @@
+import { randomUUID } from 'node:crypto'
+import { AcpClient } from './acp.mjs'
+import { Turns } from './turns.mjs'
+import { cleanText, Replay, TurnStream } from './projection.mjs'
+import { atomic, CoreError, digest, record, validId } from './storage.mjs'
+
+const forbidden = () => new CoreError('forbidden', 403)
+const conflict = () => new CoreError('not_active', 409)
+const cancelled = 'cancelled'
+
+export class NativeSession {
+  #client
+  #active
+  #permissions = new Map()
+  #seen = new Set()
+  #highest = false
+  #phase = 'loading'
+  #replay
+  #cancel = 'DOCUMENTED'
+  #closed = false
+
+  constructor(ledger, config, changed, notify, factory = (b, callbacks) => new AcpClient(b, callbacks)) {
+    this.binding = Object.freeze({ ...config })
+    this.turns = new Turns(ledger, this.binding)
+    this.turns.install()
+    this.changed = () => {
+      if (this.#closed) return
+      try { changed(ledger.space(this.binding.space_id), 'native') }
+      catch (err) { if (!(err instanceof CoreError && err.status === 404)) throw err }
+    }
+    this.notify = notify
+    this.factory = factory
+  }
+
+  async start() {
+    const pending = this.turns.pending()
+    this.#replay = new Replay(pending)
+    try {
+      this.#client = this.factory(this.binding, {
+        update: update => this.#update(update),
+        permission: params => this.#permission(params),
+        lost: () => this.#lost(),
+        // Only a trusted, session-bound tool bridge may report an explicit public answer.
+        groupReply: (attempt, text) => this.#groupReply(attempt, text),
+      })
+      await this.#client.load()
+      if (this.#closed || this.#phase !== 'loading') return
+      const recovered = this.#replay.final()
+      if (pending && recovered && pending.control !== 'stop_now') {
+        this.turns.finish(pending.attempt_id, recovered, 'session.load')
+      }
+      this.#phase = this.turns.pending() ? 'unknown' : 'ready'
+    } catch {
+      this.#phase = 'unavailable'
+    } finally {
+      this.#replay = null
+      if (!this.#closed) this.changed()
+    }
+  }
+
+  get status() {
+    let current
+    try { current = this.turns.check() } catch { return 'unavailable' }
+    if (this.#active) return 'busy'
+    if (this.#phase === 'ready' && current.paused_by) return 'paused'
+    return this.#phase
+  }
+
+  view(space) {
+    const { member_id, display_name, space_id, purpose, binding_rev, policy_rev } = this.binding
+    const attempts = this.turns.view(space)
+    const binding = space_id !== space ? null : {
+      member_id, display_name, space_id, purpose, binding_rev, policy_rev, state: this.status,
+      highest: this.#highest, steer: this.#client?.steer ? 'DOCUMENTED' : 'UNKNOWN',
+      cancel: this.#cancel, tools: null,
+    }
+    return { binding, attempts }
+  }
+
+  submit(space, input) {
+    const { prompt, ...response } = this.turns.register(space, input, this.status === 'ready')
+    if (prompt) {
+      this.#active = new TurnStream(this.turns.get(response.attempt.attempt_id))
+      this.changed()
+      void this.#run(this.#active, prompt)
+    }
+    return response
+  }
+
+  #update(update) {
+    if (this.#closed) return
+    if (this.#replay) return this.#replay.accept(update)
+    const stream = this.#active
+    if (!stream) return
+    const id = stream.turn.attempt_id
+    stream.accept(update)
+    if (update.sessionUpdate === 'usage_update') {
+      const usage = {}
+      // A usage_update is a current context gauge, not cumulative billed tokens.
+      for (const key of ['used', 'size']) if (Number.isSafeInteger(update[key])) usage[key] = update[key]
+      this.turns.db.prepare('UPDATE native_turns SET usage=? WHERE attempt_id=?').run(JSON.stringify(usage), id)
+    }
+    if (stream.mixed) {
+      this.turns.db.prepare('UPDATE native_turns SET mixed=1 WHERE attempt_id=?').run(id)
+      this.#clearPermissions()
+    }
+    if (stream.turn.state === 'submitted' && ['agent_message_chunk','agent_thought_chunk','tool_call']
+      .includes(update.sessionUpdate)) {
+      stream.turn.state = 'running'
+      if (!this.turns.get(id).reply_message_id) this.turns.state(id, 'running')
+      this.changed()
+    }
+  }
+
+  #groupReply(id, text) {
+    const turn = this.turns.get(id)
+    if (!turn || !cleanText(text) || !text.trim() || this.#closed ||
+        (this.#active?.turn.attempt_id !== id && turn.state !== 'withheld')) throw forbidden()
+    this.turns.finish(id, { kind: 'reply', reply: text.trim(), checkpoint: null }, 'group_tool')
+    this.changed()
+  }
+
+  async #run(stream, prompt) {
+    const id = stream.turn.attempt_id
+    try {
+      this.turns.check()
+      const result = await this.#client.prompt(prompt)
+      if (this.#active !== stream) return
+      const turn = this.turns.get(id)
+      if (turn.reply_message_id) return
+      if (result?.stopReason === cancelled) {
+        if (turn.control === 'stop_now') this.#cancel = 'DETECTED'
+        this.turns.state(id, 'stopped', { reason: cancelled })
+      } else if (result?.stopReason !== 'end_turn') {
+        this.turns.state(id, 'unknown_outcome')
+        this.#phase = 'unknown'
+      } else if (turn.control === 'stop_now') {
+        this.turns.state(id, 'withheld', { reason: 'completed_before_cancel' })
+      } else {
+        const answer = stream.final()
+        if (answer) this.turns.finish(id, answer, 'session.prompt')
+        else this.turns.state(id, 'withheld', { reason: stream.mixed ? 'mixed' : 'no_outward_answer' })
+      }
+    } catch {
+      if (this.#active === stream) this.#uncertain(id)
+    } finally {
+      if (this.#active === stream) {
+        this.#active = null
+        this.#clearPermissions()
+        this.changed()
+      }
+    }
+  }
+
+  #uncertain(id) {
+    if (!this.turns.get(id).reply_message_id) this.turns.state(id, 'unknown_outcome')
+    this.#phase = 'unknown'
+  }
+
+  #lost() {
+    if (this.#closed) return
+    this.#phase = 'unavailable'
+    if (this.#active) this.#uncertain(this.#active.turn.attempt_id)
+    this.#active = null
+    this.#clearPermissions()
+    this.changed()
+  }
+
+  #clearPermissions() {
+    for (const pending of this.#permissions.values()) pending.resolve(null)
+    this.#permissions.clear()
+  }
+
+  #steer(id, text) {
+    const stream = this.#active
+    const tag = randomUUID()
+    const request = ['仅修改正在执行的原回合 ' + id + '。若已结束则不另办。',
+      '保持原回合 JSON 协议，终答增加字段 "change":"' + tag + '" 证明在该轮收到。',
+      '即时要求 ' + JSON.stringify(text)].join('\n')
+    const changes = JSON.parse(stream.turn.amendments)
+    changes.push({ tag, hash: digest(request) })
+    stream.turn.amendments = JSON.stringify(changes)
+    const db = this.turns.db
+    atomic(db, () => {
+      db.prepare("UPDATE native_turns SET amendments=?,amendment_state='requested' WHERE attempt_id=?")
+        .run(stream.turn.amendments, id)
+      record(db, this.binding.space_id, 'steer.requested', id, { tag, hash: digest(request) })
+      this.turns.bump()
+    })
+    this.changed()
+    const failed = () => {
+      if (this.#closed || this.#active !== stream || JSON.parse(stream.turn.amendments).at(-1).tag !== tag) return
+      db.prepare("UPDATE native_turns SET amendment_state='unconfirmed' WHERE attempt_id=?").run(id)
+      this.changed()
+    }
+    try {
+      Promise.resolve(this.#client.steer(id, request)).then(result => {
+        if (result === false) failed()
+      }, failed)
+    } catch { failed() }
+    return { state: 'steer_requested', earliest: 'current_turn' }
+  }
+
+  #permission({ toolCall, options }) {
+    const stream = this.#active
+    if (!stream || stream.mixed || this.#closed || !Array.isArray(options)) return null
+    let b
+    try { b = this.turns.check() } catch { return null }
+    const id = stream.turn.attempt_id
+    if (this.turns.get(id).control === 'stop_now') return null
+    const allow = options.find(o => o.kind === 'allow_once')?.optionId
+    const reject = options.find(o => o.kind === 'reject_once')?.optionId
+    if (!allow || !toolCall?.toolCallId) return null
+    if (this.#highest) {
+      record(this.turns.db, b.space_id, 'permission.highest', id, { tool: toolCall.kind ?? 'unknown' })
+      return allow
+    }
+    const challenge = randomUUID()
+    const label = s => cleanText(s, 300) ? s : '平台未提供可安全展示的说明'
+    return new Promise(resolve => {
+      this.#permissions.set(challenge, { id, allow, reject, resolve: value => {
+        this.#permissions.delete(challenge)
+        resolve(value)
+        this.notify({ type: 'permission.closed', challenge })
+      } })
+      this.notify({ type: 'permission.request', challenge, attempt_id: id, member_id: b.member_id,
+        space_id: b.space_id, binding_rev: b.binding_rev, policy_rev: b.policy_rev,
+        tool: label(toolCall.kind), title: label(toolCall.title),
+        impact: label(toolCall.locations?.map(l => l.path).join(', ') || '影响范围待用户在平台核对') })
+    })
+  }
+
+  // Only the private parent process can invoke this. No HTTP/MCP command bridge.
+  async command(msg) {
+    if (!validId(msg.command_id) || this.#seen.has(msg.command_id) || this.#closed) throw forbidden()
+    this.#seen.add(msg.command_id)
+    // A user can always stop their current turn even if the original grant expired.
+    const immediate = msg.type === 'control' && (msg.action ?? 'stop_now') === 'stop_now'
+    const b = immediate ? this.binding : this.turns.check()
+    if (msg.type === 'permission.mode') {
+      if (typeof msg.highest !== 'boolean' || msg.member_id !== b.member_id ||
+          msg.binding_rev !== b.binding_rev || msg.policy_rev !== b.policy_rev) throw forbidden()
+      record(this.turns.db, b.space_id, 'permission.mode', b.member_id, { highest: msg.highest })
+      this.#highest = msg.highest
+      this.changed()
+      return { highest: this.#highest }
+    }
+    const id = msg.attempt_id
+    if (!validId(id)) throw forbidden()
+    if (msg.type === 'permission.decide') {
+      const pending = this.#permissions.get(msg.challenge)
+      if (!pending || pending.id !== id || typeof msg.allow !== 'boolean' ||
+          this.turns.get(id).control === 'stop_now') throw forbidden()
+      record(this.turns.db, b.space_id, 'permission.decided', id, { allow: msg.allow })
+      pending.resolve(msg.allow ? pending.allow : pending.reject ?? null)
+      return { allow: msg.allow }
+    }
+    if (msg.type !== 'control') throw forbidden()
+    const action = msg.action ?? 'stop_now'
+    if (action === 'resume') {
+      if (this.status !== 'paused' || !this.turns.get(id)?.control) throw conflict()
+      this.turns.pause(id, null)
+      this.changed()
+      return { state: 'resumed' }
+    }
+    if (this.#active?.turn.attempt_id !== id) throw conflict()
+    if (action === 'amend') {
+      if (b.paused_by || !cleanText(msg.text) || !msg.text.trim()) throw forbidden()
+      if (!this.#client.steer) return { state: 'not_delivered', earliest: 'next_turn' }
+      return this.#steer(id, msg.text)
+    }
+    const current = this.turns.get(id).control
+    if (!['stop_now','stop_checkpoint'].includes(action) || current === 'stop_now' || current === action) throw conflict()
+    this.turns.pause(id, action)
+    this.changed()
+    if (action === 'stop_now') {
+      this.#clearPermissions()
+      try { this.#client.cancel() } catch { this.#lost(); return { state: 'unknown_outcome' } }
+      return { state: 'stop_requested' }
+    }
+    if (this.#client.steer) this.#steer(id, '保存进度和下一步，在最近的安全检查点停下。')
+    return { state: 'finishing', earliest: this.#client.steer ? 'current_turn' : 'turn_end' }
+  }
+
+  async close() {
+    this.#lost()
+    this.#closed = true
+    await this.#client?.close()
+  }
+}

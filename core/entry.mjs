@@ -56,7 +56,7 @@ async function receive(msg) {
           typeof msg.data_dir !== 'string' || !isAbsolute(msg.data_dir)) {
         throw new CoreError('bad_handshake')
       }
-      start = openHost(msg)
+      start = openHost(msg, { notify: post })
       host = await start
       if (phase === 'closing') return
       phase = 'ready'
@@ -69,6 +69,12 @@ async function receive(msg) {
     return
   }
   if (phase !== 'ready' || msg?.instance_id !== host.keys.instance_id) return
+  if (['control','permission.mode','permission.decide'].includes(msg.type)) {
+    const reply = { type: 'command.result', command_id: msg.command_id, instance_id: host.keys.instance_id }
+    try { post({ ...reply, ok: true, result: await host.command(msg) }) }
+    catch (err) { post({ ...reply, ok: false, error: err instanceof CoreError ? err.message : 'control_failed' }) }
+    return
+  }
   if (msg.type === 'drain') return drain()
   if (msg.type === 'ping') {
     watchdog()

@@ -2,6 +2,7 @@ import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { Ledger } from './ledger.mjs'
+import { NativeSession } from './native.mjs'
 import { CoreError, openStorage } from './storage.mjs'
 
 const loopback = '127.0.0.1'
@@ -82,13 +83,18 @@ function events(instance_id) {
   }
 }
 
-export async function openHost({ data_dir, legacy_path }) {
+export async function openHost({ data_dir, legacy_path, agy }, { factory, notify = () => {} } = {}) {
   const storage = openStorage(data_dir, legacy_path)
   const ledger = new Ledger(storage.db)
   const keys = { instance_id: randomUUID(), read_token: token(), write_token: token() }
   const stream = events(keys.instance_id)
   const health = { instance_id: keys.instance_id, status: 'running', last_error: null,
     available_native_count: 0, unread_count: 0 }
+  let native
+  const changed = (space, reason) => {
+    health.available_native_count = ['ready', 'busy'].includes(native?.status) ? 1 : 0
+    stream.changed(space, reason)
+  }
 
   async function route(req, res) {
     authorize(req, keys)
@@ -98,11 +104,23 @@ export async function openHost({ data_dir, legacy_path }) {
       if (url === prefix + '/health') return json(res, 200, health)
       if (url === prefix + '/events') return stream.subscribe(res, health)
       if (url === prefix + '/spaces') return json(res, 200, ledger.list())
+      const nativeRead = /^\/api\/v2\/spaces\/([\w-]{1,100})\/native$/.exec(url)
+      if (nativeRead) {
+        ledger.space(nativeRead[1])
+        return json(res, 200, native?.view(nativeRead[1]) ?? { binding: null, attempts: [] })
+      }
       const match = /^\/api\/v2\/spaces\/([\w-]{1,100})\/snapshot$/.exec(url)
       if (match) return json(res, 200, ledger.snapshot(match[1]))
     } else {
       const input = await readJSON(req)
       if (health.status !== 'running') throw new CoreError('draining', 503)
+      const turn = /^\/api\/v2\/spaces\/([\w-]{1,100})\/turns$/.exec(url)
+      if (turn) {
+        ledger.space(turn[1], true)
+        if (!native) throw new CoreError('no_live_member', 409)
+        const result = native.submit(turn[1], input)
+        return json(res, result.deduplicated ? 200 : 201, result)
+      }
       if (url === prefix + '/spaces') {
         const { space, created } = ledger.direct(input)
         if (created) stream.changed(space, 'created')
@@ -129,23 +147,30 @@ export async function openHost({ data_dir, legacy_path }) {
     })
   })
   try {
+    if (agy !== undefined) {
+      native = new NativeSession(ledger, agy, changed, data => notify({ ...data, instance_id: keys.instance_id }), factory)
+    }
     server.listen(0, loopback)
     await once(server, 'listening')
     keys.port = server.address().port
+    if (native) void native.start()
   } catch (err) {
     stream.stop(health)
     storage.close()
     throw err
   }
   let closing
-  return { keys, close() {
+  return { keys, async command(msg) {
+    if (health.status !== 'running' || !native || msg.instance_id !== keys.instance_id) throw new CoreError('forbidden', 403)
+    return native.command(msg)
+  }, close() {
     if (!closing) {
       health.status = 'draining'
       stream.stop(health)
-      closing = new Promise(resolve => {
+      closing = Promise.all([native?.close(), new Promise(resolve => {
         const timer = setTimeout(() => server.closeAllConnections(), 1000)
         server.close(() => { clearTimeout(timer); resolve() })
-      }).finally(() => storage.close())
+      })]).finally(() => storage.close())
     }
     return closing
   } }

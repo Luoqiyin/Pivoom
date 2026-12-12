@@ -116,13 +116,14 @@ function initialize(db, legacyPath) {
         seed(db, document)
       })
     } else {
-      if (version !== 1 || db.prepare('PRAGMA application_id').get().application_id !== 1347833165) {
+      if (![1, 2].includes(version) || db.prepare('PRAGMA application_id').get().application_id !== 1347833165) {
         throw Error('unsupported_schema')
       }
       if (document !== undefined && db.prepare('SELECT source_hash FROM imports').get()?.source_hash !== digest(document)) {
         throw Error('target_not_empty')
       }
     }
+    if (version < 2) atomic(db, () => db.exec(readFileSync(new URL('./native.sql', import.meta.url), 'utf8')))
     if (db.prepare('PRAGMA quick_check').get().quick_check !== 'ok' ||
         db.prepare('PRAGMA foreign_key_check').get()) throw Error('damaged')
   } catch {
