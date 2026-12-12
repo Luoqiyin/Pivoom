@@ -103,7 +103,13 @@ export async function openHost({ data_dir, legacy_path, agy, bindings, routing, 
     create:async()=>({session_ref:randomUUID(),cwd:data_dir}),
   }:new Platforms(data_dir,platform_paths))
   const connections=new Connections(native,provider)
-  const refresh=()=>Promise.all([...new Set([...native.sessions.values()].map(s=>s.binding.platform))].map(p=>preferences.refresh(p)))
+  const refresh=()=>{
+    const bins=new Map()
+    for (const {binding:b} of native.sessions.values()) {
+      if (b.space_id==='lobby' && !bins.has(b.platform)) bins.set(b.platform,b.executable)
+    }
+    return Promise.all([...bins].map(([platform,path])=>preferences.refresh(platform,path)))
+  }
   const currentHealth = () => ({ ...health,
     unread_count: ledger.list().spaces.reduce((sum,s)=>sum+s.unread,0),
     available_native_count: health.status === 'running' ? native.count : 0,

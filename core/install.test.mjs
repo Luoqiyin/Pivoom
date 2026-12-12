@@ -55,7 +55,12 @@ async function fixture(t) {
       }}))
     },
   })
-  const quota=async platform=>platform==='agy'?[]:[{window:'week',used_percent:33,observed_at:new Date().toISOString(),reason:'private-id'}]
+  f.reads=[]
+  const quota=async (platform,options)=>{
+    f.reads.push({platform,options})
+    return platform==='agy'?[{platform:'antigravity',window:null,used_percent:null,observed_at:null,resets_at:null,reason:'no_reading'}]:
+      [{window:'week',used_percent:33,observed_at:new Date().toISOString(),reason:'private-id'}]
+  }
   f.start=async()=>{f.host=await openHost({data_dir:dir},{platforms,factory,quota,timing:{quiet:5,limit:20}})}
   await f.start()
   t.after(async()=>{await f.host.close();rmSync(dir,{recursive:true,force:true,maxRetries:3})})
@@ -358,4 +363,38 @@ test('paused room does not relay a member mention, including after resuming',asy
   await sleep(35)
   assert.equal(f.calls.length,1)
   assert.equal(f.created.length,3)
+})
+
+test('default names survive renames, later registrations, restore and restart',async t=>{
+  const f=await fixture(t)
+  const register=async()=> (await f.connect()).member_id
+  const rename=(id,name)=>f.req('/settings',{names:{members:{[id]:name}}})
+  const names=async()=> (await f.native()).members.map(m=>[m.default_name,m.display_name])
+  const a=await register()
+  await rename(a,'Codex·2')
+  const b=await register()
+  assert.deepEqual(await names(),[['Codex','Codex·2'],['Codex·3','Codex·3']])
+  await f.host.close()
+  await f.start()
+  await rename(a,null)
+  await rename(b,'B')
+  await register()
+  assert.deepEqual(await names(),[['Codex','Codex'],['Codex·3','B'],['Codex·2','Codex·2']])
+  await rename(b,null)
+  assert.equal((await names())[1][1],'Codex·3')
+})
+
+test('quota uses bound executables and preserves the null-window reading in all operator projections',async t=>{
+  const f=await fixture(t)
+  await f.connect()
+  const agy=(await f.connect({platform:'agy'})).member_id
+  const results=await Promise.all([f.req('/quota'),f.req('/quota'),f.req('/quota')])
+  const bin=join(f.dir,'private-binary')
+  assert.deepEqual(f.reads,[{platform:'codex',options:{codexBin:bin}},{platform:'agy',options:{agyBin:bin}}])
+  for (const result of [...results,await f.native(),await f.req('/spaces')]) {
+    const q=result.members.find(m=>m.member_id===agy).quota
+    assert.deepEqual(q,[{platform:'antigravity',window:null,used_percent:null,observed_at:null,resets_at:null,reason:'no_reading'}])
+    assert.doesNotMatch(JSON.stringify(result),/private-id|private-binary/)
+  }
+  assert.equal((await f.req('/attention')).items.filter(i=>i.reason==='quota_unavailable').length,1)
 })

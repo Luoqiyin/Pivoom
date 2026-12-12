@@ -95,7 +95,7 @@ export class Dispatch {
       if (!this.ledger.allowed(space_id,operator)) continue
       const m=s.member(space_id)
       const quota=this.ledger.preferences?.quotas.get(m.platform)
-      if (space_id==='lobby' && quota?.rows===null) items.push({item_id:'quota-'+member_id,kind:'problem',
+      if (space_id==='lobby' && quota?.unavailable) items.push({item_id:'quota-'+member_id,kind:'problem',
         reason:'quota_unavailable',space_id,member_id,attempt_id:null,message_id:null,created_at:quota.since})
       if (m.state==='unavailable') items.push({item_id:JSON.stringify(['problem',space_id,member_id,m.reason]),
         kind:'problem',reason:m.reason,space_id,member_id,attempt_id:null,message_id:null,created_at:s.problemSince()})
