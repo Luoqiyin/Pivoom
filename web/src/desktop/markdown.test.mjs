@@ -29,7 +29,7 @@ test('single line breaks inside a paragraph are preserved', () => {
 
 test('only http, https and mailto links are allowed; dangerous protocols and raw HTML stay harmless', () => {
   assert.equal(safeUrl('https://pivoom.com'), 'https://pivoom.com')
-  assert.equal(safeUrl('mailto:hi@pivoom.com'), 'mailto:hi@pivoom.com')
+  assert.equal(safeUrl('mailto:someone'), 'mailto:someone')
   assert.equal(safeUrl('javascript:alert(1)'), null)
   assert.equal(safeUrl('file:///C:/Windows/win.ini'), null)
   assert.equal(safeUrl('data:text/html,<h1>x</h1>'), null)
