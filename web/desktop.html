@@ -67,7 +67,6 @@
           <h1 class="topbar__title" id="space-title">大厅</h1>
           <p class="topbar__subtitle" id="space-subtitle"></p>
         </div>
-        <div class="desk-row" id="top-actions"></div>
       </header>
       <div class="inline-notices" id="notices" aria-live="polite"></div>
       <section class="desk-view hidden" id="view"></section>
@@ -90,11 +89,18 @@
       </div>
     </main>
     <div class="desk-shade hidden" id="shade"></div>
+    <!-- One button for opening and closing, always in the same place, above the panel -->
+    <button type="button" class="desk-toggle" id="panel-toggle" data-key="panel" aria-controls="panel"><span class="desk-side desk-side--right"></span></button>
     <aside class="desk-panel hidden" id="panel" aria-labelledby="panel-title">
-      <header class="desk-panel__head"><h2 id="panel-title"></h2><button type="button" class="btn-secondary" id="panel-close">关闭</button></header>
+      <header class="desk-panel__head"><h2 id="panel-title"></h2></header>
       <div class="desk-panel__body" id="panel-body"></div>
     </aside>
   </div>
+  <div class="desk-veil hidden" id="veil"></div>
+  <section class="desk-dialog hidden" id="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title">
+    <header class="desk-dialog__head"><div><h2 id="dialog-title">设置</h2><p class="desk-note" id="dialog-note"></p></div><button type="button" class="btn-secondary" id="dialog-close">关闭</button></header>
+    <div class="desk-dialog__body" id="dialog-body"></div>
+  </section>
   <div class="desk-toast hidden" id="toast" role="alert"></div>
   <script type="module" src="./src/desktop/app.js"></script>
 </body>

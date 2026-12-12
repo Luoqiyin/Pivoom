@@ -6,8 +6,8 @@ export function left({ response, dampingRatio: z }, d, v, t) {
   return Math.exp(-z * w * t) * (d * Math.cos(wd * t) + ((v + z * w * d) / wd) * Math.sin(wd * t))
 }
 
-export const rest = { x: 0, y: 0, o: 1 }
-const NEAR = { x: 0.3, y: 0.3, o: 0.005 }
+export const rest = { x: 0, y: 0, s: 1, o: 1 }
+const NEAR = { x: 0.3, y: 0.3, s: 0.001, o: 0.005 }
 const CHANNELS = Object.keys(rest)
 export const atRest = (place) => CHANNELS.every((c) => place[c] === rest[c])
 
@@ -16,7 +16,7 @@ export class Run {
   constructor(spring, from, speed, to) {
     Object.assign(this, { spring, to: { ...rest, ...to } })
     this.from = { ...this.to, ...from }
-    this.speed = { x: 0, y: 0, o: 0, ...speed }
+    this.speed = { x: 0, y: 0, s: 0, o: 0, ...speed }
     this.end = 1.2
     const still = (t) => CHANNELS.every((c) => Math.abs(left(spring, this.from[c] - this.to[c], this.speed[c], t)) < NEAR[c])
     while (this.end > 0.04 && still(this.end - 0.01)) this.end -= 0.01

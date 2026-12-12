@@ -4,7 +4,7 @@ import { MOTION } from './motion-tokens.js'
 import { Run, atRest, left, rest } from './spring.js'
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)')
-const css = ({ x, y, o }) => ({ transform: `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px)`, opacity: Math.min(1, Math.max(0, o)).toFixed(3) })
+const css = ({ x, y, s, o }) => ({ transform: `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px)` + (s === 1 ? '' : ` scale(${s.toFixed(4)})`), opacity: Math.min(1, Math.max(0, o)).toFixed(3) })
 const runs = new Map()
 
 export const reduced = () => calm.matches
@@ -49,8 +49,8 @@ export function to(key, node, target, { from, shift = {}, spring = 'settle', don
   const end = { ...rest, ...target }
   const start = was ? { ...was.place } : { ...end, ...from }
   for (const c in shift) start[c] += shift[c]
-  if (reduced()) Object.assign(start, { x: end.x, y: end.y })
-  if (document.hidden || (start.x === end.x && start.y === end.y && start.o === end.o)) { place(node, end); done?.(); return }
+  if (reduced()) Object.assign(start, { x: end.x, y: end.y, s: end.s })
+  if (document.hidden || Object.keys(rest).every((c) => start[c] === end[c])) { place(node, end); done?.(); return }
   const run = new Run(MOTION.spring[spring], start, reduced() ? {} : was?.speed, end)
   Object.assign(run, { key, done })
   if (reduced()) {
@@ -79,12 +79,12 @@ export function reattach(region) {
 }
 
 // Shows or hides a node that stays in the page. While it leaves it can no longer be used.
-// x may be a function: a hidden node has no width yet.
-export function reveal(key, node, open, { x = () => 0, y = 0, fade = false, spring = 'space', away = 'hidden' } = {}) {
+// x and s are functions: a hidden node has no size yet.
+export function reveal(key, node, open, { x = () => 0, y = 0, s = () => 1, fade = false, spring = 'space', away = 'hidden' } = {}) {
   const hidden = node.classList.contains(away)
   node.inert = !open
   if (open) node.classList.remove(away)
-  const gone = reduced() ? { o: 0 } : { x: x(), y, o: fade ? 0 : 1 }
+  const gone = reduced() ? { o: 0 } : { x: x(), y, s: s(), o: fade ? 0 : 1 }
   if (open) to(key, node, {}, { from: hidden ? gone : rest, spring })
   else to(key, node, gone, { from: rest, spring, done: () => { node.classList.add(away); node.inert = false; place(node, rest) } })
 }

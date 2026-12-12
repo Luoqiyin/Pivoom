@@ -6,7 +6,9 @@ import { $, avatar, button, el, swap } from './dom.js'
 import * as motion from './motion.js'
 import { MOTION } from './motion-tokens.js'
 import { Outbox } from './outbox.js'
-import { panels, views } from './panels.js'
+import { Order } from './order.js'
+import { panels, settingsView, views } from './panels.js'
+import { sortable, topIn } from './sorter.js'
 import { UNSURE, coreText, deliveryRows, errorText, memberProblem, memberState, pausedAttempt, routeText, timeText } from './view.js'
 
 const core = window.desktop.core
@@ -21,6 +23,7 @@ export const ui = {
   waiting: 0, hint: '', replyTo: null, amend: null, follow: true, fresh: 0, filter: '', open: {},
 }
 const outbox = new Outbox(window.localStorage)
+const order = new Order(window.localStorage)
 let requestId = null
 let generation = 0
 let picker = null
@@ -106,7 +109,7 @@ export function openPanel(kind, id) {
   ui.panel = ui.panel?.kind === kind && ui.panel.id === id ? null : { kind, id }
   closeNav()
   render()
-  if (ui.panel) $('panel-close').focus({ preventScroll: true })
+  if (ui.panel) $('panel-toggle').focus({ preventScroll: true })
 }
 
 export async function openDirect(memberId) {
@@ -272,7 +275,7 @@ function fold(key, title, rows) {
   if (!rows.length) return []
   const open = ui.open[key] || Boolean(ui.filter)
   return [
-    el('button', { type: 'button', className: 'desk-fold', 'aria-expanded': String(open), data: { key: 'f:' + key }, onclick: () => { ui.open[key] = !ui.open[key]; renderNav() } }, `${open ? '▾' : '▸'} ${title} ${rows.length}`),
+    el('button', { type: 'button', className: 'desk-fold', 'aria-expanded': String(open), data: { key: 'f:' + key }, onclick: () => { ui.open[key] = !ui.open[key]; renderNav() } }, title, el('span', { className: 'desk-fold__more' }, ` ${rows.length} ${open ? '▾' : '▸'}`)),
     open ? el('ul', { className: 'desk-list' }, rows) : null,
   ]
 }
@@ -282,7 +285,7 @@ function fold(key, title, rows) {
 let picked = null
 function renderPick() {
   const node = $('nav').querySelector('.desk-item--main[aria-current="true"]')
-  const now = node && { key: node.dataset.key, top: node.offsetTop }
+  const now = node && { key: node.dataset.key, top: topIn($('nav'), node) }
   $('pick').classList.toggle('hidden', !node)
   if (now) Object.assign($('pick').style, { top: now.top + 'px', height: node.offsetHeight + 'px' })
   if (now && picked && now.key !== picked.key) motion.to('pick', $('pick'), {}, { shift: { y: picked.top - now.top }, spring: 'snap' })
@@ -291,24 +294,51 @@ function renderPick() {
 }
 function placePick() { picked = null; motion.stop('pick'); renderPick() }
 
+// A group of the directory that can be dragged as a whole, and whose entries can be dragged within it. Pinned rooms
+// stay ahead of the others, so each kind moves among its own.
+const shown = {}
+function group(name, nodes, entries) {
+  shown[name] = entries.map(([id]) => id)
+  for (const [id, node, zone = ''] of entries) Object.assign(node.dataset, { sort: name, id, zone, motion: `order:${name}:${id}` })
+  return el('div', { className: 'desk-group', data: { sort: 'groups', id: name, motion: 'order:groups:' + name } }, nodes)
+}
+const sorter = sortable($('nav'), {
+  enabled: () => !ui.filter && (!rail || phone.matches),
+  commit: (name, ids) => { order.set(name, shown[name], ids); renderNav() },
+})
+
 let badges = null
 function renderNav() {
+  // What happens meanwhile is drawn when the dragged entry has been let go.
+  if (sorter.busy()) return
   const match = (space) => !ui.filter || titleOf(space).toLowerCase().includes(ui.filter.toLowerCase())
   const rooms = ui.spaces.filter((space) => space.kind === 'room' && match(space))
   const open = rooms.filter((space) => space.state !== 'archived')
-  const shared = open.filter((space) => space.visibility !== 'members').sort((a, b) => Number(b.pinned) - Number(a.pinned))
-  const people = ui.roster.map((entry) => memberOf(entry.member_id))
+  const people = order.sort('members', ui.roster.map((entry) => memberOf(entry.member_id)), (member) => member.member_id)
+  const arranged = (name, spaces, lead) => order.sort(name, spaces, (space) => space.space_id)
+    .sort((a, b) => Number(b.pinned) - Number(a.pinned))
+    .map((space) => [space.space_id, spaceItem(space, lead(space)), space.pinned ? 'pinned' : ''])
+  const rows = (entries) => entries.map(([, node]) => node)
+  const shared = arranged('rooms', open.filter((space) => space.visibility !== 'members'), roomMark)
+  const inner = arranged('inner', open.filter((space) => space.visibility === 'members'), roomMark)
+  const closed = arranged('archived', rooms.filter((space) => space.state === 'archived'), roomMark)
+  const direct = arranged('direct', ui.spaces.filter((space) => space.kind === 'direct' && match(space)), (space) => avatar({ member_id: space.member_ids?.[0] || space.space_id, display_name: space.title }))
+  const crew = people.map((member) => [member.member_id, item({ label: member.display_name, lead: avatar(member), state: member.state ? memberState(member) : '', current: ui.panel?.kind === 'member' && ui.panel.id === member.member_id, key: 'm:' + member.member_id, onclick: () => openPanel('member', member.member_id) })])
+  const groups = [
+    ['rooms', section('房间', rows(shared), has('createRoom') && button('新建', () => openView('newRoom'), 'desk-link', { 'aria-label': '新建房间' })), shared],
+    ['inner', fold('inner', '仅成员', rows(inner)), inner],
+    ['direct', section('私聊', rows(direct)), direct],
+    ['members', [...section('成员', rows(crew), has('connectMember') && button('接入', () => openView('connect'), 'desk-link', { 'aria-label': '接入成员' })), crew.length ? null : el('p', { className: 'desk-note' }, '还没有成员')], crew],
+    ['archived', fold('archived', '已归档', rows(closed)), closed],
+  ].filter(([, nodes]) => nodes.length)
+  const placed = order.sort('groups', groups, ([name]) => name)
+  shown.groups = placed.map(([name]) => name)
   $('filter').classList.toggle('hidden', !ui.spaces.some((space) => space.kind === 'room'))
   swap($('nav'), [
     el('ul', { className: 'desk-list' },
       item({ main: true, label: '待我处理', lead: mark('!'), badge: ui.inbox.length, current: ui.view === 'inbox', key: 'inbox', onclick: () => openView('inbox') }),
       ui.spaces.filter((space) => space.kind === 'lobby').map((space) => spaceItem(space, mark('#')))),
-    ...section('房间', shared.map((space) => spaceItem(space, roomMark(space))), has('createRoom') && button('新建', () => openView('newRoom'), 'desk-link', { 'aria-label': '新建房间' })),
-    ...fold('inner', '仅成员', open.filter((space) => space.visibility === 'members').map((space) => spaceItem(space, roomMark(space)))),
-    ...section('私聊', ui.spaces.filter((space) => space.kind === 'direct' && match(space)).map((space) => spaceItem(space, avatar({ member_id: space.member_ids?.[0] || space.space_id, display_name: space.title })))),
-    ...section('成员', people.map((member) => item({ label: member.display_name, lead: avatar(member), state: member.state ? memberState(member) : '', current: ui.panel?.kind === 'member' && ui.panel.id === member.member_id, key: 'm:' + member.member_id, onclick: () => openPanel('member', member.member_id) })), has('connectMember') && button('接入', () => openView('connect'), 'desk-link', { 'aria-label': '接入成员' })),
-    people.length ? null : el('p', { className: 'desk-note' }, '还没有成员'),
-    ...fold('archived', '已归档', rooms.filter((space) => space.state === 'archived').map((space) => spaceItem(space, roomMark(space)))),
+    ...placed.map(([name, nodes, entries]) => group(name, nodes, entries)),
   ])
   renderPick()
   const marked = new Map([...$('nav').querySelectorAll('.desk-badge')].map((node) => [node.dataset.motion, node]))
@@ -316,7 +346,7 @@ function renderNav() {
   badges = new Set(marked.keys())
   const strip = item({ label: rail ? '展开目录' : '收起目录', lead: mark(el('span', { className: 'desk-side' })), key: 'rail', onclick: () => setRail(!rail) })
   strip.classList.add('desk-fold-nav')
-  swap($('nav-foot'), [el('ul', { className: 'desk-list' }, has('getSettings') ? item({ label: '设置', lead: mark('⚙'), current: ui.view === 'settings', key: 'settings', onclick: () => openView('settings') }) : null, strip)])
+  swap($('nav-foot'), [el('ul', { className: 'desk-list' }, has('getSettings') ? item({ label: '设置', lead: mark('⚙'), key: 'settings', onclick: () => setDialog(true) }) : null, strip)])
   $('core-status').textContent = ui.loaded && ui.core.status === 'connecting' ? '正在重新连上本机核心…' : coreText(ui.core)
   $('menu').textContent = ui.inbox.length ? `目录 · ${ui.inbox.length}` : '目录'
 }
@@ -378,7 +408,13 @@ function renderTop() {
   const only = direct && ui.members[0]
   $('space-title').textContent = view ? view.title : direct ? `和 ${space.title} 私聊` : titleOf(space)
   $('space-subtitle').textContent = view ? view.subtitle : direct ? (only ? memberState(only) : '') : [space?.summary, ui.members.length ? `${ui.members.length} 位成员` : '还没有成员'].filter(Boolean).join(' · ')
-  swap($('top-actions'), view || !space ? [] : direct ? [only && button('成员详情', () => openPanel('member', only.member_id))] : [button('详情', () => openPanel('space', space.space_id))])
+  const toggle = $('panel-toggle')
+  const detail = !view && space && (direct ? only && ['member', only.member_id] : ['space', space.space_id])
+  toggle.classList.toggle('hidden', !ui.panel && !detail)
+  toggle.title = ui.panel ? '关闭详情' : direct ? '成员详情' : '详情'
+  toggle.setAttribute('aria-label', toggle.title)
+  toggle.setAttribute('aria-expanded', String(Boolean(ui.panel)))
+  toggle.onclick = () => (ui.panel ? closePanel() : openPanel(...detail))
   const down = ui.link === 'stopped' ? [notice('core', coreText(ui.core))] : ui.link === 'connecting' && ui.loaded ? [notice('core', '本机核心正在重新连上。现在说的话会先排着，连上后自动送出。')] : []
   const where = `${ui.view} ${ui.space} ${ui.loaded}`
   motion.list($('notices'), $('stage'), () => swap($('notices'), [...down, ...(view ? [] : spaceNotices(space))]), { y: -MOTION.distance.nudge, quiet: where !== noticesFor })
@@ -536,7 +572,6 @@ function slideStage(change) {
   $('desk').classList.add('is-sliding')
   const slide = (id, x, key = id, done) => x && motion.to(key, $(id), {}, { shift: { x }, spring: 'space', done })
   slide('heading', l)
-  slide('top-actions', r)
   for (const [id, key] of views[ui.view] ? [['view']] : [['rows', 'stream'], ['composer']]) slide(id, (l + r) / 2, key)
   slide('notices', (l + r) / 2, 'notices', () => $('desk').classList.remove('is-sliding'))
 }
@@ -589,6 +624,30 @@ function renderShade() {
   const wanted = navOpen() || (overlay.matches && Boolean(panelShown))
   if (wanted !== shaded) motion.reveal('shade', $('shade'), wanted, { fade: true })
   shaded = wanted
+  $('panel-toggle').classList.toggle('is-under', navOpen())
+}
+
+// Settings come out of the entry that opens them and go back into it.
+let dialog = false
+let source = { x: 0, y: 0 }
+function setDialog(open) {
+  if (open === dialog) return
+  dialog = open
+  const box = $('dialog')
+  const entry = [...$('nav-foot').querySelectorAll('[data-key="settings"] .desk-mark')].map((node) => node.getBoundingClientRect())[0]
+  if (entry?.width && (open || !phone.matches)) source = { x: entry.left + entry.width / 2, y: entry.top + entry.height / 2 }
+  closeNav()
+  const aim = () => { box.style.transformOrigin = `${source.x - box.offsetLeft}px ${source.y - box.offsetTop}px`; return 0.03 }
+  if (open) renderDialog()
+  motion.reveal('veil', $('veil'), open, { fade: true })
+  motion.reveal('dialog', box, open, { s: aim, fade: motion.reduced() })
+  $('desk').inert = open
+  if (open) $('dialog-close').focus({ preventScroll: true })
+  else (phone.matches ? $('menu') : $('nav-foot').querySelector('[data-key="settings"]')).focus({ preventScroll: true })
+}
+function renderDialog() {
+  $('dialog-note').textContent = settingsView.note
+  swap($('dialog-body'), settingsView.draw())
 }
 
 let viewShown = null
@@ -602,6 +661,7 @@ export function render() {
   if (view) { drawn = null; motion.list($('view'), $('stage'), () => swap($('view'), view.draw()), { quiet: viewShown !== ui.view, guard: true }) }
   else { renderStream(); renderComposer() }
   viewShown = ui.view
+  if (dialog) renderDialog()
 }
 
 // ---- wiring ----
@@ -622,7 +682,8 @@ $('stream').addEventListener('scroll', () => {
 })
 new ResizeObserver(() => { if (ui.follow) pin() }).observe($('stream'))
 $('filter').addEventListener('input', (event) => { ui.filter = event.target.value.trim(); renderNav() })
-$('panel-close').addEventListener('click', closePanel)
+$('dialog-close').addEventListener('click', () => setDialog(false))
+$('veil').addEventListener('click', () => setDialog(false))
 $('menu').addEventListener('click', () => { setNav(true); $('nav').querySelector('[aria-current]')?.focus({ preventScroll: true }) })
 $('shade').addEventListener('click', () => (navOpen() ? closeNav() : closePanel()))
 $('toast').addEventListener('mouseenter', () => clearTimeout(toastTimer))
@@ -647,8 +708,9 @@ $('input').addEventListener('keydown', (event) => {
   if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); send() }
 })
 document.addEventListener('keydown', (event) => {
-  if (event.ctrlKey && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'b') { event.preventDefault(); return setRail(!rail) }
+  if (event.ctrlKey && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'b') { event.preventDefault(); return dialog ? undefined : setRail(!rail) }
   if (event.key !== 'Escape' || event.isComposing) return
+  if (dialog) return setDialog(false)
   if (navOpen()) { closeNav(); $('menu').focus() }
   else if (ui.panel) closePanel()
 })

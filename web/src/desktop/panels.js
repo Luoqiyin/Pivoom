@@ -160,9 +160,8 @@ function quiet(value, group, key) {
   return el('span', { className: 'desk-number' }, from, '到', to)
 }
 
-const settingsView = {
-  title: '设置',
-  subtitle: '改了马上生效',
+export const settingsView = {
+  note: '改了马上生效',
   draw: () => {
     if (!settings) { loadSettings(); return [note('正在读取…')] }
     if (settings.error) return [note(settings.error), button('再试一次', loadSettings)]
@@ -248,4 +247,4 @@ const connect = {
   },
 }
 
-export const views = { inbox, settings: settingsView, newRoom, connect }
+export const views = { inbox, newRoom, connect }
