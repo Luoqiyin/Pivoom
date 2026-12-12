@@ -9,7 +9,7 @@ const nameOf = (id) => ({ a: '深白', b: '青竹' })[id]
 
 test('a stop request never reads as stopped', () => {
   const asked = attemptView({ ...base, control: 'stop_now' }, '青竹')
-  assert.match(asked.text, /等它确认/)
+  assert.match(asked.text, /等对方确认/)
   assert.deepEqual(asked.actions, [])
   assert.deepEqual(attemptView({ ...base, control: 'stop_checkpoint' }, '青竹').actions, ['stop_now'], 'finishing can still be cut short')
   assert.match(attemptView({ ...base, state: 'stopped', checkpoint: { progress: '一半', next: '继续' } }, '青竹').text, /^已停下.*一半.*继续/)
@@ -29,29 +29,51 @@ test('every outcome without a reply says why, and only the risky ones warn', () 
 
 test('the input line explains who reads the message', () => {
   const lobby = { kind: 'lobby', state: 'active' }
-  assert.match(routeText(lobby, [a, b], []), /接不接由他决定/)
+  assert.match(routeText(lobby, [a, b], []), /想接话就接/)
+  assert.match(routeText(lobby, [a], []), /深白 会看到/)
+  assert.match(routeText(lobby, [a, b], [], { quoted: b }), /青竹 会先看到/)
   assert.match(routeText(lobby, [a, b], [a]), /请 深白 看全文，其他成员只收到一行摘要/)
   assert.equal(routeText(lobby, [a, b], [a, b]), '请 深白、青竹 看全文')
-  assert.equal(routeText(lobby, [a], [], [b]), '青竹 现在连不上，看不到这条')
-  assert.match(routeText(lobby, [a], [a], [b]), /深白 看全文。青竹 现在连不上/)
+  assert.equal(routeText(lobby, [a], [], { away: [b] }), '青竹 现在连不上')
+  assert.match(routeText(lobby, [a], [a], { away: [b] }), /深白 看全文。青竹 现在连不上/)
   assert.match(routeText(lobby, [], []), /先留在这里/)
   assert.match(routeText({ kind: 'direct' }, [a], []), /只有 深白 能看到/)
   assert.match(routeText({ kind: 'room', state: 'archived' }, [a], []), /只能看/)
 })
 
-test('rows under a message show progress once and leave summaries to the detail page', () => {
-  const attempts = [{ ...base, attempt_id: 't', message_id: 'm2', member_id: 'a' }]
-  const first = { message_id: 'm1', deliveries: [{ member_id: 'a', mode: 'full', state: 'running', attempt_id: 't' }] }
-  const last = { message_id: 'm2', deliveries: [{ member_id: 'a', mode: 'full', state: 'running', attempt_id: 't' }, { member_id: 'b', mode: 'summary', state: 'waiting' }] }
-  assert.match(deliveryRows(first, attempts, nameOf)[0].text, /和下面那条一起/)
-  const rows = deliveryRows(last, attempts, nameOf)
-  assert.equal(rows.length, 1)
-  assert.ok(rows[0].actions.includes('stop_now'))
-  assert.match(deliveryRows({ message_id: 'm3', deliveries: [{ member_id: 'b', mode: 'full', state: 'queued' }] }, [], nameOf)[0].text, /排着/)
-  const declined = [{ ...base, state: 'legitimate_silence', attempt_id: 'd', message_id: 'm4' }]
-  assert.match(deliveryRows({ message_id: 'm4', deliveries: [{ member_id: 'b', mode: 'duty', attempt_id: 'd' }] }, declined, nameOf)[0].text, /没有接/)
-  assert.deepEqual(deliveryRows({ message_id: 'm5' }, [], nameOf), [], 'older cores send no deliveries')
-  assert.match(deliveryDetail({ mode: 'summary', state: 'waiting' }).got, /摘要/)
+const posted = (id, deliveries, mentioned_member_ids = []) => ({ message_id: id, status: 'posted', deliveries, mentioned_member_ids })
+const rowsOf = (message, attempts = [], messages = [message], members = [a, b]) => deliveryRows(message, { attempts, messages, members, nameOf })
+
+test('rows under a message follow who it woke, and shared progress shows once on the newest message', () => {
+  // The core anchors a batch on its first message; the page shows it on the last.
+  const attempts = [{ ...base, attempt_id: 't', message_id: 'm1' }]
+  const first = posted('m1', [{ member_id: 'a', mode: 'full', wake: 'mention', state: 'running', attempt_id: 't' }])
+  const last = posted('m2', [{ member_id: 'a', mode: 'summary', wake: 'conversation', state: 'running', attempt_id: 't' }, { member_id: 'b', mode: 'summary', wake: null, state: 'queued', attempt_id: null }])
+  const later = posted('m3', [{ member_id: 'a', mode: 'summary', wake: null, state: 'included', attempt_id: 't' }])
+  const all = [first, last, later]
+  assert.match(rowsOf(first, attempts, all)[0].text, /和下面那条一起/)
+  assert.equal(rowsOf(last, attempts, all).length, 1)
+  assert.ok(rowsOf(last, attempts, all)[0].actions.includes('stop_now'))
+  assert.deepEqual(rowsOf(later, attempts, all), [])
+})
+
+test('waiting, refused and unheard messages each say why', () => {
+  const queued = (wake = 'mention') => posted('m', [{ member_id: 'b', mode: 'full', wake, state: 'queued', attempt_id: null }])
+  const held = (state) => rowsOf(queued(), [], undefined, [{ ...b, state }])[0]?.text
+  assert.match(held('busy'), /排着/)
+  assert.match(held('paused'), /恢复后/)
+  assert.match(held('unavailable'), /连上后/)
+  assert.equal(held('ready'), undefined, 'about to go out: nothing to say')
+  assert.match(rowsOf(posted('m', [{ member_id: 'a', wake: null, state: 'queued' }], ['b']))[0].text, /青竹 当时用不了/)
+  assert.match(rowsOf(posted('m', []))[0].text, /没有能看的成员/)
+  assert.ok(rowsOf(posted('m', [{ member_id: 'a', wake: 'mention', state: 'blocked' }]))[0].warn)
+  const silent = [{ ...base, state: 'legitimate_silence', attempt_id: 'd' }]
+  const by = (wake) => rowsOf(posted('m', [{ member_id: 'b', wake, attempt_id: 'd' }]), silent)
+  assert.match(by('duty')[0].text, /没有接/)
+  assert.match(by('mention')[0].text, /选择不回复/)
+  assert.deepEqual(by('conversation'), [], 'not joining a chat is not an event')
+  assert.deepEqual(deliveryRows({ status: 'native_reply', deliveries: [] }, {}), [])
+  assert.match(deliveryDetail({ mode: 'summary', wake: null, state: 'queued' }).step, /还没看到/)
 })
 
 test('members, tiers and quota never claim more than was read', () => {

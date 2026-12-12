@@ -47,7 +47,7 @@
 .desk .composer-wrap { position: relative; }
 .desk-at { color: var(--accent-dsh); font-weight: 600; }
 .desk-pending { opacity: 0.7; }
-.desk-tools { display: flex; gap: 6px; margin-bottom: -12px; opacity: 0; }
+.desk-tools { display: flex; gap: 6px; margin-bottom: -16px; opacity: 0; }
 .msg-row:hover .desk-tools, .msg-row:focus-within .desk-tools { opacity: 1; }
 @media (hover: none) { .desk-tools { opacity: 1; } }
 .desk-attempt { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; max-width: 700px; font-size: 13px; line-height: 1.6; color: var(--ink-secondary); overflow-wrap: anywhere; }

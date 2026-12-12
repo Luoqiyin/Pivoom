@@ -140,8 +140,10 @@ test('read/write and instance scopes, reject origins, no lab or privileged route
   for (const fields of [{ author_id: 'other' }, { space_id: 'other' }, { status: 'replied' }, { local_only: 'true' }]) {
     assert.equal((await call(messages, { ...input, ...fields })).status, 400)
   }
-  assert.equal((await call(messages, { ...input, local_only: false })).body.error, 'no_live_member')
-  assert.equal((await call(base + '/snapshot')).body.messages.length, 0)
+  const posted = await call(messages, { body: '留在大厅', client_request_id: 'posted' })
+  assert.equal(posted.status, 201)
+  assert.deepEqual(posted.body.message.deliveries, [])
+  assert.equal((await call(base + '/snapshot')).body.messages.length, 1)
   assert.equal((await call(messages, input)).status, 201)
   await drain()
 })

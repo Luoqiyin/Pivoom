@@ -19,7 +19,7 @@ const MEMBER = { loading: '连接中', ready: '可以聊', busy: '正在忙', pa
 export const memberState = (binding) => (binding ? (binding.reason === 'expired' ? '授权到期' : MEMBER[binding.state] || '状态不明') : '还没接入')
 
 const UNAVAILABLE = {
-  expired: (name) => `${name} 的接入授权到期了，要重新授权才能发给它`,
+  expired: (name) => `${name} 的接入授权到期了，要重新授权才能接着聊`,
   invalid_binding: (name) => `${name} 的接入设置不对，要重新选会话`,
   binding_conflict: (name) => `${name} 换了会话或授权，但之前还有一件事没弄清结果。先处理那一条，再重新打开枢间`,
   load_failed: (name) => `没能打开 ${name} 的会话。确认平台能用，再重新打开枢间`,
@@ -29,12 +29,12 @@ const UNAVAILABLE = {
 const WITHHELD = {
   mixed: '中间混进了别处来的内容，分不清哪句是给这里的',
   invalid_answer: '答复的格式对不上，没法确认是给这里的',
-  change_unconfirmed: '没法确认它按你的新要求改过',
-  no_outward_answer: '它没有写出正式答复',
+  change_unconfirmed: '没法确认对方按你的新要求改过',
+  no_outward_answer: '对方没有写出正式答复',
   answer_too_long: '答复太长，超过了能转的上限',
-  completed_before_cancel: '你叫停时它已经做完了',
+  completed_before_cancel: '你叫停时已经做完了',
 }
-const ENDED = { max_tokens: '写到了长度上限', max_turn_requests: '步数用完了', refusal: '它拒绝了这次请求' }
+const ENDED = { max_tokens: '写到了长度上限', max_turn_requests: '步数用完了', refusal: '对方拒绝了这次请求' }
 
 const ACTIVE = new Set(['submitted', 'running'])
 
@@ -42,22 +42,22 @@ const ACTIVE = new Set(['submitted', 'running'])
 export function attemptView(attempt, name) {
   const { state, reason, control, amendment_state: amended, checkpoint } = attempt
   if (ACTIVE.has(state)) {
-    let text = state === 'running' ? `${name} 正在处理` : `已交给 ${name}，等它开始`
+    let text = state === 'running' ? `${name} 正在处理` : `已交给 ${name}，等待开始`
     if (amended === 'requested') text += '。新要求已递过去，还没确认收到'
     if (amended === 'unconfirmed') text += '。新要求没能确认送到'
-    if (control === 'stop_now') return { text: `已要求 ${name} 立刻停，等它确认`, actions: [] }
+    if (control === 'stop_now') return { text: `已要求 ${name} 立刻停，等对方确认`, actions: [] }
     if (control === 'stop_checkpoint') return { text: `${name} 正在收尾，到检查点就停`, actions: ['stop_now'] }
     return { text, warn: amended === 'unconfirmed', actions: ['amend', 'stop_checkpoint', 'stop_now'] }
   }
   const saved = checkpoint ? ` 进度：${checkpoint.progress}。下一步：${checkpoint.next}` : ''
   if (state === 'stopped') return { text: `已停下。${saved}`.trim(), actions: [] }
   if (state === 'legitimate_silence') return { text: `${name} 看过了，选择不回复`, actions: [] }
-  if (state === 'withheld' && attempt.reply_message_id) return { text: `${name} 的答复已经转过来，但它没说明停在哪一步`, actions: [] }
-  if (state === 'withheld') return { text: `没有把 ${name} 的输出转过来：${WITHHELD[reason] || '没法确认那是给这里的答复'}。可以到它的平台窗口里看。`, warn: true, actions: [] }
+  if (state === 'withheld' && attempt.reply_message_id) return { text: `${name} 的答复已经转过来，但没说明停在哪一步`, actions: [] }
+  if (state === 'withheld') return { text: `没有把 ${name} 的输出转过来：${WITHHELD[reason] || '没法确认那是给这里的答复'}。可以到对应的平台窗口里看。`, warn: true, actions: [] }
   if (state === 'ended_without_reply') return { text: `${name} 结束了，但没有正式答复：${ENDED[reason] || '平台没有说明'}。需要的话可以再发一条。`, warn: true, actions: [] }
-  if (state === 'settled') return { text: '你确认过不等了。它之后就算有答复，也不会再转过来。', actions: [] }
-  if (state === 'unknown_outcome') return { text: `不确定 ${name} 有没有做完。先到它的平台窗口看一眼，别急着重发。看过之后可以选「不等了」，枢间就不再等这一条，也不会重发。`, warn: true, actions: ['settle'] }
-  if (reason === 'redacted') return { text: '答复里有像密码或密钥的内容，已经遮住。原文在它的平台窗口里。', actions: [] }
+  if (state === 'settled') return { text: '你确认过不等了。之后就算有答复，也不会再转过来。', actions: [] }
+  if (state === 'unknown_outcome') return { text: `不确定 ${name} 有没有做完。先到对应的平台窗口看一眼，别急着重发。看过之后可以选「不等了」，枢间就不再等这一条，也不会重发。`, warn: true, actions: ['settle'] }
+  if (reason === 'redacted') return { text: '答复里有像密码或密钥的内容，已经遮住。原文在对应的平台窗口里。', actions: [] }
   return null
 }
 
@@ -72,44 +72,66 @@ export function memberProblem(member) {
 
 const names = (list) => list.map((member) => member.display_name).join('、')
 
-// One line under the input: who will see this message in full. The core decides; the page only explains the rule.
-export function routeText(space, members, mentioned, away = []) {
+// One line under the input: who will see this message. The core decides; the page only explains the approved rule.
+export function routeText(space, members, mentioned, { away = [], quoted = null } = {}) {
   if (!space) return ''
   if (space.state === 'archived') return '这个房间已归档，只能看。重新打开后才能说话。'
   if (space.kind === 'direct') return members.length ? `只有 ${names(members)} 能看到` : ''
-  if (!members.length) return '这里还没有能说话的成员，消息会先留在这里'
-  const missed = away.length ? `${names(away)} 现在连不上，看不到这条` : ''
-  if (missed && !mentioned.length) return missed
+  const missed = away.length ? `${names(away)} 现在连不上` : ''
+  if (!members.length) return missed || '这里还没有能说话的成员，消息会先留在这里'
   if (mentioned.length) return `请 ${names(mentioned)} 看全文${mentioned.length < members.length ? '，其他成员只收到一行摘要' : ''}${missed && '。' + missed}`
-  return '没有 @ 谁，会先请一位成员看看，接不接由他决定'
+  if (missed) return missed
+  if (quoted) return `${quoted.display_name} 会先看到，其他成员收到一行摘要`
+  return members.length === 1 ? `${names(members)} 会看到，回不回由对方决定` : '没有 @ 谁，空闲的成员会看到，想接话就接'
 }
 
-// Rows shown under a message: only what moved because of it. Summaries stay in the detail page.
-export function deliveryRows(message, attempts, nameOf) {
+// Asked of this member directly, so staying quiet deserves a word. Anyone else may simply not join in.
+const ADDRESSED = new Set(['mention', 'owner', 'direct'])
+
+const HELD = {
+  busy: (name) => `${name} 正忙，这条排着，忙完就看`,
+  paused: (name) => `你叫停了 ${name}，恢复后会看到这条`,
+  unknown: (name) => `${name} 上一件事的结果还没弄清，看过那条后才会看到这条`,
+  unavailable: (name) => `${name} 现在连不上，连上后再转过去`,
+}
+
+// Rows shown under a message: only members this message woke (wake). Others just find it in their inbox,
+// which stays in the detail page. messages and members are those of the same space.
+export function deliveryRows(message, { attempts, messages, members, nameOf }) {
+  if (message.status !== 'posted') return []
   const rows = []
-  for (const delivery of message.deliveries || []) {
-    if (delivery.mode === 'summary') continue
-    const name = nameOf(delivery.member_id)
-    const attempt = attempts.find((item) => item.attempt_id === delivery.attempt_id)
+  for (const { member_id, wake, state, attempt_id } of message.deliveries) {
+    if (!wake) continue
+    const name = nameOf(member_id)
+    const attempt = attempt_id && attempts.find((item) => item.attempt_id === attempt_id)
     if (attempt) {
       // Several messages can share one attempt; only the newest one carries its progress and buttons.
-      if (attempt.message_id !== message.message_id) {
-        if (ACTIVE.has(attempt.state)) rows.push({ text: `已和下面那条一起交给 ${name}`, actions: [] })
-        continue
+      const newest = messages.findLast((item) => item.deliveries?.some((entry) => entry.attempt_id === attempt_id && entry.wake))
+      if (newest !== message) {
+        if (ACTIVE.has(attempt.state)) rows.push({ text: `${name} 会和下面那条一起看`, actions: [] })
+      } else if (attempt.state === 'legitimate_silence' && !ADDRESSED.has(wake)) {
+        if (wake === 'duty') rows.push({ text: `${name} 看过了，没有接`, actions: [] })
+      } else {
+        const view = attemptView(attempt, name)
+        if (view) rows.push({ ...view, attempt_id })
       }
-      const duty = delivery.mode === 'duty'
-      const view = duty && attempt.state === 'legitimate_silence' ? { text: `${name} 看过了，没有接`, actions: [] } : attemptView(attempt, name)
-      if (view) rows.push({ ...view, attempt_id: attempt.attempt_id })
-    } else if (delivery.state === 'queued') {
-      rows.push({ text: `${name} 正忙，这条排着，忙完就看`, actions: [] })
-    }
+    } else if (state === 'queued') {
+      const held = HELD[members.find((item) => item.member_id === member_id)?.state]
+      if (held) rows.push({ text: held(name), actions: [] })
+    } else if (state === 'blocked') rows.push({ text: `没有转给 ${name}：对方换过会话或授权，这条不再适用。需要的话再说一次。`, warn: true, actions: [] })
   }
+  for (const id of message.mentioned_member_ids) {
+    if (!message.deliveries.some((entry) => entry.member_id === id)) rows.push({ text: `${nameOf(id)} 当时用不了，这条没有转过去`, warn: true, actions: [] })
+  }
+  if (!message.deliveries.length && !message.mentioned_member_ids.length) rows.push({ text: '当时没有能看的成员，这条留在这里', actions: [] })
   return rows
 }
 
-const MODE = { full: '全文', duty: '全文，请他先看要不要接', summary: '一行摘要，下次醒来时看到' }
-const STEP = { queued: '排着', submitted: '已交过去', running: '正在处理', replied: '已回复', legitimate_silence: '看过，选择不回', withheld: '答复没有转过来', ended_without_reply: '结束了，没有答复', stopped: '已停下', unknown_outcome: '结果不明', settled: '你了结了', waiting: '还没看' }
-export const deliveryDetail = (delivery) => ({ got: MODE[delivery.mode] || '不明', step: STEP[delivery.state] || '不明' })
+const STEP = { submitted: '已交过去', running: '正在处理', replied: '已回复', legitimate_silence: '看过，没有回', withheld: '答复没有转过来', ended_without_reply: '结束了，没有答复', stopped: '已停下', unknown_outcome: '结果不明', settled: '你了结了', included: '已经转过去', blocked: '没有转' }
+export function deliveryDetail({ mode, wake, state }) {
+  const got = mode === 'full' ? '全文' : mode === 'duty' ? '一行摘要，请对方看看要不要接' : wake ? '一行摘要，想接话就接' : '一行摘要，下次轮到对方时一起看到'
+  return { got, step: state === 'queued' ? (wake ? '排着' : '还没看到') : STEP[state] || '不明' }
+}
 
 export const TIERS = [
   { id: 'observe', name: '观察', short: '只能看', opens: '读取和搜索', asks: '', blocks: '其他操作都不放行，也不来问你' },
@@ -118,6 +140,9 @@ export const TIERS = [
   { id: 'full', name: '完全', short: '不再问你', opens: '所有操作，包括删除和运行命令；每次都留记录', asks: '', blocks: '' },
 ]
 export const tierName = (id) => TIERS.find((tier) => tier.id === id)?.name || '没读到'
+
+const PLATFORM = { agy: 'Antigravity', codex: 'Codex', claude: 'Claude', dsh: 'DSH' }
+export const platformName = (id) => PLATFORM[id] || id
 
 const WINDOW = { fiveHours: '5 小时', week: '本周', month: '本月' }
 export function quotaText(entry) {

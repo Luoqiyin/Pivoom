@@ -23,7 +23,7 @@ async function prompt({ id, params: { sessionId, prompt: [{ text }] } }) {
     return send({ id, result: { stopReason: 'end_turn' } })
   }
   const attempt = JSON.parse(text.split('\n').find((line) => line.startsWith('{"attempt"'))).attempt
-  const user = JSON.parse(text.split('\n').at(-1).replace('用户正文 ', ''))
+  const user = JSON.parse(text.split('\n').at(-1).replace('用户正文 ', '')).messages.filter((message) => message.wake).map((message) => message.text).join(' / ')
   if (user.includes('慢')) { turn = { id, attempt }; return }
   if (user.includes('断')) return send({ id, error: { code: -32000, message: 'synthetic' } })
   if (user.includes('超长')) return send({ id, result: { stopReason: 'max_tokens' } })

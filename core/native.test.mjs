@@ -210,7 +210,7 @@ test('permission challenge scoped to one attempt and instance, revocation, highe
   for (const route of ['permission.mode','permission.decide','control','approve','grant']) {
     assert.equal((await f.request(route, {})).status, 404)
   }
-  const mode = { type: 'permission.mode', binding_rev: 1, policy_rev: 1, highest: true, member_id: 'member' }
+  const mode = { type: 'permission.mode', binding_rev: 1, policy_rev: 1, tier: 'full', member_id: 'member' }
   await assert.rejects(f.command(attempt, { ...mode, policy_rev: 2 }), /forbidden/)
   await assert.rejects(f.command(attempt, { ...mode, instance_id: 'other' }), /forbidden/)
   for (const allow of [false, true]) {
@@ -225,7 +225,7 @@ test('permission challenge scoped to one attempt and instance, revocation, highe
   }
   await f.command(attempt, mode)
   assert.equal(await f.callbacks().permission(operation), 'yes')
-  await f.command(attempt, { ...mode, highest: false })
+  await f.command(attempt, { ...mode, tier: 'limited' })
   const pending = f.callbacks().permission(operation)
   await f.command(attempt, { action: 'stop_now' })
   assert.equal(await pending, null)
@@ -235,7 +235,7 @@ test('permission challenge scoped to one attempt and instance, revocation, highe
 test('untrusted fields, stale binding, secret-like output and unrelated replay never become public', async t => {
   const f = await fixture(t)
   const base = { body: '样本', client_request_id: 'id', member_id: 'member', binding_rev: 1 }
-  assert.equal((await f.request('turns', { ...base, highest: true })).status, 400)
+  assert.equal((await f.request('turns', { ...base, tier: 'full' })).status, 400)
   assert.equal((await f.request('turns', { ...base, binding_rev: 9 })).status, 404)
   assert.equal((await f.request('turns', { ...base, member_id: 'other' })).status, 404)
   assert.equal(f.requests.length, 0)
@@ -254,29 +254,29 @@ test('untrusted fields, stale binding, secret-like output and unrelated replay n
 
 test('highest survives restart until user disables it and expires on a new grant or binding', async t => {
   const f = await fixture(t)
-  const mode = { type: 'permission.mode', binding_rev: 1, policy_rev: 1, highest: true, member_id: 'member' }
+  const mode = { type: 'permission.mode', binding_rev: 1, policy_rev: 1, tier: 'full', member_id: 'member' }
   await f.command(null, mode)
   await f.close()
   await f.start()
-  assert.equal((await f.view()).binding.highest, true)
+  assert.equal((await f.view()).binding.tier, 'full')
   const { attempt } = await f.send()
   for (let i = 0; i < 2; i++) assert.equal(await f.callbacks().permission(operation), 'yes')
   assert.equal(f.notices.length, 0)
   f.update(chunk(answer(attempt)))
   await f.finish()
-  await f.command(null, { ...mode, highest: false })
+  await f.command(null, { ...mode, tier: 'limited' })
   await f.close()
   await f.start()
-  assert.equal((await f.view()).binding.highest, false)
+  assert.equal((await f.view()).binding.tier, 'limited')
   await f.command(null, mode)
   await f.close()
   await f.start({ ...f.b, policy_rev: 2 })
-  assert.equal((await f.view()).binding.highest, false)
+  assert.equal((await f.view()).binding.tier, 'limited')
   await assert.rejects(f.command(null, mode), /forbidden/)
   await f.command(null, { ...mode, policy_rev: 2 })
   await f.close()
   await f.start({ ...f.b, binding_rev: 2, policy_rev: 2, session_ref: 'replacement' })
-  assert.equal((await f.view()).binding.highest, false)
+  assert.equal((await f.view()).binding.tier, 'limited')
   const next = await f.request('turns', { member_id: 'member', binding_rev: 2, body: '新授权', client_request_id: 'new' })
   const pending = f.callbacks().permission(operation)
   await f.command(next.attempt, { type: 'permission.decide', challenge: f.notices.at(-1).challenge, allow: false })
@@ -284,10 +284,10 @@ test('highest survives restart until user disables it and expires on a new grant
   await f.close()
   await f.start()
   assert.equal((await f.view()).binding.reason, 'binding_conflict')
-  assert.equal((await f.view()).binding.highest, false)
+  assert.equal((await f.view()).binding.tier, null)
   await f.close()
   const db = new DatabaseSync(join(f.root,'core.sqlite'), { readOnly: true })
-  assert.equal(db.prepare("SELECT count(*) n FROM receipts WHERE kind='permission.highest'").get().n, 2)
+  assert.equal(db.prepare("SELECT count(*) n FROM receipts WHERE kind='permission.automatic'").get().n, 2)
   assert.equal(db.prepare("SELECT count(*) n FROM receipts WHERE kind='permission.invalidated'").get().n, 2)
   db.close()
 })
@@ -359,7 +359,7 @@ test('invalid, expired and conflicting bindings cannot break the host or activat
     })).status, 201)
     assert.equal((await f.request(path + '/snapshot')).messages.at(-1).body, '私聊')
     assert.equal((await f.send()).status, 409)
-    await assert.rejects(f.command(null, { type: 'permission.mode', highest: true,
+    await assert.rejects(f.command(null, { type: 'permission.mode', tier: 'full',
       member_id: 'member', binding_rev: 1, policy_rev: 1 }), /forbidden/)
     assert.equal((await f.request('messages', { local_only: true, body: '本机消息', client_request_id: randomUUID() })).status, 201)
     assert.equal((await f.snapshot()).messages.at(-1).body, '本机消息')
@@ -404,7 +404,7 @@ test('trusted settlement is final and audited, never republishes, fences late ev
   assert.ok(!JSON.stringify(view).includes('private platform diagnostic'))
   assert.equal((await f.request('control', { ...cmd, attempt_id: attempt.attempt_id })).status, 404)
   await assert.rejects(f.command(attempt, { ...cmd, instance_id: 'old' }), /forbidden/)
-  await assert.rejects(f.command({ attempt_id: 'wrong' }, cmd), /not_active/)
+  await assert.rejects(f.command({ attempt_id: 'wrong' }, cmd), /forbidden/)
   f.history.push(user(f.requests[0]), chunk(answer(attempt)))
   assert.deepEqual(await f.command(attempt, cmd), { state: 'settled' })
   await assert.rejects(f.command(attempt, cmd), /not_active/)
@@ -527,9 +527,18 @@ test('v3 upgrade preserves old audit, backfills safe codes and leaves interrupte
   const { attempt } = await f.send()
   await f.close()
   const db = new DatabaseSync(join(f.root, 'core.sqlite'))
-  db.exec('ALTER TABLE native_turns DROP COLUMN reason; PRAGMA user_version=3')
+  db.exec(`DROP TABLE deliveries;
+    ALTER TABLE native_turns DROP COLUMN inputs;
+    ALTER TABLE messages DROP COLUMN posted;
+    ALTER TABLE native_bindings DROP COLUMN tier;
+    ALTER TABLE native_bindings DROP COLUMN platform;
+    ALTER TABLE native_bindings ADD COLUMN highest INTEGER NOT NULL DEFAULT 1;
+    ALTER TABLE native_turns DROP COLUMN reason; PRAGMA user_version=3`)
   db.prepare("UPDATE native_turns SET state='running' WHERE attempt_id=?").run(attempt.attempt_id)
   db.close()
+  await f.start()
+  assert.equal((await f.view()).binding.tier, 'full')
+  await f.close()
   await f.start({ ...f.b, binding_rev: 2 })
   const { binding, attempts } = await f.view()
   assert.equal(binding.reason, 'binding_conflict')

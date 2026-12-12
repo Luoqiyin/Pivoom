@@ -27,21 +27,21 @@ const spaces = [
 ]
 let seq = 100
 const next = (prefix) => `${prefix}${++seq}`
-const say = (space_id, author_id, body, minutes, extra = {}) => ({ space_id, message_id: next('m'), author_id, author_name: members.find((entry) => entry.member_id === author_id)?.display_name || '我', body, created_at: ago(minutes), reply_to_message_id: null, mentioned_member_ids: [], deliveries: [], ...extra })
+const say = (space_id, author_id, body, minutes, extra = {}) => ({ space_id, message_id: next('m'), author_id, author_name: members.find((entry) => entry.member_id === author_id)?.display_name || '我', body, created_at: ago(minutes), reply_to_message_id: null, mentioned_member_ids: [], deliveries: [], status: author_id === HUMAN ? 'posted' : 'native_reply', ...extra })
 const messages = [
-  say('lobby', HUMAN, '周末想出去走走，别太远，两天来回。有什么主意？', 38, { deliveries: [{ member_id: 'mem_claude', mode: 'duty', state: 'replied', attempt_id: 'x1' }, { member_id: 'mem_gpt', mode: 'summary', state: 'waiting' }, { member_id: 'mem_gemini', mode: 'summary', state: 'waiting' }] }),
+  say('lobby', HUMAN, '周末想出去走走，别太远，两天来回。有什么主意？', 38, { deliveries: [{ member_id: 'mem_claude', mode: 'summary', wake: 'conversation', state: 'replied', attempt_id: 'x1' }, { member_id: 'mem_gpt', mode: 'summary', wake: 'conversation', state: 'legitimate_silence', attempt_id: 'x0' }, { member_id: 'mem_gemini', mode: 'summary', wake: null, state: 'included', attempt_id: null }] }),
   say('lobby', 'mem_claude', '可以看看山里的小镇，车程两小时以内的有三处。我开了个房间「周末去哪玩」，路线和花费放那里比。', 36),
   say('lobby', 'mem_gemini', '我补一句：周日下午有雨，行程最好把户外的排在周六。', 35),
   say('room_trip', 'mem_claude', '三处都列好了，住一晚的花费差不多，差别主要在路上的时间。', 30),
-  say('room_trip', HUMAN, '@Gemini 把每处适合拍照的地方也标一下', 4, { mentioned_member_ids: ['mem_gemini'], deliveries: [{ member_id: 'mem_gemini', mode: 'full', state: 'running', attempt_id: 'x2' }, { member_id: 'mem_claude', mode: 'summary', state: 'waiting' }] }),
+  say('room_trip', HUMAN, '@Gemini 把每处适合拍照的地方也标一下', 4, { mentioned_member_ids: ['mem_gemini'], deliveries: [{ member_id: 'mem_gemini', mode: 'full', wake: 'mention', state: 'running', attempt_id: 'x2' }, { member_id: 'mem_claude', mode: 'summary', wake: null, state: 'queued', attempt_id: null }] }),
   say('room_notes', 'mem_gpt', '重复的笔记有十一条，我先按主题并成四组，原来的都留着。', 22),
   say('room_inner', 'mem_gpt', '前半份我来校，后半份你来。', 50),
   say('direct_claude', 'mem_claude', '你昨天说的那本书我看完目录了，想聊的时候叫我。', 90),
 ]
 const attempt = (id, message_id, member_id, state) => ({ attempt_id: id, message_id, member_id, state, reason: null, control: null, amendment_state: null, checkpoint: null, reply_message_id: null })
-const attempts = [attempt('x1', messages[0].message_id, 'mem_claude', 'replied'), attempt('x2', messages[4].message_id, 'mem_gemini', 'running')]
+const attempts = [attempt('x1', messages[0].message_id, 'mem_claude', 'replied'), attempt('x0', messages[0].message_id, 'mem_gpt', 'legitimate_silence'), attempt('x2', messages[4].message_id, 'mem_gemini', 'running')]
 let inbox = [
-  { item_id: 'i1', kind: 'approval', space_id: 'room_notes', member_id: 'mem_gpt', title: 'GPT 想运行一条命令', why: '它现在是「信任」，运行命令仍要你点头。你不回应，它就不会执行。', actions: ['review'], created_at: ago(3) },
+  { item_id: 'i1', kind: 'approval', space_id: 'room_notes', member_id: 'mem_gpt', title: 'GPT 想运行一条命令', why: '现在是「信任」，运行命令仍要你点头。你不回应，它就不会执行。', actions: ['review'], created_at: ago(3) },
   { item_id: 'i2', kind: 'problem', space_id: 'lobby', member_id: 'mem_deepseek', title: '和 DeepSeek 的连接断了', why: '断开前没有没做完的事。别的成员照常。', actions: ['member'], created_at: ago(12) },
 ]
 const defaults = { autonomy: { unattended_proactive_enabled: false, quiet_hours: null, hard_cap_percent: 90, budget_mode: 'pace', budget_floor_percent: 5, stale_minutes: 15, idle_first_minutes: 10, idle_max_minutes: 240 }, notify: { desktop: true, rooms: 'dot', member_rooms: false }, names: { human: '我' }, app: { open_at_login: false, close_to_tray: true } }
@@ -54,7 +54,6 @@ const changed = (space_id) => tell('event', { type: 'space.changed', space_id })
 const waiting = () => inbox.filter((item) => item.kind === 'approval').length
 const find = (list, key, id) => list.find((entry) => entry[key] === id)
 let state = { status: 'ready' }
-let duty = 0
 
 const REPLY = ['收到，我先看一遍再给你结论。', '我觉得可以，有一点要留意：先把范围定小，做完一块看一块。', '明白。做好了我放在这里，你看完再说要不要改。']
 
@@ -69,42 +68,41 @@ function settle(entry, value, body) {
   if (who.state === 'ready') drainQueue(who)
 }
 
-function start(who, message, mode) {
+function start(who, message) {
   const entry = attempt(next('t'), message.message_id, who.member_id, 'submitted')
   attempts.push(entry)
   who.state = 'busy'
   const delivery = message.deliveries.find((item) => item.member_id === who.member_id)
+  const { wake } = delivery
   Object.assign(delivery, { state: 'submitted', attempt_id: entry.attempt_id })
   setTimeout(() => { if (entry.state === 'submitted') settle(entry, 'running') }, 700)
   setTimeout(() => {
     if (entry.state !== 'running' || entry.control) return
-    const declined = mode === 'duty' && message.body.includes('不用回')
+    // Unasked, only one free member joins in; the others read it and stay quiet.
+    const declined = wake === 'conversation' && message.deliveries.find((item) => item.wake) !== delivery
     settle(entry, declined ? 'legitimate_silence' : 'replied', declined ? '' : entry.amendment ? `按新要求来：${entry.amendment}` : REPLY[seq % REPLY.length])
   }, 5200)
 }
 
 function drainQueue(who) {
-  const waitingFor = messages.filter((message) => message.deliveries.some((delivery) => delivery.member_id === who.member_id && delivery.state === 'queued'))
+  const waitingFor = messages.filter((message) => message.deliveries.some((delivery) => delivery.member_id === who.member_id && delivery.wake && delivery.state === 'queued'))
   if (!waitingFor.length) return
   // Everything that queued up becomes one turn, as approved.
   const last = waitingFor.at(-1)
-  start(who, last, 'full')
+  start(who, last)
   const id = last.deliveries.find((delivery) => delivery.member_id === who.member_id).attempt_id
-  waitingFor.forEach((message) => message.deliveries.forEach((delivery) => { if (delivery.member_id === who.member_id) Object.assign(delivery, { state: 'submitted', attempt_id: id }) }))
+  waitingFor.forEach((message) => message.deliveries.forEach((delivery) => { if (delivery.member_id === who.member_id) Object.assign(delivery, { state: delivery.wake ? 'submitted' : 'included', attempt_id: id }) }))
   changed(last.space_id)
 }
 
 function route(message, here) {
   const present = here.member_ids.map((id) => find(members, 'member_id', id)).filter((entry) => entry.state !== 'unavailable')
-  let full = message.mentioned_member_ids.length ? present.filter((entry) => message.mentioned_member_ids.includes(entry.member_id)) : here.kind === 'direct' ? present : []
-  let mode = 'full'
-  if (!full.length && !message.mentioned_member_ids.length) {
-    const free = present.filter((entry) => entry.state === 'ready')
-    const pool = free.length ? free : present.filter((entry) => entry.state === 'busy')
-    if (pool.length) { full = [pool[duty++ % pool.length]]; mode = 'duty' }
-  }
-  message.deliveries = present.map((entry) => ({ member_id: entry.member_id, mode: full.includes(entry) ? mode : 'summary', state: full.includes(entry) ? 'queued' : 'waiting', attempt_id: null }))
-  full.filter((entry) => entry.state === 'ready').forEach((entry) => start(entry, message, mode))
+  const asked = here.kind === 'direct' ? present : present.filter((entry) => message.mentioned_member_ids.includes(entry.member_id))
+  const free = present.filter((entry) => entry.state === 'ready')
+  const joining = asked.length || message.mentioned_member_ids.length ? [] : free.length ? free : present
+  const why = (entry) => (asked.includes(entry) ? (here.kind === 'direct' ? 'direct' : 'mention') : joining.includes(entry) ? 'conversation' : null)
+  message.deliveries = present.map((entry) => ({ member_id: entry.member_id, mode: asked.includes(entry) ? 'full' : 'summary', wake: why(entry), state: 'queued', attempt_id: null }))
+  ;[...asked, ...joining].filter((entry) => entry.state === 'ready').forEach((entry) => start(entry, message))
 }
 
 const core = {

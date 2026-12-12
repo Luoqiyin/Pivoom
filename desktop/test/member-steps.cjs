@@ -1,5 +1,5 @@
-// Drives the real window and the approval window against test/fake-acp.cjs. Only used by the
-// shell self-test when a binding is given; proves the wiring, not any platform.
+// Drives the real window and the approval window against two members played by test/fake-acp.cjs. Only used by the
+// shell self-test when bindings are given; proves the wiring, not any platform.
 'use strict'
 
 const fs = require('node:fs')
@@ -21,46 +21,57 @@ module.exports = async function memberSteps({ win, approval, outDir }) {
   const type = (text) => run(win, `(() => { const i = document.getElementById('input'); i.value = ${JSON.stringify(text)}; i.dispatchEvent(new Event('input')); document.getElementById('btn-send').click() })()`)
   const click = (label) => until(page, `(() => { const b = [...document.querySelectorAll('button')].find((n) => n.textContent === ${JSON.stringify(label)} && !n.disabled); b && b.click(); return Boolean(b) })()`, label)
   const last = (text) => until(page, `[...document.querySelectorAll('.msg-row')].at(-1)?.textContent.includes(${JSON.stringify(text)})`, text)
-  const free = () => until(page, `document.getElementById('space-subtitle').textContent.includes('可以聊')`, 'member ready')
+  const stateOf = (name, state) => until(page, `[...document.querySelectorAll('#nav .desk-item')].some((n) => n.textContent.includes(${JSON.stringify(name)}) && n.textContent.includes(${JSON.stringify(state)}))`, name + ' ' + state)
+  const free = () => stateOf('青竹', '可以聊')
+  const seen = (text) => until(page, `document.getElementById('stream').textContent.includes(${JSON.stringify(text)})`, text)
   const report = {}
 
-  await until(page, `/可以聊|授权到期/.test(document.getElementById('space-subtitle').textContent)`, 'binding state')
-  // With an expired grant the lobby still works; only sending to the member is held.
-  if (await run(win, `document.getElementById('space-subtitle').textContent.includes('授权到期')`)) {
-    await run(win, `document.querySelector('#target input:last-of-type[type=radio]') && [...document.querySelectorAll('#target input')].at(-1).click()`)
-    await type('授权到期也能存')
-    await last('只存在本机')
-    await shot(win, 'member-expired.png')
-    return { expired: await run(win, `document.getElementById('notices').textContent`) }
-  }
-  await type('你好 <b>青竹</b>')
-  await last('收到：你好 <b>青竹</b>')
+  // The self-test has already posted one line without a mention: let both members finish with it first.
+  await until(page, `[...document.querySelectorAll('.msg-row--agent')].filter((n) => n.textContent.includes('收到：selftest')).length === 2`, 'first open message answered')
+  await free()
+  await stateOf('白芷', '可以聊')
+  await type('@青竹 你好 <b>青竹</b>')
+  await last('收到：@青竹 你好 <b>青竹</b>')
   report.reply = 'shown as plain text'
   report.atBottom = await run(win, `(() => { const s = document.getElementById('stream'); return s.scrollHeight - s.scrollTop - s.clientHeight < 2 })()`)
 
   await free()
-  await type('慢慢做这件事')
+  await type('@青竹 @白芷 一起看看')
+  await until(page, `[...document.querySelectorAll('.msg-row--agent')].filter((n) => n.textContent.includes('一起看看')).length === 2`, 'both mentioned members answered')
+  report.two = 'two mentions, two answers'
+  await free()
+  await stateOf('白芷', '可以聊')
+  await type('谁想接都行')
+  await seen('收到：谁想接都行')
+  report.open = 'no mention still gets picked up'
+
+  await free()
+  await type('@青竹 慢慢做这件事')
   await click('改要求')
   await run(win, `(() => { const f = document.querySelector('.desk-amend input'); f.value = '换个做法'; f.dispatchEvent(new Event('input')); f.form.requestSubmit() })()`)
   await last('按新要求改好了')
   report.amend = 'one changed reply'
 
   await free()
-  await type('再慢慢做一件')
+  await type('@青竹 再慢慢做一件')
   await until(page, `[...document.querySelectorAll('button')].some((n) => n.textContent === '立刻停')`, 'stop offered')
-  // While the member is busy the composer must hold the text instead of sending or saving it.
-  report.heldWhileBusy = await run(win, `(() => { const i = document.getElementById('input'); i.value = '插一句'; i.dispatchEvent(new Event('input')); const d = document.getElementById('btn-send').disabled; i.value = ''; i.dispatchEvent(new Event('input')); return d })()`)
+  await type('@青竹 插一句')
+  await last('这条排着')
+  await new Promise((resolve) => setTimeout(resolve, 300))
+  report.staysAtNewest = await run(win, `(() => { const s = document.getElementById('stream'); return s.scrollHeight - s.scrollTop - s.clientHeight < 2 })()`)
   await shot(win, 'member-busy.png')
   await click('立刻停')
-  await last('已停下')
+  await seen('已停下')
+  await last('恢复后会看到这条')
   await click('恢复')
-  await free()
-  report.stop = 'stopped, then resumed by the user'
+  await last('收到：@青竹 插一句')
+  report.stop = 'stopped; the queued message waited and was answered after the user resumed'
 
-  await type('超长的事')
+  await free()
+  await type('@青竹 超长的事')
   await last('长度上限')
   await free()
-  await type('中途断掉')
+  await type('@青竹 中途断掉')
   await last('不确定')
   await shot(win, 'member-unknown.png')
   await click('看过了，不等了')
@@ -69,7 +80,7 @@ module.exports = async function memberSteps({ win, approval, outDir }) {
   report.settle = 'unknown outcome settled by the user, member usable again'
 
   for (const [allow, expected] of [[false, '没有执行'], [true, '已经执行']]) {
-    await type('需要批准的事')
+    await type('@青竹 需要批准的事')
     await until(approval, `document.getElementById('title').textContent.includes('<b>')`, 'approval window')
     report.allowArmedAtOnce = await run(approval(), `!document.getElementById('allow').disabled`)
     if (allow) await until(approval, `!document.getElementById('allow').disabled`, 'allow armed')
@@ -80,6 +91,22 @@ module.exports = async function memberSteps({ win, approval, outDir }) {
     await free()
   }
   report.approval = 'deny and allow both reached the agent'
+
+  // Tightening needs no dialog; loosening opens a native one and is left to a person.
+  await run(win, `[...document.querySelectorAll('#nav .desk-item')].find((n) => n.textContent.includes('青竹') && n.dataset.key.startsWith('m:')).click()`)
+  await until(page, `Boolean(document.querySelector('[data-key="tier:observe"]'))`, 'tier picker')
+  await run(win, `document.querySelector('[data-key="tier:observe"]').click()`)
+  await until(page, `document.querySelector('.desk-tier--on')?.textContent.startsWith('观察')`, 'observe in force')
+  await type('@青竹 还是需要批准的事')
+  await until(page, `[...document.querySelectorAll('.msg-row--agent')].filter((n) => n.textContent.includes('没有执行')).length === 2`, 'refused without asking')
+  report.observe = 'refused without asking the user'
+  // Reading older messages: new ones are counted and never move the page.
+  await free()
+  await run(win, `document.getElementById('stream').scrollTop = 0`)
+  await new Promise((resolve) => setTimeout(resolve, 300))
+  await run(win, `window.desktop.core.postMessage({ space_id: 'lobby', client_request_id: 'steps-late', body: '@青竹 晚到的话', mentioned_member_ids: ['mem_qz'] })`)
+  await seen('收到：@青竹 晚到的话')
+  report.reading = await run(win, `({ top: document.getElementById('stream').scrollTop, jump: document.getElementById('jump').textContent })`)
   await shot(win, 'member-done.png')
   return report
 }

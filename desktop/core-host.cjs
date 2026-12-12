@@ -117,10 +117,10 @@ class CoreHost extends EventEmitter {
   #commands = new Map()
   #permissions = new Map()
 
-  // binding() returns the session the user explicitly selected, or null for none.
-  constructor({ spawn, dataDir, legacyPath, binding, ...options }) {
+  // bindings() returns the sessions the user explicitly selected.
+  constructor({ spawn, dataDir, legacyPath, bindings, ...options }) {
     super()
-    this.#options = { ...DEFAULTS, ...options, spawn, dataDir, legacyPath, binding }
+    this.#options = { ...DEFAULTS, ...options, spawn, dataDir, legacyPath, bindings }
   }
 
   get state() {
@@ -165,8 +165,7 @@ class CoreHost extends EventEmitter {
       session.challenge = message.challenge
       const init = { type: 'init', protocol: PROTOCOL, challenge: message.challenge, data_dir: o.dataDir }
       if (o.legacyPath) init.legacy_path = o.legacyPath
-      const agy = o.binding && o.binding()
-      if (agy) init.agy = agy
+      if (o.bindings) init.bindings = o.bindings()
       session.child.send(init)
     } else if (message.type === 'ready' && !session.ready) {
       const valid = message.protocol === PROTOCOL && session.challenge && message.challenge === session.challenge &&
@@ -243,9 +242,9 @@ class CoreHost extends EventEmitter {
   }
 
   // Main process only, after the user confirms in a native dialog.
-  setTier({ member_id, binding_rev, policy_rev }, tier) {
+  setTier({ space_id, member_id, binding_rev, policy_rev }, tier) {
     if (!TIERS.includes(tier)) return Promise.resolve({ ok: false, error: 'invalid_input' })
-    return this.#command({ type: 'permission.mode', member_id, binding_rev, policy_rev, tier })
+    return this.#command({ type: 'permission.mode', space_id, member_id, binding_rev, policy_rev, tier })
   }
 
   #keepAlive(session) {

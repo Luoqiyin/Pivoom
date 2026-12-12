@@ -169,7 +169,7 @@ test('a permission request is answered once, bound to its attempt, and dropped w
   assert.equal((await host.decide('c-1', true)).error, 'request_closed')
   await host.control({ attempt_id: 'a-1', action: 'amend', text: 'x' })
   await until(() => host.permissions.length === 1, 'second request')
-  const member = { member_id: 'mem_fake', binding_rev: 1, policy_rev: 1 }
+  const member = { space_id: 'lobby', member_id: 'mem_fake', binding_rev: 1, policy_rev: 1 }
   assert.deepEqual(await host.setTier(member, 'trusted'), { ok: true, data: { tier: 'trusted' } })
   assert.equal((await host.setTier(member, 'root')).error, 'invalid_input')
   seen.child.kill()

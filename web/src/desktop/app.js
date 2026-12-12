@@ -5,7 +5,7 @@ import { extractMentionedIds } from '../mentions.js'
 import { $, avatar, button, el, swap } from './dom.js'
 import { Outbox } from './outbox.js'
 import { panels, views } from './panels.js'
-import { UNSURE, attemptView, coreText, deliveryRows, errorText, memberProblem, memberState, pausedAttempt, routeText, timeText } from './view.js'
+import { UNSURE, coreText, deliveryRows, errorText, memberProblem, memberState, pausedAttempt, routeText, timeText } from './view.js'
 
 const core = window.desktop.core
 const ALL = { member_id: '*', display_name: '所有人' }
@@ -44,7 +44,7 @@ export async function load() {
   }
   if (snapshot.ok) {
     const known = new Set(ui.messages.map((message) => message.message_id))
-    if (ui.loaded && !atBottom()) ui.fresh += snapshot.data.messages.filter((message) => !known.has(message.message_id)).length
+    if (ui.loaded && !ui.follow) ui.fresh += snapshot.data.messages.filter((message) => !known.has(message.message_id)).length
     ui.messages = snapshot.data.messages
     ui.loaded = true
   }
@@ -57,7 +57,7 @@ export async function load() {
   ui.inbox = inbox?.ok ? inbox.data.items : localInbox()
   render()
   const here = spaceOf()
-  if (ui.view === 'space' && has('markRead') && (here?.unread || here?.dot) && atBottom()) {
+  if (ui.view === 'space' && has('markRead') && (here?.unread || here?.dot) && ui.follow) {
     Object.assign(here, { unread: 0, dot: false })
     renderNav()
     core.markRead({ space_id: space })
@@ -297,7 +297,7 @@ function progress(row) {
   let form = null
   if (ui.amend?.id === row.attempt_id && row.actions.includes('amend')) {
     const field = el('input', { value: ui.amend.text, maxLength: 4000, 'aria-label': '新要求', placeholder: '现在改成…', data: { key: 'amend' }, oninput: (event) => { ui.amend.text = event.target.value } })
-    form = el('form', { className: 'desk-amend', onsubmit: (event) => { event.preventDefault(); if (field.value.trim()) control(row.attempt_id, 'amend', field.value) } }, field, el('button', { type: 'submit', className: 'btn-primary' }, '马上告诉它'))
+    form = el('form', { className: 'desk-amend', onsubmit: (event) => { event.preventDefault(); if (field.value.trim()) control(row.attempt_id, 'amend', field.value) } }, field, el('button', { type: 'submit', className: 'btn-primary' }, '马上告诉对方'))
   }
   return el('div', { className: 'desk-attempt' + (row.warn ? ' desk-attempt--warn' : '') }, el('span', {}, row.text), actions, form)
 }
@@ -318,13 +318,6 @@ function jump(messageId) {
   target?.firstElementChild.classList.add('msg-card--flash')
 }
 
-function rowsFor(message) {
-  if (message.deliveries) return deliveryRows(message, ui.attempts, nameOf)
-  const attempt = ui.attempts.find((entry) => entry.message_id === message.message_id)
-  const view = attempt && attemptView(attempt, nameOf(attempt.member_id))
-  return view ? [{ ...view, attempt_id: attempt.attempt_id }] : []
-}
-
 function messageRow(message) {
   const mine = message.author_id === ui.human.member_id
   const at = ui.messages.indexOf(message)
@@ -338,8 +331,7 @@ function messageRow(message) {
         el('span', { className: 'msg-meta-right' }, timeText(message.created_at))),
       quoted ? el('button', { type: 'button', className: 'msg-quote', data: { key: 'q:' + message.message_id }, onclick: () => jump(quoted.message_id) }, el('span', { className: 'msg-quote__author' }, nameOf(quoted.author_id)), el('span', { className: 'msg-quote__text' }, quoted.body)) : null,
       el('p', { className: 'msg-body' }, bodyNodes(message))),
-    rowsFor(message).map(progress),
-    mine && message.deliveries && !message.deliveries.length ? progress({ text: '当时没有能看的成员，这条留在这里', actions: [] }) : null,
+    deliveryRows(message, { ...ui, nameOf }).map(progress),
     el('div', { className: 'desk-tools' },
       spaceOf()?.state === 'archived' ? null : button('引用', () => { ui.replyTo = message.message_id; saveDraft(); renderComposer(); $('input').focus() }, 'desk-link', { data: { key: 'r:' + message.message_id } }),
       button('依据', () => openPanel('message', message.message_id), 'desk-link', { data: { key: 'e:' + message.message_id } })))
@@ -368,13 +360,12 @@ function emptyRow() {
 
 function renderStream() {
   const stream = $('stream')
-  const stay = atBottom() || ui.follow
+  const stay = ui.follow
   const top = stream.scrollTop
   const waiting = outbox.items.filter((entry) => entry.space_id === ui.space && !ui.messages.some((message) => message.client_request_id === entry.client_request_id))
   const rows = [...ui.messages.map(messageRow), ...waiting.map(pendingRow)]
   swap(stream, rows.length ? rows : [emptyRow()], { keepText: true })
   stream.scrollTop = stay ? stream.scrollHeight : top
-  if (ui.loaded) ui.follow = false
   if (stay) ui.fresh = 0
   renderJump()
 }
@@ -392,7 +383,7 @@ function renderComposer() {
   const closed = space?.state === 'archived'
   const called = mentioned()
   const away = called.filter((member) => member.state === 'unavailable')
-  $('hint').textContent = routeText(space, ui.members.filter((member) => member.state !== 'unavailable'), called.filter((member) => member.state !== 'unavailable'), away)
+  $('hint').textContent = routeText(space, ui.members.filter((member) => member.state !== 'unavailable'), called.filter((member) => member.state !== 'unavailable'), { away, quoted: quoted && memberOf(quoted.author_id) })
   $('input').disabled = closed
   $('input').placeholder = closed ? '' : space?.kind === 'direct' ? `和 ${space.title} 说…` : '说点什么。想找谁，就 @ 谁'
   $('btn-send').disabled = closed || !$('input').value.trim()
@@ -416,8 +407,13 @@ export function render() {
 function closePanel() { ui.panel = null; render() }
 
 $('btn-send').addEventListener('click', send)
-$('jump').addEventListener('click', () => { $('stream').scrollTop = $('stream').scrollHeight })
-$('stream').addEventListener('scroll', () => { if (ui.fresh && atBottom()) { ui.fresh = 0; renderJump(); load() } })
+$('jump').addEventListener('click', () => { ui.follow = true; $('stream').scrollTop = $('stream').scrollHeight })
+// follow stays true while the reader is at the newest message; notices and the input growing must not break it.
+$('stream').addEventListener('scroll', () => {
+  ui.follow = atBottom()
+  if (ui.follow && ui.fresh) { ui.fresh = 0; renderJump(); load() }
+})
+new ResizeObserver(() => { if (ui.follow) $('stream').scrollTop = $('stream').scrollHeight }).observe($('stream'))
 $('filter').addEventListener('input', (event) => { ui.filter = event.target.value.trim(); renderNav() })
 $('panel-close').addEventListener('click', closePanel)
 $('menu').addEventListener('click', () => document.body.classList.toggle('nav-open'))

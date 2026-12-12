@@ -76,16 +76,17 @@ export class Ledger {
     const visible = new Map()
     const rows = this.db.prepare(`SELECT m.space_id,m.message_id,m.client_request_id,author_id,author_name,
       body,m.created_at,reply_to_message_id,mentions,
-      CASE WHEN request.attempt_id IS NOT NULL THEN 'submitted'
+      CASE WHEN m.posted=1 THEN 'posted' WHEN EXISTS(SELECT 1 FROM native_turns t
+        WHERE t.message_id=m.message_id AND t.space_id=m.space_id AND t.inputs='[]') THEN 'submitted'
            WHEN reply.attempt_id IS NOT NULL THEN 'native_reply' ELSE m.status END AS status
       FROM messages m JOIN readers r USING(space_id,message_id)
-      LEFT JOIN native_turns request ON request.space_id=m.space_id AND request.message_id=m.message_id
       LEFT JOIN native_turns reply ON reply.space_id=m.space_id AND reply.reply_message_id=m.message_id
       WHERE m.space_id=? AND r.member_id=? ORDER BY m.rowid`).iterate(id, operator)
     for (const { mentions, ...message } of rows) {
       if (sources.get(message.message_id)?.some(source => !visible.has(source))) continue
       if (!visible.has(message.reply_to_message_id)) message.reply_to_message_id = null
-      visible.set(message.message_id, { ...message, mentioned_member_ids: JSON.parse(mentions) })
+      visible.set(message.message_id, { ...message, mentioned_member_ids: JSON.parse(mentions),
+        deliveries: this.dispatch?.deliveries(id,message.message_id) ?? [] })
     }
     return visible
   }
@@ -136,7 +137,6 @@ export class Ledger {
         const audience = db.prepare('SELECT member_id FROM grants WHERE space_id=? AND can_read=1')
           .all(id).map(g => g.member_id)
         if (input.mentions.some(m => !audience.includes(m) || m === operator)) throw missing()
-        if (!input.local) throw new CoreError('no_live_member', 409)
         const name = db.prepare('SELECT display_name FROM members WHERE member_id=?').get(operator).display_name
         result = { ...request, message_id: key, body: input.body, author_id: operator, author_name: name,
           mentioned_member_ids: input.mentions, reply_to_message_id: input.quote, status: 'local_only' }
@@ -144,6 +144,12 @@ export class Ledger {
           body,created_at,reply_to_message_id,mentions,status) VALUES(?,?,?,?,?,?,?,?,?,?)`)
           .run(id, key, input.id, operator, name, input.body, time, input.quote, JSON.stringify(input.mentions), result.status)
         db.prepare('INSERT INTO readers VALUES(?,?,?)').run(id, key, operator)
+        if (!input.local) {
+          db.prepare('UPDATE messages SET posted=1 WHERE space_id=? AND message_id=?').run(id,key)
+          result.status = 'posted'
+          this.dispatch.route(id,key,input.mentions)
+        }
+        result.deliveries = this.dispatch?.deliveries(id,key) ?? []
       }
       const { revision } = db.prepare('UPDATE spaces SET revision=revision+1 WHERE space_id=? RETURNING revision').get(id)
       record(db, id, kind + '.' + result.status, key, { client_request_id: input.id, revision })

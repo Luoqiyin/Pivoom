@@ -1,7 +1,7 @@
 // Desktop shell prototype (P0).
 // Loads the existing web/ UI over a private app:// scheme, keeps running in the tray when the
 // window is closed, owns the local core process and proxies a fixed set of calls to it.
-// PIVOOM_AGY_BINDING (unpackaged runs only) is a JSON file naming one test session to bind; the
+// PIVOOM_BINDINGS (unpackaged runs only) is a JSON file listing the test sessions to bind; the
 // in-app picker comes later.
 // PIVOOM_CORE_ENTRY (unpackaged runs only) points at another core entry, e.g. test/fake-core.mjs.
 // SHELL_SELFTEST=1 loads the UI, captures a screenshot, runs the core check, writes a report and quits.
@@ -12,7 +12,7 @@ const path = require('node:path')
 const fs = require('node:fs')
 const { pathToFileURL } = require('node:url')
 const { CoreHost, TIERS } = require('./core-host.cjs')
-const { readBinding } = require('./binding.cjs')
+const { readBindings } = require('./binding.cjs')
 
 const UI_ROOT = path.resolve(__dirname, '..', 'web')
 const APPROVAL_ROOT = path.join(__dirname, 'approval')
@@ -271,8 +271,8 @@ const LOOSER = {
 
 async function askTier(input) {
   const result = await core.call('native', { space_id: input && input.space_id })
-  const member = result.ok && (result.data.members || []).find((entry) => entry.member_id === input.member_id)
-  if (!member) return { ok: false, error: 'no_live_member' }
+  const member = result.ok && result.data.members.find((entry) => entry.member_id === input.member_id)
+  if (!member || !member.tier) return { ok: false, error: 'no_live_member' }
   if (!TIERS.includes(input.tier)) return { ok: false, error: 'invalid_input' }
   if (TIERS.indexOf(input.tier) <= TIERS.indexOf(member.tier)) return core.setTier(member, input.tier)
   const [name, detail] = LOOSER[input.tier]
@@ -332,8 +332,8 @@ function fromOurPage(event) {
 
 function startCore() {
   const dataDir = SELFTEST ? path.join(OUT_DIR, 'selftest-core') : path.join(app.getPath('userData'), 'core-v2')
-  const bindingFile = app.isPackaged ? null : process.env.PIVOOM_AGY_BINDING
-  core = new CoreHost({ spawn: spawnCore, dataDir, binding: () => readBinding(bindingFile) })
+  const bindingFile = app.isPackaged ? null : process.env.PIVOOM_BINDINGS
+  core = new CoreHost({ spawn: spawnCore, dataDir, bindings: () => readBindings(bindingFile) })
   core.on('permissions', onPermissions)
   core.on('state', (state) => {
     refreshTray()
@@ -383,7 +383,7 @@ async function selftest() {
   report.core = core.state
   // Goes through the real preload and IPC; with test/fake-core.mjs the core behind it is synthetic.
   report.coreBridge = await win.webContents.executeJavaScript("(async () => { const c = window.desktop.core; const spaces = await c.listSpaces(); const bad = await c.snapshot({ space_id: '../health' }); const saved = await c.postMessage({ space_id: 'lobby', client_request_id: 'selftest-1', body: 'selftest' }); const snap = await c.snapshot({ space_id: 'lobby' }); let direct = 'reached'; try { await fetch('http://127.0.0.1:9/') } catch { direct = 'blocked' } return { state: await c.getState(), spaces: spaces.ok ? spaces.data.spaces.length : spaces.error, badInput: bad.error, saved: saved.ok ? (saved.data.deduplicated ? 'deduplicated' : 'created') : saved.error, savedCount: snap.ok ? snap.data.messages.filter((m) => m.client_request_id === 'selftest-1').length : snap.error, api: Object.keys(c), directFetch: direct } })()")
-  if (process.env.PIVOOM_AGY_BINDING) report.member = await require('./test/member-steps.cjs')({ win, approval: () => approvalWin, outDir: OUT_DIR })
+  if (process.env.PIVOOM_BINDINGS) report.member = await require('./test/member-steps.cjs')({ win, approval: () => approvalWin, outDir: OUT_DIR })
   // Working set of all app processes (KB), as reported by Electron.
   const metrics = app.getAppMetrics()
   report.memory = {
