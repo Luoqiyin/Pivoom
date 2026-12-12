@@ -312,3 +312,6 @@ li.is-lifted .desk-item::before, .desk-group.is-lifted::before { background: var
 .desk-tile--pinned { position: absolute; overflow: visible; }
 .desk-tile__pin { position: absolute; left: -4px; bottom: -4px; width: 12px; height: 12px; border-radius: 50%; background: var(--bg-surface); color: var(--status-warn); border: 1px solid var(--border-strong); display: flex; align-items: center; justify-content: center; box-shadow: 0 1px 2px rgba(29, 32, 36, 0.14); }
 .desk-tile__pin .desk-pin-svg { width: 8px; height: 8px; }
+
+/* ---- Sidebar draft badge ---- */
+.desk-draft-tag { flex-shrink: 0; font-size: 11px; line-height: 18px; padding: 0 6px; border-radius: var(--radius-pill); background: var(--status-warn-bg); color: var(--status-warn); border: 1px solid var(--status-warn-border); }

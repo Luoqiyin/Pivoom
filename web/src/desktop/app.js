@@ -12,6 +12,7 @@ import { panels, settingsView, views } from './panels.js'
 import { sortable, topIn } from './sorter.js'
 import { approvalCard, questionCard } from './cards.js'
 import { copyText, renderMarkdown, restoreMarkdownScroll, stripMarkdown } from './markdown.js'
+import { hasDraft, ScrollMemory } from './nav-state.js'
 import { UNSURE, besideText, coreText, deliveryRows, errorText, inboxItems, memberProblem, memberState, pausedAttempt, routeText, timeText } from './view.js'
 
 const core = window.desktop.core
@@ -27,10 +28,12 @@ export const ui = {
   // older: where the next page further up starts; null when the first message is here.
   spaces: [], roster: [], members: [], messages: [], older: null, attempts: [], inbox: [],
   space: 'lobby', view: 'space', panel: null, loaded: false,
-  waiting: [], hint: '', replyTo: null, amend: null, answers: {}, follow: true, filter: '', open: unfolded(), source: null, rejoin: null,
+  waiting: [], hint: '', replyTo: null, amends: {}, answers: {}, follow: true, filter: '', open: unfolded(), source: null, rejoin: null,
 }
 const outbox = new Outbox(window.localStorage)
 const order = new Order(window.localStorage)
+const scrollMemory = new ScrollMemory()
+let restoreSpot = null
 let requestId = null
 let generation = 0
 let picker = null
@@ -45,7 +48,17 @@ export const spaceOf = (id = ui.space) => ui.spaces.find((entry) => entry.space_
 export const memberOf = (id) => ui.members.find((entry) => entry.member_id === id) || ui.roster.find((entry) => entry.member_id === id)
 export const nameOf = (id) => (id === ui.human.member_id ? ui.human.display_name : memberOf(id)?.display_name || '成员')
 export const titleOf = (space) => (!space || space.kind === 'lobby' ? '大厅' : space.title)
-const drafts = () => new LocalDraftStore('v2:' + ui.space)
+const draftsOf = (id = ui.space) => new LocalDraftStore('v2:' + id)
+const drafts = () => draftsOf(ui.space)
+const spaceHasDraft = (id) => !(ui.view === 'space' && id === ui.space) && hasDraft(draftsOf(id).load(), 0)
+
+function captureScroll() {
+  if (ui.view !== 'space' || !ui.loaded) return
+  if (ui.follow || atBottom()) { scrollMemory.clear(ui.space); return }
+  const top = $('stream').scrollTop
+  const row = [...$('rows').children].find((node) => node.dataset.message && node.offsetTop + node.offsetHeight > top)
+  if (row) scrollMemory.save(ui.space, { id: row.dataset.message, offset: top - row.offsetTop })
+}
 
 export async function load() {
   const mine = ++generation
@@ -74,6 +87,8 @@ export async function load() {
     // Of one piece with these messages, unlike the list.
     ui.spaces = ui.spaces.map((entry) => (entry.space_id === here.space_id ? here : entry))
     if (away && ui.view === 'space' && here.first_unread_message_id && !await reach(here.first_unread_message_id, false) && ui.space === space) Object.assign(ui, { messages, older: before })
+    const saved = away && ui.view === 'space' && !target && !here.first_unread_message_id ? scrollMemory.get(space) : null
+    if (saved && !loaded(saved.id)) await reach(saved.id, false, PAGES * 2)
     if (target) await reach(target, false, PAGES * 2)
     if (mine !== generation) return
     tally()
@@ -173,21 +188,31 @@ function tally() {
   if (!fresh.length) caughtUp = true
   else if (away || (!ui.follow && caughtUp)) { line = far ? first : fresh[0].message_id; caughtUp = false }
   if (fresh.length && away && ui.follow && !far && !target) landing = fresh[0].message_id
+  if (landing) { scrollMemory.clear(ui.space); restoreSpot = null }
+  else if (away && !target) {
+    const saved = scrollMemory.get(ui.space)
+    if (saved && loaded(saved.id)) { restoreSpot = saved; ui.follow = false }
+  }
   away = false
   if (ui.follow && !landing && !target) read(ui.messages.length - 1)
   settleCount()
 }
 
 export function openSpace(id) {
+  captureScroll()
   saveDraft()
   if (motion.offset('stream').y) motion.to('stream', $('rows'), {}, { shift: { y: -motion.offset('stream').y } })
-  if (ui.space !== id) {
+  const switching = ui.space !== id
+  if (switching) {
     // Who is there is known already, so a name typed at once still reaches its owner.
     const ids = spaceOf(id)?.member_ids || []
     Object.assign(ui, { messages: [], older: null, members: ui.roster.filter((member) => ids.includes(member.member_id)), attempts: [], loaded: false, panel: null })
+    restoreSpot = null
   }
-  if (ui.space !== id || ui.view !== 'space') { away = true; landing = line = null }
-  Object.assign(ui, { view: 'space', space: id, follow: true, hint: '', amend: null })
+  if (switching || ui.view !== 'space') { away = true; landing = line = null }
+  const sameSaved = !switching && ui.view !== 'space' && ui.loaded && !spaceOf(id)?.unread && !unread().length ? scrollMemory.get(id) : null
+  if (sameSaved && loaded(sameSaved.id)) restoreSpot = sameSaved
+  Object.assign(ui, { view: 'space', space: id, follow: !sameSaved, hint: '' })
   closeNav()
   readDraft()
   render()
@@ -196,6 +221,7 @@ export function openSpace(id) {
 }
 
 export function openView(view) {
+  captureScroll()
   saveDraft()
   away = true
   Object.assign(ui, { view, panel: null })
@@ -296,7 +322,8 @@ function send() {
   $('input').value = ''
   requestId = null
   Object.assign(ui, { replyTo: null, follow: true })
-  landing = line = null
+  landing = line = restoreSpot = null
+  scrollMemory.clear(ui.space)
   drafts().clear()
   render()
   flush()
@@ -315,7 +342,7 @@ async function control(attemptId, action, text) {
   const result = await core.control({ attempt_id: attemptId, action, ...(text ? { text } : {}) })
   if (!result.ok) say(errorText(result.error))
   else if (result.data.state === 'not_delivered') say('现在插不进去。可以先立刻停，再带着新要求重新发。')
-  else if (action === 'amend') ui.amend = null
+  else if (action === 'amend' && ui.amends[ui.space]?.id === attemptId) delete ui.amends[ui.space]
   await load()
 }
 
@@ -401,17 +428,18 @@ function roomMark(space) {
   return [sign, tile]
 }
 
-function item({ label, lead, state, badge, dot, current, onclick, key, main }) {
-  return el('li', {}, el('button', { type: 'button', className: 'desk-item' + (badge ? ' desk-item--strong' : '') + (main ? ' desk-item--main' : ''), onclick, data: { key }, title: rail ? [label, state].filter(Boolean).join(' · ') : '', 'aria-current': current ? 'true' : null },
+function item({ label, lead, draft, state, badge, dot, current, onclick, key, main }) {
+  return el('li', {}, el('button', { type: 'button', className: 'desk-item' + (badge ? ' desk-item--strong' : '') + (main ? ' desk-item--main' : ''), onclick, data: { key }, title: rail ? [label, draft ? '草稿' : '', state].filter(Boolean).join(' · ') : '', 'aria-current': current ? 'true' : null },
     lead,
     el('span', { className: 'desk-item__name' }, label),
+    draft ? el('span', { className: 'desk-draft-tag' }, '草稿') : null,
     state ? el('span', { className: 'desk-item__state' }, state) : null,
     dot ? el('span', { className: 'desk-dot', role: 'img', 'aria-label': '有新动静' }) : null,
     badge || dot ? el('span', { className: 'desk-alert' + (badge ? '' : ' desk-alert--quiet'), 'aria-hidden': 'true' }) : null,
     badge ? el('span', { className: 'desk-badge', data: { motion: 'badge:' + key }, 'aria-label': `${badge} 条` }, String(badge)) : null))
 }
 
-const spaceItem = (space, lead) => item({ main: true, label: titleOf(space), lead, state: space.state === 'paused' ? '已暂停' : '', badge: space.unread, dot: !space.quiet && space.activity, current: ui.view === 'space' && space.space_id === ui.space, key: 's:' + space.space_id, onclick: () => openSpace(space.space_id) })
+const spaceItem = (space, lead) => item({ main: true, label: titleOf(space), lead, draft: spaceHasDraft(space.space_id), state: space.state === 'paused' ? '已暂停' : '', badge: space.unread, dot: !space.quiet && space.activity, current: ui.view === 'space' && space.space_id === ui.space, key: 's:' + space.space_id, onclick: () => openSpace(space.space_id) })
 
 // The heading of a group opens and closes it. Closed, it says when something new is inside.
 function section(key, title, rows, { action, closed = false, empty } = {}) {
@@ -646,16 +674,18 @@ const goOn = ({ member_id, message_id, next }) => post({ member_id, body: `接�
 
 function progress(row) {
   const sent = outbox.items.some((entry) => entry.reply_to_message_id === row.message_id)
+  const amend = ui.amends[ui.space]
   const actions = row.actions.filter((action) => action !== 'go_on' || (!sent && spaceOf()?.state !== 'archived')).map((action) => button(ACTION[action], () => {
     if (action === 'go_on') return goOn(row)
     if (action !== 'amend') return control(row.attempt_id, action)
-    ui.amend = ui.amend?.id === row.attempt_id ? null : { id: row.attempt_id, text: '' }
+    if (ui.amends[ui.space]?.id === row.attempt_id) delete ui.amends[ui.space]
+    else ui.amends[ui.space] = { id: row.attempt_id, text: '' }
     renderStream()
     document.querySelector('.desk-amend input')?.focus()
   }, 'desk-link'))
   let form = null
-  if (ui.amend?.id === row.attempt_id && row.actions.includes('amend')) {
-    const field = el('input', { value: ui.amend.text, maxLength: 4000, 'aria-label': '新要求', placeholder: '现在改成…', data: { key: 'amend' }, oninput: (event) => { ui.amend.text = event.target.value } })
+  if (amend?.id === row.attempt_id && row.actions.includes('amend')) {
+    const field = el('input', { value: amend.text, maxLength: 4000, 'aria-label': '新要求', placeholder: '现在改成…', data: { key: 'amend' }, oninput: (event) => { if (ui.amends[ui.space]) ui.amends[ui.space].text = event.target.value } })
     form = el('form', { className: 'desk-amend', onsubmit: (event) => { event.preventDefault(); if (field.value.trim()) control(row.attempt_id, 'amend', field.value) } }, field, el('button', { type: 'submit', className: 'btn-primary' }, '马上告诉对方'))
   }
   return el('div', { className: 'desk-attempt' + (row.warn ? ' desk-attempt--warn' : '') }, el('span', {}, row.text), actions, form)
@@ -762,7 +792,10 @@ function renderStream() {
   restoreMarkdownScroll($('rows'))
   const start = landing && rowOf(landing) ? rowOf(landing).offsetTop - ABOVE : Infinity
   landing = null
-  if (start < newest()) { stream.scrollTop = start; ui.follow = atBottom() }
+  const spot = restoreSpot && rowOf(restoreSpot.id) ? restoreSpot : null
+  restoreSpot = null
+  if (start < newest()) { stream.scrollTop = start; ui.follow = atBottom(); scrollMemory.clear(ui.space) }
+  else if (spot) { stream.scrollTop = Math.max(0, rowOf(spot.id).offsetTop + spot.offset); ui.follow = atBottom() }
   else if (ui.follow) pin()
   else stream.scrollTop = now ? now.offsetTop - before : top
   const added = rows.filter((row) => !met.has(row.dataset.motion))
@@ -821,6 +854,7 @@ function leap() {
   const was = stream.scrollTop
   stream.scrollTop = row ? row.offsetTop - ABOVE : newest()
   ui.follow = atBottom()
+  if (ui.follow) scrollMemory.clear(ui.space)
   const far = MOTION.distance.maxShift
   motion.to('stream', $('rows'), {}, { shift: { y: Math.max(-far, Math.min(far, stream.scrollTop - was)) }, spring: 'space' })
   renderJump()
@@ -961,6 +995,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) away 
 $('stream').addEventListener('scroll', () => {
   const before = ui.follow
   ui.follow = atBottom()
+  if (ui.follow) scrollMemory.clear(ui.space)
   renderJump()
   if (ui.follow && !before) load()
   if (!ui.follow && $('stream').scrollTop < EDGE) earlier()
