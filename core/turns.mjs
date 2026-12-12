@@ -75,7 +75,8 @@ export class Turns {
           runtimeHash(b), b.space_id, b.member_id, b.binding_rev)
       }
       if (!prior || replacing) {
-        if (space.kind !== 'lobby' && !db.prepare('SELECT 1 FROM spaces WHERE space_id=? AND peer_id=?')
+        if (space.kind === 'room' && !this.ledger.joined(b.space_id,b.member_id)) throw deny()
+        if (space.kind === 'direct' && !db.prepare('SELECT 1 FROM spaces WHERE space_id=? AND peer_id=?')
           .get(b.space_id, b.member_id)) throw deny()
         db.prepare('INSERT OR IGNORE INTO members VALUES(?,?)').run(b.member_id, b.display_name)
         db.prepare('INSERT OR IGNORE INTO grants(space_id,member_id,can_read,can_write) VALUES(?,?,1,0)')
@@ -178,7 +179,7 @@ export class Turns {
       const old = this.db.prepare('SELECT * FROM requests WHERE principal=? AND client_request_id=?').get(operator, req)
       if (old) {
         this.ledger.space(old.space_id)
-        if (!this.ledger.snapshot(old.space_id).messages.some(m => m.message_id === old.result_id) &&
+        if (!this.ledger.canRead(old.space_id,operator,old.result_id) &&
             old.kind !== 'task') throw deny()
         if (old.kind !== 'turn' || old.digest !== hash) throw new CoreError('request_conflict', 409)
         return { attempt: this.view(space).find(t => t.message_id === old.result_id), deduplicated: true }
@@ -246,6 +247,12 @@ export class Turns {
       const turn = this.get(id)
       if (turn.reply_message_id || !['submitted','running','unknown_outcome','withheld'].includes(turn.state)) return
       this.check()
+      if (this.ledger.space(b.space_id).state==='archived') {
+        this.db.prepare("UPDATE native_turns SET state='withheld',reason='space_archived' WHERE attempt_id=?").run(id)
+        record(this.db,b.space_id,'turn.withheld',id,{reason:'space_archived'})
+        this.bump()
+        return
+      }
       const inputs = JSON.parse(turn.inputs)
       for (const input of inputs.length ? inputs : [turn.message_id]) {
         for (const reader of [operator, b.member_id]) {
@@ -266,6 +273,7 @@ export class Turns {
         if (inputs.length) {
           for (const input of inputs) this.db.prepare('INSERT OR IGNORE INTO sources VALUES(?,?,?)')
             .run(b.space_id, reply, input)
+          this.ledger.share(b.space_id,reply)
           this.ledger.dispatch.reply(b.space_id, reply, b.member_id, result, inputs, id)
         }
       }

@@ -93,6 +93,7 @@ export async function openHost({ data_dir, legacy_path, agy, bindings, routing }
   const changed = (space, reason) => stream.changed(space, reason)
   const native = new Dispatch(ledger, changed, data => notify({ ...data, instance_id: keys.instance_id }), factory, timing, routing)
   const currentHealth = () => ({ ...health,
+    unread_count: ledger.list().spaces.reduce((sum,s)=>sum+s.unread,0),
     available_native_count: health.status === 'running' ? native.count : 0,
   })
 
@@ -103,14 +104,15 @@ export async function openHost({ data_dir, legacy_path, agy, bindings, routing }
     if (req.method === 'GET') {
       if (url === prefix + '/health') return json(res, 200, currentHealth())
       if (url === prefix + '/events') return stream.subscribe(res, currentHealth())
+      if (url === prefix + '/attention') return json(res,200,native.attention())
       if (url === prefix + '/spaces') return json(res, 200, ledger.list())
       const nativeRead = /^\/api\/v2\/spaces\/([\w-]{1,100})\/native$/.exec(url)
       if (nativeRead) {
         ledger.space(nativeRead[1])
         return json(res, 200, native.view(nativeRead[1]))
       }
-      const match = /^\/api\/v2\/spaces\/([\w-]{1,100})\/snapshot$/.exec(url)
-      if (match) return json(res, 200, ledger.snapshot(match[1]))
+      const match = /^\/api\/v2\/spaces\/([\w-]{1,100})\/snapshot(?:\?([^#]*))?$/.exec(url)
+      if (match) return json(res, 200, ledger.snapshot(match[1],Object.fromEntries(new URLSearchParams(match[2]))))
     } else {
       const input = await readJSON(req)
       if (health.status !== 'running') throw new CoreError('draining', 503)
@@ -121,6 +123,22 @@ export async function openHost({ data_dir, legacy_path, agy, bindings, routing }
         if (!legacy) throw new CoreError('no_live_member', 409)
         const result = legacy.submit(turn[1], input)
         return json(res, result.deduplicated ? 200 : 201, result)
+      }
+      if (url === prefix + '/rooms') {
+        const result=ledger.createRoom(input)
+        if (!result.deduplicated) {
+          changed(result.space,'created')
+          if (result.space.source) changed(ledger.space(result.space.source.space_id),'source')
+        }
+        return json(res,result.deduplicated?200:201,result)
+      }
+      const action=/^\/api\/v2\/spaces\/([\w-]{1,100})\/(read|edit|invite|join|leave|pause|resume|archive|reopen)$/.exec(url)
+      if (action) {
+        const [,id,op]=action
+        const result=op==='read'?ledger.read(id,input):ledger.changeRoom(id,op,input)
+        changed(result.space,op)
+        native.schedule()
+        return json(res,200,result)
       }
       if (url === prefix + '/spaces') {
         const { space, created } = ledger.direct(input)
