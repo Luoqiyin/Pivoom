@@ -13,6 +13,7 @@
   <!-- 桌面应用的界面，走本机核心的 v2 接口；浏览器版仍是 index.html -->
   <div class="desk" id="desk">
     <nav class="desk-nav is-away" id="nav-column" aria-label="目录">
+      <div class="desk-nav__inner" id="nav-inner">
       <div class="desk-brand">
             <div class="space-mark is-opening" aria-hidden="true">
               <!-- 内联图标：门扇（.door-leaf）单独做启动推门、悬停微张、连接中呼吸动画；源文件 assets/app-icon.svg -->
@@ -57,11 +58,12 @@
         <div id="nav-foot"></div>
         <p class="desk-core" id="core-status" role="status"></p>
       </div>
+      </div>
     </nav>
     <main class="chat-stage" id="stage">
       <header class="topbar">
         <button type="button" class="btn-secondary desk-menu" id="menu">目录</button>
-        <div class="desk-heading">
+        <div class="desk-heading" id="heading">
           <h1 class="topbar__title" id="space-title">大厅</h1>
           <p class="topbar__subtitle" id="space-subtitle"></p>
         </div>
@@ -72,15 +74,17 @@
       <div class="desk-talk" id="talk">
         <section class="message-stream" id="stream" aria-label="消息记录" tabindex="0"><div class="desk-rows" id="rows"></div></section>
         <footer class="composer-wrap">
+          <div class="desk-column" id="composer">
           <button type="button" class="desk-jump hidden" id="jump"></button>
           <ul class="desk-picker hidden" id="picker" role="listbox" aria-label="选一位成员"></ul>
           <div class="desk-quote hidden" id="quote"></div>
-          <div class="composer-box" id="composer">
+          <div class="composer-box">
             <textarea id="input" class="composer-input" rows="2" maxlength="4000" aria-label="输入消息" role="combobox" aria-autocomplete="list" aria-controls="picker" aria-expanded="false"></textarea>
             <div class="composer-footer">
               <span class="draft-indicator" id="hint" role="status"></span>
               <button type="button" class="btn-primary" id="btn-send">发送</button>
             </div>
+          </div>
           </div>
         </footer>
       </div>

@@ -32,6 +32,6 @@ test('runs end at their target and soon', () => {
 
 test('tokens.css repeats the same numbers', () => {
   const css = readFileSync(new URL('../../styles/tokens.css', import.meta.url), 'utf8')
-  for (const name of ['instant', 'brand', 'highlight']) assert.ok(css.includes(`--motion-${name}: ${MOTION.duration[name]}ms;`), name)
+  for (const name of ['instant', 'micro', 'brand', 'highlight']) assert.ok(css.includes(`--motion-${name}: ${MOTION.duration[name]}ms;`), name)
   assert.ok(css.includes(`--ease-enter: cubic-bezier(${MOTION.easing.enter.join(', ')});`))
 })

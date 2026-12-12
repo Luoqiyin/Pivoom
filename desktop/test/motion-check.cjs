@@ -34,6 +34,31 @@ async function record(read, ms, work) {
   return { frames: gaps.length, gapMedian: +gaps[gaps.length >> 1].toFixed(1), gap95: +gaps[Math.floor(gaps.length * 0.95)].toFixed(1), biggestStep: +Math.max(...steps.map(Math.abs)).toFixed(1), up: steps.filter((step) => step > 0.5).length, down: steps.filter((step) => step < -0.5).length, first: +seen[0][1].toFixed(1), last: +seen.at(-1)[1].toFixed(1) }
 }
 const noise = (fn) => async () => { const timer = setInterval(() => demo.redraw(), 80); try { await fn() } finally { setTimeout(() => clearInterval(timer), 500) } }
+// Follows everything with words in it through one change: how far anything jumps between two frames, and whether
+// anything is wrapped anew, which shows as another width or height.
+async function watch(scope, work) {
+  const parts = [...document.querySelectorAll(scope)].flatMap((root) => [...root.querySelectorAll('*')]).filter((node) => [...node.childNodes].some((child) => child.nodeType === 3 && child.data.trim()) && node.getBoundingClientRect().width)
+  const words = parts.map((node) => { const range = document.createRange(); range.selectNodeContents(node); return range })
+  const read = () => words.map((range) => { const box = range.getBoundingClientRect(); return [box.left, box.top, box.width, box.height] })
+  const frames = [read()]
+  let on = true
+  const frame = () => { frames.push(read()); if (on) requestAnimationFrame(frame) }
+  requestAnimationFrame(frame)
+  await work()
+  await wait(700)
+  on = false
+  const worst = { step: 0, sunk: 0, resized: 0, moved: 0 }
+  frames.slice(1).forEach((now, i) => now.forEach((box, k) => {
+    if (!parts[k].isConnected) return
+    const was = frames[i][k]
+    const note = (name, value) => { if (value > worst[name]) { worst[name] = +value.toFixed(1); if (value > 1) worst[name + 'Of'] = parts[k].textContent.slice(0, 12) } }
+    note('step', Math.abs(box[0] - was[0]))
+    note('sunk', Math.abs(box[1] - was[1]))
+    note('resized', Math.abs(box[2] - was[2]) + Math.abs(box[3] - was[3]))
+    note('moved', Math.abs(box[0] - frames[0][k][0]))
+  }))
+  return { parts: parts.length, ...worst }
+}
 const idle = () => document.getAnimations().length
 const send = (text) => { $('input').value = text; $('input').dispatchEvent(new Event('input')); $('btn-send').click() }
 const key = (name) => [...document.querySelectorAll('[data-key]')].find((node) => node.dataset.key === name)
@@ -73,11 +98,22 @@ app.whenReady().then(async () => {
   await shot('lobby')
   await step('selection', `const order = ['s:room_trip', 's:room_notes', 'inbox', 's:lobby', 's:direct_claude', 's:room_trip', 'inbox', 's:room_notes']; const seen = await record(() => $('pick').getBoundingClientRect().top, 600, noise(async () => { for (const each of order) { key(each).click(); await wait(110) } })); return { ...seen, off: pickOff(), idle: idle() }`)
   await step('settings and back', `key('settings').click(); await wait(60); const there = { hidden: $('pick').classList.contains('hidden'), moving: idle() }; key('s:lobby').click(); await wait(30); const back = { offAtOnce: pickOff(), moving: idle() }; await wait(500); return { there, back }`)
-  await step('panel opens', `key('m:mem_claude').focus(); const seen = await record(() => { const box = $('rows').getBoundingClientRect(); return box.left + box.width / 2 }, 700, noise(async () => key('m:mem_claude').click())); return { ...seen, panelLeft: $('panel').getBoundingClientRect().left, focus: document.activeElement.id, idle: idle(), gaps: $('rows').offsetHeight - $('stream').clientHeight - $('stream').scrollTop }`)
+  await step('panel opens', `key('m:mem_claude').focus(); const seen = await record(() => document.querySelector('.msg-row').getBoundingClientRect().left, 700, noise(async () => key('m:mem_claude').click())); return { ...seen, panelLeft: $('panel').getBoundingClientRect().left, focus: document.activeElement.id, idle: idle(), gaps: $('rows').offsetHeight - $('stream').clientHeight - $('stream').scrollTop }`)
   await shot('panel')
   await step('another member', `key('m:mem_gpt').click(); await wait(20); const left = $('panel').getBoundingClientRect().left; await wait(400); return { left, title: $('panel-title').textContent, idle: idle() }`)
   await step('panel closes', `document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await wait(20); const inert = $('panel').inert; await wait(700); return { inert, hidden: $('panel').classList.contains('hidden'), focus: document.activeElement.dataset.key, style: $('panel').getAttribute('style'), idle: idle() }`)
   await step('panel turned back eight times', `return { ...(await record(() => ($('panel').classList.contains('hidden') ? innerWidth : $('panel').getBoundingClientRect().left), 800, noise(async () => { for (let i = 0; i < 8; i += 1) { key('m:mem_claude').click(); await wait(110) } }))), hidden: $('panel').classList.contains('hidden'), idle: idle() }`)
+  for (const [name, code] of [['open', `key('m:mem_claude').click()`], ['close', `document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`]]) {
+    await step('words while the panel should ' + name, `return watch('#stage', async () => ${code})`)
+  }
+  for (const name of ['fold', 'unfold']) {
+    await step('words while the directory should ' + name, `const icons = [...document.querySelectorAll('#nav-column .desk-avatar, #nav-column .desk-mark, .space-mark')].map((node) => node.getBoundingClientRect()).flatMap((box) => [box.left, box.top]); const seen = await watch('#stage', async () => key('rail').click()); const after = [...document.querySelectorAll('#nav-column .desk-avatar, #nav-column .desk-mark, .space-mark')].map((node) => node.getBoundingClientRect()).flatMap((box) => [box.left, box.top]); return { ...seen, icons: Math.max(...icons.map((at, i) => Math.abs(at - after[i]))), edge: $('nav-column').getBoundingClientRect().right, idle: idle() }`)
+    await shot(name)
+  }
+  await step('directory turned back five times', `const seen = await record(() => $('nav-column').getBoundingClientRect().right, 800, noise(async () => { for (let i = 0; i < 5; i += 1) { key('rail').click(); await wait(110) } })); return { ...seen, rail: $('nav-column').classList.contains('is-rail'), idle: idle() }`)
+  await step('panel beside the folded directory', `key('m:mem_gpt').click(); await wait(700); return 'open'`)
+  await shot('fold-panel')
+  await step('both back', `key('m:mem_gpt').click(); key('rail').click(); await wait(800); return { edge: $('nav-column').getBoundingClientRect().right, sliding: $('desk').classList.contains('is-sliding'), idle: idle() }`)
   await step('flash', `const quote = [...document.querySelectorAll('.msg-quote')][0]; if (!quote) return 'no quote'; quote.click(); await wait(600); demo.redraw(); await wait(60); const lit = document.querySelectorAll('.desk-flash').length; const at = document.getAnimations()[0]?.currentTime; await wait(1100); return { lit, at: Math.round(at), idle: idle() }`)
   await step('dropout of 200 ms', `demo.link('connecting'); const words = $('core-status').textContent; const names = new Set(); for (let i = 0; i < 5; i += 1) { names.add(document.querySelector('.space-mark').className); await wait(40) } demo.link('ready'); for (let i = 0; i < 12; i += 1) { names.add(document.querySelector('.space-mark').className); await wait(40) } return { words, after: $('core-status').textContent, door: [...names], banners: document.querySelectorAll('#notices .notice-card').length }`)
   await step('sent while away', `$('stream').scrollTop = 1e6; await wait(50); demo.link('connecting'); send('断线时说的'); await wait(1200); return { door: document.querySelector('.space-mark').className, banner: $('notices').textContent, last: document.querySelector('.msg-row:last-child').textContent, replying: document.querySelector('#rows').textContent.includes('正在'), moving: idle() }`)
@@ -112,6 +148,8 @@ app.whenReady().then(async () => {
   must('older messages stay put', seen['reading older messages']?.biggestStep === 0 && seen['reading older messages'].shown)
   must('old messages only rise', seen['six sent fast']?.up === 0 && seen['one sent']?.up === 0)
   if (!calm) for (const name of ['six sent fast', 'one sent', 'selection', 'panel opens', 'panel turned back eight times']) must(name + ' without a jump', seen[name]?.biggestStep < 40)
+  for (const [name, value] of Object.entries(seen)) if (name.startsWith('words while')) must(name + ': nothing jumps or is wrapped anew', value.resized < 1 && value.sunk < 1 && value.moved > 50 && (calm || value.step < 40))
+  must('icons stay where they are', seen['words while the directory should fold']?.icons < 1)
   must('a short dropout shows nothing', seen['dropout of 200 ms']?.door.length === 1)
   must('the door stops breathing', seen['long outage']?.door.includes('is-ajar') && seen['long outage'].moving === 0)
   must('a failed switch goes back and says so', seen.switch?.checked === false && seen.switch.after === 2 && Boolean(seen.switch.words))

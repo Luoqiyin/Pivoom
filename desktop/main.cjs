@@ -133,7 +133,7 @@ function showWindow() {
 
 function createWindow() {
   win = new BrowserWindow({
-    width: 1200,
+    width: 1280,
     height: 800,
     minWidth: 360,
     minHeight: 480,

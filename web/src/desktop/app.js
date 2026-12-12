@@ -26,7 +26,7 @@ let generation = 0
 let picker = null
 let quiet = false // the next drawing catches up after a dropout and does not move
 const justSent = new Set()
-const overlay = matchMedia('(max-width: 1020px)')
+const overlay = matchMedia('(max-width: 1179px)')
 const phone = matchMedia('(max-width: 720px)')
 
 export const has = (name) => typeof core[name] === 'function'
@@ -82,7 +82,7 @@ function localInbox() {
 
 export function openSpace(id) {
   saveDraft()
-  motion.stop('stream')
+  if (motion.offset('stream').y) motion.to('stream', $('rows'), {}, { shift: { y: -motion.offset('stream').y } })
   if (ui.space !== id) Object.assign(ui, { messages: [], members: [], attempts: [], loaded: false, panel: null })
   Object.assign(ui, { view: 'space', space: id, follow: true, fresh: 0, hint: '', amend: null })
   closeNav()
@@ -247,13 +247,20 @@ const newest = () => Math.max(0, $('rows').offsetHeight - $('stream').clientHeig
 const atBottom = () => newest() - $('stream').scrollTop < 48
 const pin = () => { $('stream').scrollTop = newest() }
 const mark = (text) => el('span', { className: 'desk-mark', 'aria-hidden': 'true' }, text)
+// A room's sign, and the first character of its name for when only icons are left.
+function roomMark(space) {
+  const tile = avatar({ member_id: space.space_id, display_name: titleOf(space) })
+  tile.classList.add('desk-tile')
+  return [el('span', { className: 'desk-mark desk-sign', 'aria-hidden': 'true' }, space.pinned ? '★' : '#'), tile]
+}
 
 function item({ label, lead, state, badge, dot, current, onclick, key, main }) {
-  return el('li', {}, el('button', { type: 'button', className: 'desk-item' + (badge ? ' desk-item--strong' : '') + (main ? ' desk-item--main' : ''), onclick, data: { key }, 'aria-current': current ? 'true' : null },
+  return el('li', {}, el('button', { type: 'button', className: 'desk-item' + (badge ? ' desk-item--strong' : '') + (main ? ' desk-item--main' : ''), onclick, data: { key }, title: rail ? [label, state].filter(Boolean).join(' · ') : '', 'aria-current': current ? 'true' : null },
     lead,
     el('span', { className: 'desk-item__name' }, label),
     state ? el('span', { className: 'desk-item__state' }, state) : null,
     dot ? el('span', { className: 'desk-dot', role: 'img', 'aria-label': '有新动静' }) : null,
+    badge || dot ? el('span', { className: 'desk-alert' + (badge ? '' : ' desk-alert--quiet'), 'aria-hidden': 'true' }) : null,
     badge ? el('span', { className: 'desk-badge', data: { motion: 'badge:' + key }, 'aria-label': `${badge} 条` }, String(badge)) : null))
 }
 
@@ -296,18 +303,20 @@ function renderNav() {
     el('ul', { className: 'desk-list' },
       item({ main: true, label: '待我处理', lead: mark('!'), badge: ui.inbox.length, current: ui.view === 'inbox', key: 'inbox', onclick: () => openView('inbox') }),
       ui.spaces.filter((space) => space.kind === 'lobby').map((space) => spaceItem(space, mark('#')))),
-    ...section('房间', shared.map((space) => spaceItem(space, mark(space.pinned ? '★' : '#'))), has('createRoom') && button('新建', () => openView('newRoom'), 'desk-link', { 'aria-label': '新建房间' })),
-    ...fold('inner', '仅成员', open.filter((space) => space.visibility === 'members').map((space) => spaceItem(space, mark('#')))),
+    ...section('房间', shared.map((space) => spaceItem(space, roomMark(space))), has('createRoom') && button('新建', () => openView('newRoom'), 'desk-link', { 'aria-label': '新建房间' })),
+    ...fold('inner', '仅成员', open.filter((space) => space.visibility === 'members').map((space) => spaceItem(space, roomMark(space)))),
     ...section('私聊', ui.spaces.filter((space) => space.kind === 'direct' && match(space)).map((space) => spaceItem(space, avatar({ member_id: space.member_ids?.[0] || space.space_id, display_name: space.title })))),
     ...section('成员', people.map((member) => item({ label: member.display_name, lead: avatar(member), state: member.state ? memberState(member) : '', current: ui.panel?.kind === 'member' && ui.panel.id === member.member_id, key: 'm:' + member.member_id, onclick: () => openPanel('member', member.member_id) })), has('connectMember') && button('接入', () => openView('connect'), 'desk-link', { 'aria-label': '接入成员' })),
     people.length ? null : el('p', { className: 'desk-note' }, '还没有成员'),
-    ...fold('archived', '已归档', rooms.filter((space) => space.state === 'archived').map((space) => spaceItem(space, mark('#')))),
+    ...fold('archived', '已归档', rooms.filter((space) => space.state === 'archived').map((space) => spaceItem(space, roomMark(space)))),
   ])
   renderPick()
   const marked = new Map([...$('nav').querySelectorAll('.desk-badge')].map((node) => [node.dataset.motion, node]))
   if (badges) for (const [key, node] of marked) if (!badges.has(key)) motion.to(key, node, {}, { from: { o: 0 }, spring: 'snap' })
   badges = new Set(marked.keys())
-  swap($('nav-foot'), has('getSettings') ? [el('ul', { className: 'desk-list' }, item({ label: '设置', lead: mark('⚙'), current: ui.view === 'settings', key: 'settings', onclick: () => openView('settings') }))] : [])
+  const strip = item({ label: rail ? '展开目录' : '收起目录', lead: mark(el('span', { className: 'desk-side' })), key: 'rail', onclick: () => setRail(!rail) })
+  strip.classList.add('desk-fold-nav')
+  swap($('nav-foot'), [el('ul', { className: 'desk-list' }, has('getSettings') ? item({ label: '设置', lead: mark('⚙'), current: ui.view === 'settings', key: 'settings', onclick: () => openView('settings') }) : null, strip)])
   $('core-status').textContent = ui.loaded && ui.core.status === 'connecting' ? '正在重新连上本机核心…' : coreText(ui.core)
   $('menu').textContent = ui.inbox.length ? `目录 · ${ui.inbox.length}` : '目录'
 }
@@ -516,9 +525,50 @@ function renderComposer() {
   $('btn-send').disabled = closed || !$('input').value.trim()
 }
 
+// change gives or takes room at the sides. Everything keeps its size and slides to its new place on one spring.
+function slideStage(change) {
+  const sides = () => ['--left', '--right'].map((name) => parseFloat(getComputedStyle($('desk')).getPropertyValue(name)))
+  const [left, right] = sides()
+  change()
+  const now = sides()
+  const [l, r] = [left - now[0], now[1] - right]
+  if (!l && !r) return
+  $('desk').classList.add('is-sliding')
+  const slide = (id, x, key = id, done) => x && motion.to(key, $(id), {}, { shift: { x }, spring: 'space', done })
+  slide('heading', l)
+  slide('top-actions', r)
+  for (const [id, key] of views[ui.view] ? [['view']] : [['rows', 'stream'], ['composer']]) slide(id, (l + r) / 2, key)
+  slide('notices', (l + r) / 2, 'notices', () => $('desk').classList.remove('is-sliding'))
+}
+
+// The directory as a strip of icons. The nav moves left and its contents just as far right: the icons stay where they
+// are and the edge passes over the words.
+const RAIL = 'pivoom_desktop_rail_v1'
+const RAIL_SHIFT = 176
+let rail = localStorage.getItem(RAIL) === '1'
+function placeRail() {
+  const on = rail && !phone.matches
+  $('desk').classList.toggle('with-rail', rail)
+  $('nav-column').classList.toggle('is-rail', on)
+  motion.put('nav', $('nav-column'), { x: on ? -RAIL_SHIFT : 0 })
+  motion.put('nav-inner', $('nav-inner'), { x: on ? RAIL_SHIFT : 0 })
+}
+function setRail(on) {
+  if (phone.matches || on === rail) return
+  rail = on
+  localStorage.setItem(RAIL, on ? '1' : '0')
+  if (on && ui.filter) { ui.filter = ''; $('filter').value = '' }
+  const nav = $('nav-column')
+  nav.classList.remove('is-rail')
+  slideStage(() => $('desk').classList.toggle('with-rail', on))
+  const [from, to] = on ? [0, RAIL_SHIFT] : [RAIL_SHIFT, 0]
+  motion.to('nav-inner', $('nav-inner'), { x: to }, { from: { x: from }, spring: 'space' })
+  motion.to('nav', nav, { x: -to }, { from: { x: -from }, spring: 'space', done: () => nav.classList.toggle('is-rail', rail) })
+  renderNav()
+}
+
 let panelShown = null
 
-// The layout changes once, then everything slides there from where it was.
 function renderPanel() {
   const panel = ui.panel && panels[ui.panel.kind](ui.panel.id)
   const was = panelShown
@@ -529,20 +579,7 @@ function renderPanel() {
     if (was && was !== panelShown) { $('panel-body').scrollTop = 0; motion.to('panel-body', $('panel-body'), {}, { from: { o: 0.2 }, spring: 'snap' }) }
   }
   if (Boolean(was) === Boolean(panel)) return
-  const stage = $('stage')
-  const stream = $('stream')
-  const edges = () => [stage.offsetLeft + stage.offsetWidth / 2, stage.offsetLeft + stage.offsetWidth]
-  const before = edges()
-  const reading = !ui.follow && [...$('rows').children].find((row) => row.offsetTop + row.offsetHeight > stream.scrollTop)
-  const height = reading && reading.offsetTop - stream.scrollTop
-  $('desk').classList.toggle('with-panel', Boolean(panel))
-  if (reading) stream.scrollTop = reading.offsetTop - height
-  else pin()
-  const [middle, right] = edges().map((edge, i) => before[i] - edge)
-  if (middle) {
-    for (const [key, node] of views[ui.view] ? [['view', $('view')]] : [['stream', $('rows')], ['composer', $('composer')]]) motion.to(key, node, {}, { shift: { x: middle }, spring: 'space' })
-    motion.to('top-actions', $('top-actions'), {}, { shift: { x: right }, spring: 'space' })
-  }
+  slideStage(() => $('desk').classList.toggle('with-panel', Boolean(panel)))
   motion.reveal('panel', $('panel'), Boolean(panel), { x: () => $('panel').offsetWidth })
   renderShade()
 }
@@ -591,7 +628,7 @@ $('shade').addEventListener('click', () => (navOpen() ? closeNav() : closePanel(
 $('toast').addEventListener('mouseenter', () => clearTimeout(toastTimer))
 $('toast').addEventListener('mouseleave', () => hideToast(3000))
 // A new window width changes the layout, not a choice: the drawer is put away and nothing slides.
-phone.addEventListener('change', () => { motion.stop('nav'); $('nav-column').classList.add('is-away'); $('nav-column').inert = false; placePick(); renderShade() })
+phone.addEventListener('change', () => { placeRail(); $('nav-column').classList.add('is-away'); $('nav-column').inert = false; placePick(); renderShade() })
 overlay.addEventListener('change', renderShade)
 $('input').addEventListener('input', () => { edited(); updatePicker() })
 $('input').addEventListener('click', updatePicker)
@@ -610,6 +647,7 @@ $('input').addEventListener('keydown', (event) => {
   if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); send() }
 })
 document.addEventListener('keydown', (event) => {
+  if (event.ctrlKey && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'b') { event.preventDefault(); return setRail(!rail) }
   if (event.key !== 'Escape' || event.isComposing) return
   if (navOpen()) { closeNav(); $('menu').focus() }
   else if (ui.panel) closePanel()
@@ -619,6 +657,7 @@ core.onState((state) => { setCore(state); render(); if (state.status === 'ready'
 core.onEvent((event) => { if (event.type !== 'draining') load() })
 core.onWaiting(() => load())
 readDraft()
+placeRail()
 setCore(await core.getState() || ui.core, true)
 render()
 if (ui.core.status === 'ready') { load(); flush() }

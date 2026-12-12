@@ -57,6 +57,7 @@
 
   /* 动效：数值以 src/desktop/motion-tokens.js 为准，测试会核对 */
   --motion-instant: 90ms;
+  --motion-micro: 140ms;
   --motion-brand: 650ms;
   --motion-highlight: 1400ms;
   --ease-enter: cubic-bezier(0.22, 1, 0.36, 1);

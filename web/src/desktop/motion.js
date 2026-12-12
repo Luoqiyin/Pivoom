@@ -34,6 +34,12 @@ export function stop(key) {
 
 export const offset = (key) => (runs.has(key) ? now(runs.get(key)).place : rest)
 
+// Puts a node somewhere without any motion.
+export function put(key, node, target) {
+  if (runs.has(key)) drop(runs.get(key))
+  place(node, { ...rest, ...target })
+}
+
 // Moves node to target ({} = where the layout puts it). from: where to start if nothing is running.
 // shift: how far the layout has just moved the node; added to where it is now, keeping its speed.
 export function to(key, node, target, { from, shift = {}, spring = 'settle', done } = {}) {
