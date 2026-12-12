@@ -121,7 +121,8 @@ export class Dispatch {
     const at = Date.now()
     const direct = this.ledger.space(space).kind === 'direct'
     const members = this.members(space).filter(m => m.tier && (!replyAudience || replyAudience.includes(m.member_id)))
-    if (members.every(m => m.state === 'unavailable')) return
+    const online = members.filter(m => m.state === 'ready' || m.state === 'busy')
+    if (!online.length) return
     const post = db.prepare('SELECT * FROM messages WHERE space_id=? AND message_id=?').get(space,id)
     const quote = post.reply_to_message_id
     // Trusted work/thread facts are tied to a specific object. Free-form chat
@@ -137,7 +138,11 @@ export class Dispatch {
       else if (mentions.includes(m.member_id)) wake.set(m.member_id,'mention')
       else if (owner === m.member_id) wake.set(m.member_id,'owner')
     }
-    if (!direct && !replyAudience && !mentions.length && !owner && !openWork && fact?.kind !== 'broadcast') {
+    const undirected = !direct && !replyAudience && !mentions.length && !owner && fact?.kind !== 'broadcast'
+    // All-busy fallback reserves one future look. It neither claims work
+    // nor changes the rules for a conversation with available participants.
+    const allBusy = online.every(m => m.state === 'busy')
+    if (undirected && !openWork && !allBusy) {
       const active = db.prepare(`SELECT DISTINCT t.member_id FROM native_turns t JOIN deliveries d USING(attempt_id)
         JOIN messages m ON d.message_id=m.message_id AND d.space_id=m.space_id
         JOIN native_bindings b ON b.space_id=t.space_id AND b.member_id=t.member_id AND b.binding_rev=t.binding_rev
@@ -169,18 +174,18 @@ export class Dispatch {
         }
       }
     }
-    if (!direct && openWork && !mentions.length) {
+    if (undirected && (openWork || allBusy)) {
       const last = db.prepare("SELECT * FROM deliveries WHERE space_id=? AND mode='duty' ORDER BY rowid DESC LIMIT 1")
         .get(space)
-      const index = members.findIndex(m => m.member_id === last?.member_id)
-      const rotated = [...members.slice(index + 1), ...members.slice(0, index + 1)]
-      const available = rotated.find(m => m.state === 'ready') ?? rotated.find(m => m.state === 'busy') ?? rotated[0]
-      const duty = index >= 0 && last.state === 'queued' && last.due_ms > at ? members[index] : available
-      if (duty) wake.set(duty.member_id,'duty')
+      const index = online.findIndex(m => m.member_id === last?.member_id)
+      const rotated = [...online.slice(index + 1), ...online.slice(0, index + 1)]
+      const available = rotated.find(m => m.state === 'ready') ?? rotated[0]
+      const duty = index >= 0 && last.state === 'queued' && last.due_ms > at ? online[index] : available
+      wake.set(duty.member_id,openWork ? 'duty' : 'busy')
     }
     for (const m of members) {
       const reason = wake.get(m.member_id) ?? null
-      const mode = ['direct','mention','owner'].includes(reason) ? 'full' : reason === 'duty' ? 'duty' : 'summary'
+      const mode = ['direct','mention','owner'].includes(reason) ? 'full' : ['duty','busy'].includes(reason) ? 'duty' : 'summary'
       const args = [space,m.member_id,m.binding_rev,m.policy_rev]
       let batch = null
       let due = null
