@@ -184,6 +184,7 @@ export class NativeSession {
       '保持原回合 JSON 协议，终答增加字段 "change":"' + tag + '" 证明在该轮收到。',
       '即时要求 ' + JSON.stringify(text)].join('\n')
     const changes = JSON.parse(stream.turn.amendments)
+    stream.answer = ''
     changes.push({ tag, hash: digest(request) })
     stream.turn.amendments = JSON.stringify(changes)
     const db = this.turns.db

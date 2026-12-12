@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { openHost } from './host.mjs'
+import { Replay } from './projection.mjs'
+import { digest } from './storage.mjs'
 
 const chunk = (text, sessionUpdate = 'agent_message_chunk') => ({
   sessionUpdate, content: { type: 'text', text },
@@ -310,4 +312,18 @@ test('early end_turn after amendment keeps the same stream until the second RPC 
   await sleep()
   assert.equal((await f.view()).attempts[0].amendment_state, 'acknowledged')
   assert.equal((await f.snapshot()).messages.at(-1).body, '新答复')
+})
+
+test('history with two native answers and one amendment recovers only the confirmed correction', () => {
+  const turn = { attempt_id: 'one', prompt_hash: digest('input'),
+    amendments: JSON.stringify([{ tag: 'change', hash: digest('correction') }]) }
+  const replay = new Replay(turn)
+  replay.accept(user('input'))
+  replay.accept(chunk(answer(turn)))
+  assert.equal(replay.final(), null)
+  replay.accept(user('correction'))
+  replay.accept(chunk(answer(turn, { change: 'change', reply: '修订答复' })))
+  replay.accept(user('platform-only'))
+  replay.accept(chunk('private'))
+  assert.equal(replay.final().reply, '修订答复')
 })

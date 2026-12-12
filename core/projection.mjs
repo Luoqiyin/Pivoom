@@ -51,7 +51,13 @@ export class TurnStream {
       this.answer = ''
     }
   }
-  final() { return this.mixed ? null : outward(this.answer, this.turn.attempt_id) }
+  final() {
+    if (this.mixed) return null
+    const answer = outward(this.answer, this.turn.attempt_id)
+    const last = JSON.parse(this.turn.amendments).at(-1)
+    // A completed pre-amendment answer may still be in the stream or replay.
+    return last && answer?.change !== last.tag ? null : answer
+  }
 }
 
 // Observe only the exact persisted input in session/load. Every other user turn
@@ -62,7 +68,10 @@ export class Replay {
     if (!this.turn) return
     if (update.sessionUpdate === 'user_message_chunk') {
       if (this.stream && update.content?.type === 'text' &&
-          JSON.parse(this.turn.amendments).some(a => a.hash === digest(update.content.text))) return
+          JSON.parse(this.turn.amendments).some(a => a.hash === digest(update.content.text))) {
+        this.stream.answer = ''
+        return
+      }
       if (this.stream) {
         this.result = this.stream.final()
         this.stream = null
@@ -74,5 +83,5 @@ export class Replay {
       }
     } else this.stream?.accept(update)
   }
-  final() { return this.ambiguous ? null : this.stream?.final() ?? this.result }
+  final() { return this.ambiguous ? null : this.stream?.final() ?? this.result ?? null }
 }
