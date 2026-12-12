@@ -140,3 +140,36 @@ test('drain waits for a clean exit; a hung core is ended after the limit', async
   assert.deepEqual(await hung.host.drain(), { clean: false })
   assert.equal(hung.seen.spawned, 1)
 })
+
+test('controls answer with known fields only, and silence is reported as unconfirmed', async (t) => {
+  const { host } = setup(t, '', { commandTimeout: 60 })
+  assert.equal((await host.control({ attempt_id: 'a-1', action: 'stop_now' })).error, 'core_unavailable')
+  host.start()
+  await ready(host)
+  assert.deepEqual(await host.control({ attempt_id: 'a-1', action: 'stop_now' }), { ok: true, data: { state: 'stop_requested' } })
+  assert.deepEqual(await host.control({ attempt_id: 'a-1', action: 'stop_checkpoint' }), { ok: false, error: 'not_active' })
+  assert.deepEqual(await host.control({ attempt_id: 'a-1', action: 'resume' }), { ok: false, error: 'command_unconfirmed' })
+  for (const bad of [{ attempt_id: 'a-1', action: 'permission.decide' }, { attempt_id: 'a 1', action: 'stop_now' }, { attempt_id: 'a-1', action: 'amend' }, null]) {
+    assert.equal((await host.control(bad)).error, 'invalid_input')
+  }
+})
+
+test('a permission request is answered once, bound to its attempt, and dropped with the core', async (t) => {
+  const { host, seen } = setup(t)
+  const lists = []
+  host.on('permissions', (list) => lists.push(list))
+  host.start()
+  await ready(host)
+  assert.ok(!CALL_NAMES.some((name) => /permission|decide|highest/i.test(name)), 'approvals are not page calls')
+  await host.control({ attempt_id: 'a-1', action: 'amend', text: '<b>改这里</b>' })
+  await until(() => host.permissions.length === 1, 'request')
+  assert.equal(host.permissions[0].title, '<b>改这里</b>')
+  assert.ok(!JSON.stringify(host.permissions).includes('must-not-pass'))
+  assert.deepEqual(await host.decide('c-1', false), { ok: true, data: { allow: false } })
+  assert.equal((await host.decide('c-1', true)).error, 'request_closed')
+  await host.control({ attempt_id: 'a-1', action: 'amend', text: 'x' })
+  await until(() => host.permissions.length === 1, 'second request')
+  seen.child.kill()
+  await until(() => host.permissions.length === 0, 'cleared')
+  assert.deepEqual(lists.map((list) => list.length), [1, 0, 1, 0])
+})

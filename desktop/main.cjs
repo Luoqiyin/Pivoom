@@ -1,17 +1,21 @@
 // Desktop shell prototype (P0).
 // Loads the existing web/ UI over a private app:// scheme, keeps running in the tray when the
 // window is closed, owns the local core process and proxies a fixed set of calls to it.
+// PIVOOM_AGY_BINDING (unpackaged runs only) is a JSON file naming one test session to bind; the
+// in-app picker comes later.
 // PIVOOM_CORE_ENTRY (unpackaged runs only) points at another core entry, e.g. test/fake-core.mjs.
 // SHELL_SELFTEST=1 loads the UI, captures a screenshot, runs the core check, writes a report and quits.
 'use strict'
 
-const { app, BrowserWindow, ipcMain, Tray, Menu, nativeImage, nativeTheme, protocol, net, shell, utilityProcess } = require('electron')
+const { app, BrowserWindow, dialog, ipcMain, Tray, Menu, nativeImage, nativeTheme, protocol, net, shell, utilityProcess } = require('electron')
 const path = require('node:path')
 const fs = require('node:fs')
 const { pathToFileURL } = require('node:url')
 const { CoreHost } = require('./core-host.cjs')
+const { readBinding } = require('./binding.cjs')
 
 const UI_ROOT = path.resolve(__dirname, '..', 'web')
+const APPROVAL_ROOT = path.join(__dirname, 'approval')
 const SELFTEST = process.env.SHELL_SELFTEST === '1'
 // Developer mode shows the UI's engineering switches (mock / lab modes). Off in normal use.
 const DEV_MODE = process.env.SHELL_DEV === '1'
@@ -25,6 +29,7 @@ protocol.registerSchemesAsPrivileged([
 let win = null
 let tray = null
 let core = null
+let approvalWin = null
 let drained = false
 let quitting = false
 const report = { consoleErrors: [], loadFailures: [] }
@@ -53,11 +58,12 @@ const CSP = [
 
 function serveUi(request) {
   const url = new URL(request.url)
-  if (url.host !== 'ui') return new Response('not found', { status: 404 })
+  const root = { ui: UI_ROOT, approval: APPROVAL_ROOT }[url.host]
+  if (!root) return new Response('not found', { status: 404 })
   const rel = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname)
-  const file = path.resolve(UI_ROOT, '.' + rel)
-  // Refuse anything outside the UI folder.
-  if (file !== UI_ROOT && !file.startsWith(UI_ROOT + path.sep)) return new Response('not found', { status: 404 })
+  const file = path.resolve(root, '.' + rel)
+  // Refuse anything outside the served folder.
+  if (file !== root && !file.startsWith(root + path.sep)) return new Response('not found', { status: 404 })
   if (!fs.existsSync(file) || !fs.statSync(file).isFile()) {
     report.loadFailures.push(rel)
     return new Response('not found', { status: 404 })
@@ -193,12 +199,86 @@ function createTray() {
   tray = new Tray(trayIcon(trayState))
   nativeTheme.on('updated', () => tray.setImage(trayIcon(trayState)))
   tray.setToolTip(TRAY_TIPS[trayState])
+  tray.on('click', () => (core && core.permissions.length ? showApproval() : showWindow()))
+  buildTrayMenu()
+}
+
+function buildTrayMenu() {
+  if (!tray) return
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: '打开', click: showWindow },
+    // Only useful once automatic restarts have given up.
+    ...(core && core.state.status === 'stopped' ? [{ label: '重新启动核心', click: () => core.retry() }] : []),
+    ...(core && core.permissions.length ? [{ label: `处理待批准的操作（${core.permissions.length}）`, click: showApproval }] : []),
     { type: 'separator' },
     { label: '退出', click: () => { quitting = true; app.quit() } },
   ]))
-  tray.on('click', showWindow)
+}
+
+// The main UI can only ask for this window; it has its own preload, and only it can answer.
+function showApproval() {
+  if (!core.permissions.length) return
+  if (approvalWin) {
+    if (approvalWin.isMinimized()) approvalWin.restore()
+    approvalWin.show()
+    approvalWin.focus()
+    return
+  }
+  approvalWin = new BrowserWindow({
+    width: 480,
+    height: 400,
+    minWidth: 360,
+    minHeight: 320,
+    show: !SELFTEST,
+    maximizable: false,
+    fullscreenable: false,
+    title: '需要你批准 · 枢间',
+    icon: path.join(ICON_DIR, 'app-icon-256.png'),
+    webPreferences: { preload: path.join(__dirname, 'permission-preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false },
+  })
+  approvalWin.removeMenu()
+  approvalWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  approvalWin.webContents.on('will-navigate', (event) => event.preventDefault())
+  // Closing without answering leaves the request waiting: nothing runs, and the tray still lists it.
+  approvalWin.on('closed', () => { approvalWin = null })
+  approvalWin.loadURL('app://approval/index.html')
+}
+
+function permissionList() {
+  return core.permissions.map((request) => ({ ...request, member_name: memberNames.get(request.member_id) }))
+}
+
+const memberNames = new Map()
+
+function onPermissions(list) {
+  refreshTray()
+  toPage('core:waiting', list.length)
+  if (approvalWin && !approvalWin.webContents.isDestroyed()) approvalWin.webContents.send('permission:list', permissionList())
+  if (!list.length) { if (approvalWin) approvalWin.close() } else if (!approvalWin) showApproval()
+}
+
+function fromApproval(event) {
+  const frame = event.senderFrame
+  return Boolean(approvalWin && frame && event.sender === approvalWin.webContents && frame === approvalWin.webContents.mainFrame && frame.url.startsWith('app://approval/'))
+}
+
+// Turning it on needs a native confirmation; turning it off takes effect directly.
+async function askHighest(input) {
+  const result = await core.call('native', { space_id: input && input.space_id })
+  const binding = result.ok && result.data.binding
+  if (!binding || binding.member_id !== input.member_id) return { ok: false, error: 'no_live_member' }
+  if (input.highest !== true) return core.setHighest(binding, false)
+  const { response } = await dialog.showMessageBox(win, {
+    type: 'warning',
+    title: '最高权限',
+    message: `让 ${binding.display_name} 以后直接执行，不再逐次问你？`,
+    detail: '包括改文件、运行命令这类有风险的操作。一直有效，直到你关掉，或者换了绑定的会话。每次放行都会留记录。',
+    buttons: ['取消', '开启最高权限'],
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true,
+  })
+  return response === 1 ? core.setHighest(binding, true) : { ok: false, error: 'cancelled' }
 }
 
 // Runs the core-side check in Electron's own Node (utilityProcess).
@@ -213,6 +293,12 @@ function runCoreCheck() {
 
 const CORE_ENTRY = (!app.isPackaged && process.env.PIVOOM_CORE_ENTRY) || path.resolve(__dirname, '..', 'core', 'entry.mjs')
 const CORE_TRAY = { connecting: 'connecting', ready: 'normal', stopped: 'stopped' }
+
+// A waiting approval outranks the core's own state, because only the user can move it on.
+function refreshTray() {
+  setTrayState(core.permissions.length ? 'attention' : CORE_TRAY[core.state.status])
+  buildTrayMenu()
+}
 
 function spawnCore() {
   if (!fs.existsSync(CORE_ENTRY)) throw Object.assign(new Error('core entry missing'), { code: 'entry_missing' })
@@ -237,13 +323,27 @@ function fromOurPage(event) {
 
 function startCore() {
   const dataDir = SELFTEST ? path.join(OUT_DIR, 'selftest-core') : path.join(app.getPath('userData'), 'core-v2')
-  core = new CoreHost({ spawn: spawnCore, dataDir })
+  const bindingFile = app.isPackaged ? null : process.env.PIVOOM_AGY_BINDING
+  core = new CoreHost({ spawn: spawnCore, dataDir, binding: () => readBinding(bindingFile) })
+  core.on('permissions', onPermissions)
   core.on('state', (state) => {
-    setTrayState(CORE_TRAY[state.status])
+    refreshTray()
     toPage('core:state', state)
   })
   core.on('event', (event) => toPage('core:event', event))
-  ipcMain.handle('core:call', (event, name, input) => (fromOurPage(event) ? core.call(name, input) : { ok: false, status: 0, error: 'forbidden' }))
+  ipcMain.handle('core:call', async (event, name, input) => {
+    if (!fromOurPage(event)) return { ok: false, status: 0, error: 'forbidden' }
+    const result = await core.call(name, input)
+    const binding = name === 'native' && result.ok && result.data.binding
+    if (binding) memberNames.set(binding.member_id, String(binding.display_name))
+    return result
+  })
+  ipcMain.handle('core:control', (event, input) => (fromOurPage(event) ? core.control(input) : { ok: false, error: 'forbidden' }))
+  ipcMain.handle('core:waiting', (event) => (fromOurPage(event) ? core.permissions.length : 0))
+  ipcMain.handle('core:review-permissions', (event) => { if (fromOurPage(event)) showApproval() })
+  ipcMain.handle('core:ask-highest', (event, input) => (fromOurPage(event) ? askHighest(input) : { ok: false, error: 'forbidden' }))
+  ipcMain.handle('permission:list', (event) => (fromApproval(event) ? permissionList() : []))
+  ipcMain.handle('permission:decide', (event, challenge, allow) => (fromApproval(event) ? core.decide(challenge, allow) : { ok: false, error: 'forbidden' }))
   ipcMain.handle('core:state', (event) => (fromOurPage(event) ? core.state : null))
   core.start()
 }

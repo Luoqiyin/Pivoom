@@ -1,0 +1,34 @@
+// One request at a time. Everything from the platform is written as plain text.
+const $ = (id) => document.getElementById(id)
+let current = null
+let armTimer = null
+
+function show(list) {
+  const next = list[0]
+  $('card').hidden = !next
+  if (!next) return
+  $('count').textContent = list.length > 1 ? `还有 ${list.length - 1} 项在等` : ''
+  if (next.challenge === current) return
+  current = next.challenge
+  $('member').textContent = next.member_name || next.member_id || '成员'
+  for (const key of ['title', 'tool', 'impact']) $(key).textContent = String(next[key] ?? '平台没有说明')
+  $('error').textContent = ''
+  $('deny').disabled = false
+  $('allow').disabled = true
+  $('deny').focus()
+  // A request can pop up while the user is clicking elsewhere: arm "allow" only after a moment.
+  clearTimeout(armTimer)
+  armTimer = setTimeout(() => { $('allow').disabled = false }, 800)
+}
+
+async function answer(allow) {
+  const challenge = current
+  $('deny').disabled = $('allow').disabled = true
+  const result = await window.approval.decide(challenge, allow)
+  if (!result.ok && current === challenge) $('error').textContent = '没有确认送达，请回到主窗口看最新状态。'
+}
+
+$('deny').addEventListener('click', () => answer(false))
+$('allow').addEventListener('click', () => answer(true))
+window.approval.onList(show)
+show(await window.approval.list())

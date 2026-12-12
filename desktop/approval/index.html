@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>需要你批准 · 枢间</title>
+  <link rel="stylesheet" href="./approval.css" />
+</head>
+<body>
+  <main id="card" hidden>
+    <h1><span id="member"></span> 想执行一个操作</h1>
+    <p class="count" id="count"></p>
+    <dl>
+      <dt>要做什么</dt><dd id="title"></dd>
+      <dt>操作类型</dt><dd id="tool"></dd>
+      <dt>影响哪里</dt><dd id="impact"></dd>
+    </dl>
+    <p class="note">以上文字由平台提供，枢间没有核实。允许只对这一次有效；不回应就不会执行。</p>
+    <p class="error" id="error" role="alert"></p>
+    <div class="actions">
+      <button type="button" id="deny">拒绝</button>
+      <button type="button" id="allow" disabled>允许这一次</button>
+    </div>
+  </main>
+  <script type="module" src="./approval.js"></script>
+</body>
+</html>

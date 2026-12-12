@@ -1,0 +1,46 @@
+// Synthetic ACP agent for end-to-end shell checks; no model, no platform. Copy it as acp.js into an
+// empty folder, then bind executable = node.exe and cwd = that folder: "node acp --stdio" runs it.
+// The user text picks the behaviour: 慢 waits for cancel, 批准 asks for permission first.
+'use strict'
+
+const lines = require('node:readline').createInterface({ input: process.stdin })
+const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n')
+const waiting = new Map()
+let turn = null
+let seq = 1000
+
+function say(sessionId, attempt, reply, change) {
+  const text = JSON.stringify({ attempt, kind: 'reply', reply, progress: '已完成', next: '无', ...(change ? { change } : {}) })
+  send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } } } })
+}
+
+async function prompt({ id, params: { sessionId, prompt: [{ text }] } }) {
+  if (turn && text.startsWith('仅修改')) {
+    say(sessionId, turn.attempt, '按新要求改好了', /"change":"([^"]+)"/.exec(text)[1])
+    send({ id: turn.id, result: { stopReason: 'end_turn' } })
+    turn = null
+    return send({ id, result: { stopReason: 'end_turn' } })
+  }
+  const attempt = JSON.parse(text.split('\n').find((line) => line.startsWith('{"attempt"'))).attempt
+  const user = JSON.parse(text.split('\n').at(-1).replace('用户正文 ', ''))
+  if (user.includes('慢')) { turn = { id, attempt }; return }
+  let reply = '收到：' + user
+  if (user.includes('批准')) {
+    const request = ++seq
+    const outcome = new Promise((resolve) => waiting.set(request, resolve))
+    send({ id: request, method: 'session/request_permission', params: { sessionId, toolCall: { toolCallId: 't1', kind: 'delete', title: '删除 <b>临时文件</b>', locations: [{ path: 'demo/tmp.txt' }] }, options: [{ optionId: 'yes', kind: 'allow_once', name: 'y' }, { optionId: 'no', kind: 'reject_once', name: 'n' }] } })
+    reply = (await outcome).optionId === 'yes' ? '已经执行' : '没有执行'
+  }
+  say(sessionId, attempt, reply)
+  send({ id, result: { stopReason: 'end_turn' } })
+}
+
+lines.on('line', (line) => {
+  const message = JSON.parse(line)
+  if (!message.method) { waiting.get(message.id)?.(message.result.outcome); return }
+  if (message.method === 'initialize') send({ id: message.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } })
+  else if (message.method === 'session/load') send({ id: message.id, result: {} })
+  else if (message.method === 'session/prompt') prompt(message)
+  else if (message.method === 'session/cancel' && turn) { send({ id: turn.id, result: { stopReason: 'cancelled' } }); turn = null }
+})
+lines.on('close', () => process.exit(0))

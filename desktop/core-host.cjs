@@ -3,6 +3,7 @@
 // Tokens stay in private fields: never log this object, a raw message or a raw error.
 'use strict'
 
+const { randomUUID } = require('node:crypto')
 const { EventEmitter } = require('node:events')
 const http = require('node:http')
 
@@ -15,6 +16,7 @@ const DEFAULTS = {
   pongTimeout: 35000,
   drainTimeout: 10000,
   requestTimeout: 15000,
+  commandTimeout: 15000,
   eventRetry: 1000,
   eventIdle: 90000,
   restartWindow: 60000,
@@ -45,6 +47,11 @@ function text(value, max, field) {
   return trimmed
 }
 
+function revision(value, field) {
+  check(Number.isSafeInteger(value) && value > 0, field)
+  return value
+}
+
 function requestId(value) {
   check(typeof value === 'string' && ID.test(value), 'client_request_id')
   return value
@@ -71,7 +78,33 @@ const CALLS = {
     path: `/spaces/${encodeURIComponent(opaque(input.space_id, 'space_id'))}/tasks`,
     body: { client_request_id: requestId(input.client_request_id), title: text(input.title, 200, 'title') },
   }),
+  native: (input) => ({ method: 'GET', path: `/spaces/${encodeURIComponent(opaque(input.space_id, 'space_id'))}/native` }),
+  // Really sends to the bound member. A busy member answers member_busy and nothing is recorded.
+  sendTurn: (input) => ({
+    method: 'POST',
+    path: `/spaces/${encodeURIComponent(opaque(input.space_id, 'space_id'))}/turns`,
+    body: {
+      client_request_id: requestId(input.client_request_id),
+      member_id: opaque(input.member_id, 'member_id'),
+      binding_rev: revision(input.binding_rev, 'binding_rev'),
+      body: text(input.body, 4000, 'body'),
+    },
+  }),
 }
+
+// Immediate controls the page may ask for. Approvals are deliberately absent: they go through
+// decide() and setHighest(), which only the main process calls for its own trusted windows.
+const ACTIONS = new Set(['stop_now', 'stop_checkpoint', 'amend', 'resume'])
+
+function controlFields(input) {
+  check(input && typeof input === 'object' && !Array.isArray(input), 'input')
+  const fields = { type: 'control', attempt_id: opaque(input.attempt_id, 'attempt_id'), action: input.action }
+  check(ACTIONS.has(input.action), 'action')
+  if (input.action === 'amend') fields.text = text(input.text, 4000, 'text')
+  return fields
+}
+
+const PERMISSION = ['challenge', 'attempt_id', 'member_id', 'space_id', 'binding_rev', 'policy_rev', 'tool', 'title', 'impact']
 
 const pick = (source, keys) => Object.fromEntries(keys.filter((key) => source[key] !== undefined).map((key) => [key, source[key]]))
 
@@ -94,10 +127,13 @@ class CoreHost extends EventEmitter {
   #state = { status: 'connecting', error: null }
   #draining = null
   #options
+  #commands = new Map()
+  #permissions = new Map()
 
-  constructor({ spawn, dataDir, legacyPath, ...options }) {
+  // binding() returns the session the user explicitly selected, or null for none.
+  constructor({ spawn, dataDir, legacyPath, binding, ...options }) {
     super()
-    this.#options = { ...DEFAULTS, ...options, spawn, dataDir, legacyPath }
+    this.#options = { ...DEFAULTS, ...options, spawn, dataDir, legacyPath, binding }
   }
 
   get state() {
@@ -142,6 +178,8 @@ class CoreHost extends EventEmitter {
       session.challenge = message.challenge
       const init = { type: 'init', protocol: PROTOCOL, challenge: message.challenge, data_dir: o.dataDir }
       if (o.legacyPath) init.legacy_path = o.legacyPath
+      const agy = o.binding && o.binding()
+      if (agy) init.agy = agy
       session.child.send(init)
     } else if (message.type === 'ready' && !session.ready) {
       const valid = message.protocol === PROTOCOL && session.challenge && message.challenge === session.challenge &&
@@ -156,7 +194,70 @@ class CoreHost extends EventEmitter {
       this.#subscribe(session)
     } else if (message.type === 'pong' && message.instance_id === session.instance) {
       session.lastPong = Date.now()
+    } else if (session.ready && message.instance_id === session.instance) {
+      this.#platform(message)
     }
+  }
+
+  #platform(message) {
+    if (message.type === 'command.result') {
+      const settle = this.#commands.get(message.command_id)
+      if (!settle) return
+      if (message.ok === true) settle({ ok: true, data: pick(Object(message.result), ['state', 'earliest', 'allow', 'highest']) })
+      else settle({ ok: false, error: CODE.test(message.error) ? message.error : 'control_failed' })
+    } else if (message.type === 'permission.request') {
+      const request = pick(message, PERMISSION)
+      if (typeof request.challenge !== 'string' || !ID.test(request.challenge) || typeof request.attempt_id !== 'string') return
+      this.#permissions.set(request.challenge, request)
+      this.emit('permissions', this.permissions)
+    } else if (message.type === 'permission.closed' && this.#permissions.delete(message.challenge)) {
+      this.emit('permissions', this.permissions)
+    }
+  }
+
+  // Waiting requests, oldest first. Text in them comes from a platform: show it as plain text.
+  get permissions() {
+    return [...this.#permissions.values()].map((request) => ({ ...request }))
+  }
+
+  #command(fields) {
+    const session = this.#session
+    if (!session || !session.ready || this.#draining) return Promise.resolve({ ok: false, error: 'core_unavailable' })
+    const command_id = randomUUID()
+    return new Promise((resolve) => {
+      const settle = (result) => {
+        clearTimeout(timer)
+        this.#commands.delete(command_id)
+        resolve(result)
+      }
+      // No answer is not a refusal: the caller must re-read the state instead of assuming either way.
+      const timer = setTimeout(() => settle({ ok: false, error: 'command_unconfirmed' }), this.#options.commandTimeout)
+      this.#commands.set(command_id, settle)
+      session.child.send({ ...fields, instance_id: session.instance, command_id })
+    })
+  }
+
+  async control(input) {
+    let fields
+    try { fields = controlFields(input) } catch (error) {
+      if (error instanceof BadInput) return { ok: false, error: 'invalid_input', field: error.message }
+      throw error
+    }
+    return this.#command(fields)
+  }
+
+  // Main process only. The answer is bound to the exact request the user was shown.
+  async decide(challenge, allow) {
+    const request = this.#permissions.get(challenge)
+    if (!request || typeof allow !== 'boolean') return { ok: false, error: 'request_closed' }
+    const result = await this.#command({ type: 'permission.decide', challenge, attempt_id: request.attempt_id, allow })
+    if (this.#permissions.delete(challenge)) this.emit('permissions', this.permissions)
+    return result
+  }
+
+  // Main process only, after the user confirms in a native dialog.
+  setHighest({ member_id, binding_rev, policy_rev }, highest) {
+    return this.#command({ type: 'permission.mode', member_id, binding_rev, policy_rev, highest: highest === true })
   }
 
   #keepAlive(session) {
@@ -183,6 +284,11 @@ class CoreHost extends EventEmitter {
     if (session.events) session.events.destroy()
     session.read = session.write = null
     this.#session = null
+    for (const settle of [...this.#commands.values()]) settle({ ok: false, error: 'core_restarted' })
+    if (this.#permissions.size) {
+      this.#permissions.clear()
+      this.emit('permissions', [])
+    }
     if (this.#draining) return this.#setState('stopped')
     const o = this.#options
     const now = Date.now()

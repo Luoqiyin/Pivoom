@@ -25,5 +25,14 @@ contextBridge.exposeInMainWorld('desktop', Object.freeze({
     openDirect: call('openDirect'),
     saveLocalMessage: call('saveLocalMessage'),
     registerTask: call('registerTask'),
+    native: call('native'),
+    sendTurn: call('sendTurn'),
+    // stop_now | stop_checkpoint | amend | resume. Resolves to { ok, data } or { ok: false, error }.
+    control: (input) => ipcRenderer.invoke('core:control', input),
+    // Only opens the shell's own windows; the page can neither answer a request nor flip the mode.
+    reviewPermissions: () => ipcRenderer.invoke('core:review-permissions'),
+    askHighest: (input) => ipcRenderer.invoke('core:ask-highest', input),
+    getWaiting: () => ipcRenderer.invoke('core:waiting'),
+    onWaiting: subscribe('core:waiting'),
   }),
 }))
