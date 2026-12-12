@@ -127,6 +127,7 @@ test('connection is private, single-use, verified, fenced on failure, replaceabl
   await f.start()
   assert.equal((await f.native()).binding.binding_rev,2)
   assert.equal((await f.native()).attempts[0].binding_rev,1)
+  assert.deepEqual((await f.req('/platforms')).platforms[0].former_member_ids,[])
   await f.cmd({type:'member.disconnect',member_id,binding_rev:2})
   assert.equal((await f.native()).binding.reason,'not_connected')
   assert.equal((await f.snapshot('lobby')).length,2)
@@ -134,6 +135,11 @@ test('connection is private, single-use, verified, fenced on failure, replaceabl
   await f.start()
   assert.equal((await f.native()).binding.reason,'not_connected')
   assert.equal((await f.native()).attempts.length,1)
+  // Asked back as the same member, not as another one of the same name.
+  assert.deepEqual((await f.req('/platforms')).platforms.map(p=>p.former_member_ids),[[member_id],[],[],[]])
+  assert.equal((await f.connect({member_id})).member_id,member_id)
+  assert.deepEqual((await f.req('/platforms')).platforms[0].former_member_ids,[])
+  assert.equal((await f.native()).members.length,1)
 })
 
 test('one member, concurrent rooms and a direct use separate lazy sessions with a shared permission choice',async t=>{

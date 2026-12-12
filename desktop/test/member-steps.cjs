@@ -228,7 +228,7 @@ module.exports = async function memberSteps({ win, approval, connecting, dialog,
   await click('接入')
   await until(page, `Boolean(${key('new:agy')}) || document.getElementById('view').textContent.includes('已接入')`, 'platforms listed')
   await shot(win, 'member-platforms.png')
-  const join = (member) => run(win, `void (window.joined = window.desktop.core.connectMember({ platform: 'agy'${member ? ', member_id: ' + JSON.stringify(member) : ''} }))`)
+  const join = () => run(win, `void (window.joined = window.desktop.core.connectMember({ platform: 'agy' }))`)
   const result = () => run(win, 'window.joined')
   await join()
   await until(connecting, `Boolean(document.querySelectorAll('input[type=radio]')[1])`, 'sessions listed')
@@ -262,10 +262,13 @@ module.exports = async function memberSteps({ win, approval, connecting, dialog,
   await stateOf(name, '没有接入')
   dialog.showMessageBox = ask
   report.asked = asked
-  await join(made.data.member_id)
+  await click('接入')
+  await until(page, `document.getElementById('view').textContent.includes('接回 ' + ${JSON.stringify(name)})`, 'the former member is offered first')
+  await shot(win, 'member-back.png')
+  await click('接回 ' + name)
   await until(connecting, `document.getElementById('title').textContent.includes('接上')`, 'the same member again')
   await run(connecting(), `document.getElementById('yes').click()`)
-  report.rejoined = (await result()).ok
   await stateOf(name, '可以聊')
+  report.rejoined = (await run(win, `window.desktop.core.listSpaces().then((r) => r.data.members.filter((m) => m.display_name.startsWith(${JSON.stringify(name)})).length)`)) === 1
   return report
 }

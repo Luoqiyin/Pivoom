@@ -273,16 +273,21 @@ async function join(platform, member_id) {
 const loadPlatforms = async () => { const result = await core.listPlatforms(); platforms = result.ok ? result.data.platforms : []; render() }
 
 function platformCard(entry) {
-  const open = entry.installed && !entry.problem && !entry.connected
+  const open = entry.installed && !entry.problem
+  // Someone who was here before comes back as the same member, with the same name and past.
+  const back = ui.rejoin ? [ui.rejoin] : (entry.former_member_ids || []).map(memberOf).filter(Boolean)
+  const go = (label, member_id, first) => button(label, () => join(entry.platform, member_id), first ? 'btn-primary' : 'btn-secondary', { disabled: Boolean(joining), data: { key: (member_id ? 'back:' + member_id + ':' : 'new:') + entry.platform } })
   return el('article', { className: 'desk-card' },
     row(el('h3', {}, entry.name), el('span', { className: 'desk-item__state' }, platformState(entry))),
     entry.connected && entry.can_chat ? el('p', {}, '试过了，能和你聊天。') : null,
-    joining === entry.platform ? note(JOINING) : open ? row(button(ui.rejoin ? `用它接回 ${ui.rejoin.display_name}` : '接入', () => join(entry.platform, ui.rejoin?.member_id), 'btn-primary', { disabled: Boolean(joining), data: { key: 'new:' + entry.platform } })) : null)
+    joining === entry.platform ? note(JOINING) : open ? row(back.map((who, i) => go(`${ui.rejoin ? '用它接回' : '接回'} ${who.display_name}`, who.member_id, !i)), ui.rejoin || entry.connected ? null : go(back.length ? '接成新成员' : '接入', undefined, !back.length)) : null)
 }
 
 const connect = {
   title: '接入成员',
   subtitle: '从这台电脑上已经装好的平台里选',
+  // What is installed and connected may have changed since the last look.
+  opened: () => { platforms = null },
   draw: () => {
     if (!platforms) { loadPlatforms(); return [note('正在查看这台电脑…')] }
     return [...platforms.map(platformCard), button('再找一遍', () => { platforms = null; render() })]

@@ -198,6 +198,7 @@ export function openView(view) {
   saveDraft()
   away = true
   Object.assign(ui, { view, panel: null })
+  views[view]?.opened?.()
   closeNav()
   render()
   load()

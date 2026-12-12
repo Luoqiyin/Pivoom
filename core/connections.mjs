@@ -60,7 +60,11 @@ export class Connections {
     }
     const online=[...this.dispatch.sessions.values()].filter(s=>s.binding.platform===platform&&
       ['ready','busy'].includes(s.status)&&s.binding.space_id==='lobby')
-    return {platform,name,installed,problem,sessions,connected:!!online.length,
+    // Members that left from here. Only the platform is kept of their old connection, enough to ask them back.
+    const former=this.db.prepare(`SELECT c.member_id FROM connections c JOIN native_bindings n USING(space_id,member_id,binding_rev)
+      WHERE c.space_id='lobby' AND c.enabled=0 AND json_extract(c.config,'$.platform')=? ORDER BY n.rowid DESC`).all(platform)
+      .map(r=>r.member_id).filter(id=>!this.dispatch.root(id))
+    return {platform,name,installed,problem,sessions,former_member_ids:former,connected:!!online.length,
       can_chat:online.some(s=>s.binding.verified===true),can_act:false}
   }
 
@@ -187,7 +191,8 @@ export class Connections {
         atomic(this.db,()=>{
           for (const s of old) {
             const b=s.binding
-            this.db.prepare(`INSERT OR REPLACE INTO connections VALUES(?,?,?,'{}',0)`).run(b.space_id,member,b.binding_rev)
+            this.db.prepare(`INSERT OR REPLACE INTO connections VALUES(?,?,?,?,0)`)
+              .run(b.space_id,member,b.binding_rev,JSON.stringify({platform:b.platform}))
             record(this.db,b.space_id,'binding.disconnected',member,{binding_rev:b.binding_rev})
           }
           this.blockQueued(member)
