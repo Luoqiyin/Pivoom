@@ -204,7 +204,7 @@ if (query.has('down')) {
 const demo = {
   redraw: () => changed(),
   link: (status) => { state = { status }; tell('state', state) },
-  arrive: (space_id, count) => { for (let i = 0; i < count; i += 1) messages.push(say(space_id, 'mem_claude', `第 ${demo.count += 1} 条，示例内容。`, 0)); changed(space_id) },
+  arrive: (space_id, count) => { for (let i = 0; i < count; i += 1) messages.push(say(space_id, 'mem_claude', `第 ${demo.count += 1} 条，示例内容。`, 0)); const at = find(spaces, 'space_id', space_id); if (at.kind === 'direct') at.unread += count; else at.dot = true; changed(space_id) },
   ask: (title) => { inbox.push({ item_id: next('i'), kind: 'decision', space_id: 'lobby', title, why: '示例。', actions: ['open'], created_at: ago(0) }); changed() },
   done: (id) => { inbox = inbox.filter((item) => item.item_id !== id); changed() },
   failNext: () => { failNext = true },

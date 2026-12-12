@@ -108,7 +108,9 @@ app.whenReady().then(async () => {
   }
   for (const name of ['fold', 'unfold']) {
     await step('words while the directory should ' + name, `const icons = [...document.querySelectorAll('#nav-column .desk-avatar, #nav-column .desk-mark, .space-mark')].map((node) => node.getBoundingClientRect()).flatMap((box) => [box.left, box.top]); const seen = await watch('#stage', async () => key('rail').click()); const after = [...document.querySelectorAll('#nav-column .desk-avatar, #nav-column .desk-mark, .space-mark')].map((node) => node.getBoundingClientRect()).flatMap((box) => [box.left, box.top]); return { ...seen, icons: Math.max(...icons.map((at, i) => Math.abs(at - after[i]))), edge: $('nav-column').getBoundingClientRect().right, idle: idle() }`)
-    if (name === 'fold') await step('titles beside the icons', `return [...document.querySelectorAll('.desk-nav__title, .desk-fold')].map((node) => { const range = document.createRange(); range.selectNodeContents(node.firstChild); const box = range.getBoundingClientRect(); return { text: node.firstChild.textContent, right: box.right, height: box.height, seen: getComputedStyle(node).visibility === 'visible' && getComputedStyle(node).opacity === '1' } })`)
+    if (name === 'fold') {
+      await step('everything in the middle', `return [...document.querySelectorAll('#nav-column .space-mark, #nav-column .desk-fold__name, #nav-column .desk-light, #nav-column .desk-item')].map((node) => { const box = (node.matches('.desk-item') ? node.querySelector('.desk-tile, .desk-avatar, .desk-mark') : node).getBoundingClientRect(); return { text: node.textContent.trim().slice(0, 8), middle: +(box.left + box.width / 2).toFixed(1), right: box.right } })`)
+    }
     await shot(name)
   }
   // A real pointer from here on, so capture, hit testing and the click after a drag are the browser's own.
@@ -122,6 +124,31 @@ app.whenReady().then(async () => {
     await wait(300)
   }
   const play = async (name, work) => { try { report.steps[name] = await work() } catch (error) { report.errors.push(`${name}: ${error.message}`) } }
+  await play('who is marked after @', async () => {
+    const marked = () => run(`return [...$('picker').children].map((node) => node.getAttribute('aria-selected')).indexOf('true')`)
+    const press = async (keyCode) => { win.webContents.sendInputEvent({ type: 'keyDown', keyCode }); await wait(60); return marked() }
+    mouse('mouseMove', 700, 300, false)
+    await run(`$('input').focus(); $('input').value = '@'; $('input').dispatchEvent(new Event('input'))`)
+    await wait(60)
+    const seen = { count: await run(`return $('picker').children.length`), first: await marked(), under: [] }
+    for (const i of [2, 0, 1]) {
+      const at = await middle(`$('picker').children[${i}]`)
+      mouse('mouseMove', at.x, at.y, false)
+      await wait(80)
+      seen.under.push(await marked())
+    }
+    await shot('mention')
+    mouse('mouseMove', 700, 300, false)
+    await wait(80)
+    seen.away = await marked()
+    seen.enter = await press('Enter')
+    seen.down = await press('Down')
+    seen.up = [await press('Up'), await press('Up')]
+    await press('Down')
+    await press('Enter')
+    seen.value = await run(`const value = $('input').value; $('input').value = ''; $('input').dispatchEvent(new Event('input')); return value`)
+    return seen
+  })
   await play('one button for the details', async () => {
     const at = await middle(`$('panel-toggle')`)
     mouse('mouseMove', at.x, at.y, false)
@@ -137,6 +164,53 @@ app.whenReady().then(async () => {
     }
     return { off, states }
   })
+  // Two rooms, one of them pinned, change places; once with words and once as icons.
+  for (const how of ['with words', 'as icons']) await play('rooms change places ' + how, async () => {
+    if (how === 'as icons') { await run(`key('rail').click()`); await wait(700) }
+    const before = await ids('rooms')
+    const from = await middle(`document.querySelector('li[data-id="${before[1]}"]')`)
+    const to = await middle(`document.querySelector('li[data-id="${before[0]}"]')`)
+    const x = { ...from, x: 28 }
+    await drag(x, to.y - 6)
+    await shot(how === 'as icons' ? 'drag-rail' : 'drag-room')
+    mouse('mouseUp', x.x, to.y - 6)
+    await wait(700)
+    return { before, after: await ids('rooms'), idle: await run('return idle()') }
+  })
+  await play('a group dragged as icons', async () => {
+    const before = await ids('groups')
+    const from = await middle(`document.querySelector('[data-id="direct"] .desk-fold__name')`)
+    const to = await middle(`document.querySelector('[data-sort="groups"][data-id="rooms"]')`)
+    await drag({ ...from, x: 28 }, to.top + 4)
+    await shot('drag-rail-group')
+    mouse('mouseUp', 28, to.top + 4)
+    await wait(700)
+    const after = await ids('groups')
+    await run(`key('rail').click()`)
+    await wait(700)
+    return { before, after, lifted: await run(`return document.querySelectorAll('.is-lifted, .is-sorting, .is-dragging').length`), idle: await run('return idle()') }
+  })
+  await step('groups closed and opened', `const out = []; for (const name of ['rooms', 'inner', 'direct', 'members', 'archived']) { const group = () => document.querySelector('[data-sort="groups"][data-id="' + name + '"]'); const next = () => group().nextElementSibling; const open = () => Boolean(group().querySelector('.desk-list')); const was = open(); const go = () => key('f:' + name).click(); const turn = async () => (next() ? (await record(() => next().getBoundingClientRect().top, 600, noise(async () => go()))).biggestStep : (go(), await wait(700), 0)); const first = await turn(); const then = open(); const second = await turn(); out.push({ name, was, then, back: open(), step: Math.max(first, second) }) } return { groups: out, off: pickOff(), focus: document.activeElement?.dataset.key, sorting: document.querySelectorAll('.is-sorting').length, idle: idle() }`)
+  await step('a chosen room moves with its group', `key('s:room_trip').click(); await wait(400); key('f:members').scrollIntoView({ block: 'nearest' }); const seen = []; const place = () => { const item = key('s:room_trip').getBoundingClientRect(); const pick = $('pick').getBoundingClientRect(); seen.push(getComputedStyle($('pick')).visibility === 'hidden' ? 0 : Math.abs(pick.top - item.top)) }; let on = true; const frame = () => { if (!on) return; place(); requestAnimationFrame(frame) }; frame(); key('f:direct').click(); await wait(150); key('f:direct').click(); await wait(600); on = false; key('s:lobby').click(); await wait(400); return { worst: Math.max(...seen), idle: idle() }`)
+  await step('something new in a closed group', `key('f:direct').click(); await wait(400); demo.arrive('direct_claude', 1); await wait(200); const said = Boolean(key('f:direct').querySelector('.desk-dot')); return { said, idle: idle() }`)
+  await shot('closed-group')
+  await step('every dot beside the icons', `key('f:inner').scrollIntoView({ block: 'nearest' }); key('rail').click(); await wait(700); return [...document.querySelectorAll('#nav .desk-alert')].map((node) => { const box = node.getBoundingClientRect(); const x = box.left + box.width / 2; return { of: node.parentElement.textContent.slice(0, 6), left: box.left, right: box.right, edge: $('nav-column').getBoundingClientRect().right, seen: getComputedStyle(node).opacity === '1' } })`)
+  await shot('closed-group-rail')
+  await play('a heading under the pointer', async () => {
+    const colour = () => run(`return getComputedStyle(key('f:members').closest('.desk-nav__head'), '::before').backgroundColor`)
+    await run(`key('rail').click()`)
+    await wait(700)
+    const at = await middle(`key('f:members')`)
+    mouse('mouseMove', 700, 300, false)
+    await wait(80)
+    const before = await colour()
+    mouse('mouseMove', at.x, at.y, false)
+    await wait(80)
+    const under = await colour()
+    await shot('heading')
+    return { before, under }
+  })
+  await step('opened again', `key('f:direct').click(); await wait(500); return { idle: idle() }`)
   await play('an entry dragged down', async () => {
     const before = await ids('members')
     const from = await middle(`document.querySelector('li[data-id="${before[0]}"]')`)
@@ -173,11 +247,15 @@ app.whenReady().then(async () => {
   })
   await step('moved by keys', `const list = () => [...document.querySelectorAll('li[data-sort="members"]')].map((node) => node.dataset.id); const before = list(); key('m:' + before[0]).focus(); document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true })); await wait(700); return { before, after: list(), focus: document.activeElement.dataset.key, idle: idle() }`)
   await play('the order after a restart', async () => {
-    const was = [await ids('groups'), await ids('members')]
+    const folds = () => run(`return [...document.querySelectorAll('.desk-fold')].map((node) => node.getAttribute('aria-expanded'))`)
+    await run(`key('f:rooms').click(); key('f:archived').click()`)
+    await wait(700)
+    const was = [await ids('groups'), await ids('members'), await folds()]
     await win.loadURL(url)
     await wait(1200)
-    return { was, now: [await ids('groups'), await ids('members')] }
+    return { was, now: [await ids('groups'), await ids('members'), await folds()] }
   })
+  await step('groups as before', `key('f:rooms').click(); key('f:archived').click(); await wait(700); return { idle: idle() }`)
   await step('directory turned back five times', `const seen = await record(() => $('nav-column').getBoundingClientRect().right, 800, noise(async () => { for (let i = 0; i < 5; i += 1) { key('rail').click(); await wait(110) } })); return { ...seen, rail: $('nav-column').classList.contains('is-rail'), idle: idle() }`)
   await step('panel beside the folded directory', `key('m:mem_gpt').click(); await wait(700); return 'open'`)
   await shot('fold-panel')
@@ -189,6 +267,7 @@ app.whenReady().then(async () => {
   await shot('away')
   await step('long outage', `await wait(6200); return { door: document.querySelector('.space-mark').className, moving: idle() }`)
   await step('back', `demo.link('ready'); await wait(100); const door = document.querySelector('.space-mark').className; await wait(900); return { door, later: document.querySelector('.space-mark').className, banners: document.querySelectorAll('.notice-card').length, waiting: document.querySelectorAll('.desk-pending').length }`)
+  await step('the light', `const lamp = () => getComputedStyle(document.querySelector('.desk-light')).backgroundColor; const seen = {}; for (const state of ['connecting', 'stopped', 'ready']) { demo.link(state); await wait(400); seen[state] = [lamp(), $('core-text').textContent] } await wait(900); return seen`)
   await step('core stopped', `demo.link('stopped'); await wait(700); const out = { door: document.querySelector('.space-mark').className, moving: idle(), banner: $('notices').textContent }; demo.link('ready'); await wait(900); return out`)
   await step('inbox', `key('inbox').click(); await wait(200); demo.ask('新来的一项'); await wait(30); const entering = idle(); await wait(500); const order = [...document.querySelectorAll('#view .desk-card h3')].map((node) => node.textContent); demo.done('i1'); await wait(60); const mid = { ghosts: document.querySelectorAll('[inert][aria-hidden]').length, guarded: $('view').style.pointerEvents }; await wait(600); return { entering, order, mid, after: { cards: document.querySelectorAll('#view .desk-card').length, ghosts: document.querySelectorAll('[inert][aria-hidden]').length, guarded: $('view').style.pointerEvents, idle: idle() } }`)
   await step('news on another page', `demo.arrive('direct_claude', 1); key('s:lobby').click(); await wait(300); key('inbox').click(); await wait(400); demo.arrive('lobby', 1); await wait(60); const first = idle(); demo.arrive('lobby', 1); await wait(700); const then = idle(); return { first, then }`)
@@ -224,7 +303,17 @@ app.whenReady().then(async () => {
   if (!calm) for (const name of ['six sent fast', 'one sent', 'selection', 'panel opens', 'panel turned back eight times']) must(name + ' without a jump', seen[name]?.biggestStep < 40)
   for (const [name, value] of Object.entries(seen)) if (name.startsWith('words while')) must(name + ': nothing jumps or is wrapped anew', value.resized < 1 && value.sunk < 1 && value.moved > 50 && (calm || value.step < 40))
   must('icons stay where they are', seen['words while the directory should fold']?.icons < 1)
-  must('the titles stay beside the icons', seen['titles beside the icons']?.length >= 3 && seen['titles beside the icons'].every((title) => title.seen && title.right < 54 && title.height < 24))
+  const at = seen['who is marked after @']
+  must('the mark after @ follows the pointer', at && at.first === -1 && at.under.join() === '2,0,1' && at.away === -1)
+  must('the mark after @ follows the keys', at && at.enter === 0 && at.down === 1 && at.up.join() === [0, at.count - 1].join() && /^@\S.* $/.test(at.value))
+  must('everything in the folded directory is in the middle', seen['everything in the middle']?.length > 12 && seen['everything in the middle'].every((each) => Math.abs(each.middle - 28) < 0.6 && each.right < 55))
+  for (const how of ['with words', 'as icons']) must('rooms change places ' + how, seen['rooms change places ' + how]?.after.join() === seen['rooms change places ' + how]?.before.toReversed().join())
+  must('a group moves as icons', seen['a group dragged as icons']?.after[0] === 'direct' && seen['a group dragged as icons'].lifted === 0)
+  must('every group closes and opens', seen['groups closed and opened']?.groups.length === 5 && seen['groups closed and opened'].groups.every((each) => each.then !== each.was && each.back === each.was && (calm || each.step < 40)) && seen['groups closed and opened'].off < 1 && !seen['groups closed and opened'].sorting)
+  must('the chosen room keeps its background', seen['a chosen room moves with its group']?.worst < 1)
+  must('no dot is cut off', seen['every dot beside the icons']?.some((dot) => dot.of === '私聊') && seen['every dot beside the icons'].every((dot) => dot.seen && dot.left > 8 && dot.right <= dot.edge - 1))
+  must('a heading is lit under the pointer', seen['a heading under the pointer'] && seen['a heading under the pointer'].before !== seen['a heading under the pointer'].under)
+  must('a closed group says something is new', seen['something new in a closed group']?.said)
   const toggled = seen['one button for the details']
   must('the details button stays under the pointer', toggled?.off < 0.5 && toggled.states.join() === 'true,false,true,false,true,false')
   const entry = seen['an entry dragged down']
@@ -237,6 +326,7 @@ app.whenReady().then(async () => {
   for (const name of ['settings come out', 'settings go back']) must(name + ' at their entry', seen[name] && (calm || (seen[name].width < 260 && seen[name].away < 160)) && seen[name].widest < 760)
   must('settings keep the focus', seen['settings come out']?.focus === 'dialog-close' && seen['settings come out'].behind && seen['settings go back']?.focus === 'settings' && seen['settings go back'].hidden && !seen['settings go back'].behind)
   must('a short dropout shows nothing', seen['dropout of 200 ms']?.door.length === 1)
+  must('the light has a colour and words for each state', seen['the light'] && new Set(Object.values(seen['the light']).map(([colour]) => colour)).size === 3 && new Set(Object.values(seen['the light']).map(([, words]) => words)).size === 3)
   must('the door stops breathing', seen['long outage']?.door.includes('is-ajar') && seen['long outage'].moving === 0)
   must('a failed switch goes back and says so', seen.switch?.checked === false && seen.switch.after === 2 && Boolean(seen.switch.words))
   fs.writeFileSync(path.join(OUT, `motion${calm ? '-calm' : ''}.json`), JSON.stringify(report, null, 2))

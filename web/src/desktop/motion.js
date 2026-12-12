@@ -32,6 +32,7 @@ export function stop(key) {
   place(run.node, rest)
 }
 
+export const running = (key) => runs.has(key)
 export const offset = (key) => (runs.has(key) ? now(runs.get(key)).place : rest)
 
 // Puts a node somewhere without any motion.

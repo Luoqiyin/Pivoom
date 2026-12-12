@@ -1,6 +1,6 @@
 // Dragging entries and whole groups of the directory into another order. The one that is held follows the pointer, the
 // others make way, and on release it settles into the gap. The page must not redraw the list while busy() is true.
-// Markup: every movable node has data-sort (its list), data-id and data-motion; data-zone, if any, limits where to.
+// Markup: every movable node has data-sort (its list), data-id and data-motion.
 import * as motion from './motion.js'
 
 const START = 5 // px before a press becomes a drag
@@ -17,18 +17,41 @@ export function sortable(nav, { enabled, commit }) {
   const scroller = nav.parentElement
   let held = null
 
-  const peers = (unit) => [...unit.parentElement.children].filter((node) => node.dataset.sort === unit.dataset.sort && node.dataset.zone === unit.dataset.zone)
+  const peers = (unit) => [...unit.parentElement.children].filter((node) => node.dataset.sort === unit.dataset.sort)
   const unitAt = (target) => {
     const entry = target.closest('li[data-sort]')
     if (entry) return entry
-    const head = target.closest('.desk-nav__head, .desk-fold')
+    const head = target.closest('.desk-nav__head')
     return head && !target.closest('.desk-link') ? head.closest('[data-sort]') : null
+  }
+
+  // is-sorting lasts until the last node has come to rest; meanwhile the chosen entry carries its own background.
+  let placing = false
+  function rested() {
+    if (!placing && !held?.on && ![...nav.querySelectorAll('[data-sort]')].some((node) => motion.running(node.dataset.motion))) nav.classList.remove('is-sorting')
+  }
+
+  // A change that makes groups taller or shorter: the others slide from where they were.
+  function glide(change) {
+    const before = [...nav.querySelectorAll('[data-sort="groups"]')].map((node) => [node.dataset.motion, topIn(nav, node)])
+    change()
+    placing = true
+    nav.classList.add('is-sorting')
+    for (const [key, top] of before) {
+      const node = nav.querySelector(`[data-motion="${CSS.escape(key)}"]`)
+      const y = node ? top - topIn(nav, node) : 0
+      if (y) motion.to(key, node, {}, { shift: { y }, done: rested })
+    }
+    placing = false
+    rested()
   }
 
   // Puts the list in its new order and lets every node slide from where it was seen last.
   function settle(units, ids, lifted) {
     const before = units.map((unit) => ({ ...unit, key: unit.node.dataset.motion }))
     commit(units[0].node.dataset.sort, ids)
+    placing = true
+    nav.classList.add('is-sorting')
     for (const { key, top, y } of before) {
       const node = nav.querySelector(`[data-motion="${CSS.escape(key)}"]`)
       if (!node) continue
@@ -37,9 +60,11 @@ export function sortable(nav, { enabled, commit }) {
       motion.to(key, node, {}, {
         from: { y },
         shift: { y: top - topIn(nav, node) },
-        done: mine ? () => { nav.querySelector('.is-lifted')?.classList.remove('is-lifted'); if (!held?.on) nav.classList.remove('is-sorting') } : undefined,
+        done: () => { if (mine) nav.querySelector('.is-lifted')?.classList.remove('is-lifted'); rested() },
       })
     }
+    placing = false
+    rested()
   }
 
   const measure = (nodes) => nodes.map((node) => ({ node, top: topIn(nav, node), height: node.offsetHeight, y: 0 }))
@@ -144,5 +169,5 @@ export function sortable(nav, { enabled, commit }) {
     settle(units, ids, unit.dataset.motion)
   })
 
-  return { busy: () => Boolean(held?.on) }
+  return { busy: () => Boolean(held?.on), glide }
 }

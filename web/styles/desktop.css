@@ -20,9 +20,9 @@
 .desk-nav { position: absolute; inset: 0 auto 0 0; z-index: 38; width: 232px; overflow: clip; transition: --labels var(--motion-micro) linear; background: var(--bg-subtle); border-right: 1px solid var(--border-hairline); }
 .desk-nav__inner { display: flex; flex-direction: column; height: 100%; }
 .with-rail .desk-nav { --labels: 0; }
-.desk-brand strong, .desk-filter, .desk-nav__head .desk-link, .desk-fold__more, .desk-nav .desk-note, .desk-core, .desk-nav .desk-item__name, .desk-nav .desk-item__state, .desk-nav .desk-badge, .desk-nav .desk-dot, .desk-sign { opacity: var(--labels); }
+.desk-brand strong, .desk-filter, .desk-nav__head .desk-link, .desk-fold__more, .desk-nav .desk-note, .desk-core__text, .desk-nav .desk-item__name, .desk-nav .desk-item__state, .desk-nav .desk-badge, .desk-nav .desk-dot, .desk-sign { opacity: var(--labels); }
 .desk-nav .desk-tile, .desk-nav .desk-alert { opacity: calc(1 - var(--labels)); }
-.is-rail .desk-filter, .is-rail .desk-nav__head .desk-link { visibility: hidden; }
+.is-rail .desk-filter, .is-rail .desk-nav__head .desk-link, .is-rail .desk-fold__more { visibility: hidden; }
 .is-rail .desk-item { width: 40px; }
 .desk-brand { display: flex; align-items: center; gap: 10px; padding: 14px 16px 10px 10px; font-size: 16px; }
 .desk-filter { margin: 0 12px 8px; }
@@ -31,13 +31,15 @@
 #nav > .desk-note { padding: 4px 8px; }
 /* The selection is one block that slides; the items above it only change their weight. */
 .desk-pick { position: absolute; left: 8px; width: calc(40px + (100% - 56px) * var(--labels)); border-radius: var(--radius-sm); background: var(--bg-surface); box-shadow: var(--shadow-xs); }
-.desk-nav__head { display: flex; align-items: baseline; justify-content: space-between; padding: 14px 4px 2px 8px; }
+.desk-nav__head { position: relative; isolation: isolate; display: flex; align-items: center; margin-top: 10px; padding-right: 4px; }
+.desk-nav__head::before, .desk-group.is-lifted::before { content: ""; position: absolute; inset: 0 auto 0 0; z-index: -1; width: calc(40px + (100% - 40px) * var(--labels)); border-radius: var(--radius-sm); }
+.desk-nav__head:hover::before { background: var(--bg-elevated); }
 /* A group is one piece when it is dragged, margins and all. */
-.desk-group { display: flow-root; }
-.desk-nav__title { margin: 0; white-space: nowrap; font-size: 12px; font-weight: 500; color: var(--ink-muted); }
+.desk-group { position: relative; isolation: isolate; display: flow-root; }
+.desk-nav__title { flex: 1; min-width: 0; margin: 0; white-space: nowrap; font-size: 12px; font-weight: 500; color: var(--ink-muted); }
 .desk-nav__foot { padding: 6px 8px 0; border-top: 1px solid var(--border-hairline); }
 .desk-list { list-style: none; margin: 0; padding: 0; }
-.desk-item { position: relative; isolation: isolate; display: flex; align-items: center; gap: 8px; width: 100%; min-height: 34px; padding: 5px 8px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ink-primary); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.desk-item { position: relative; isolation: isolate; display: flex; align-items: center; gap: 8px; width: 100%; min-height: 34px; padding: 5px 8px 5px 9px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ink-primary); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
 .desk-item::before { content: ""; position: absolute; inset: 0 auto 0 0; z-index: -1; width: calc(40px + (100% - 40px) * var(--labels)); border-radius: var(--radius-sm); }
 .desk-item:hover::before { background: var(--bg-elevated); }
 .desk-item[aria-current="true"]::before { background: var(--bg-surface); box-shadow: var(--shadow-xs); }
@@ -46,15 +48,14 @@
 .is-sorting .desk-item--main[aria-current="true"]::before { background: var(--bg-surface); box-shadow: var(--shadow-xs); }
 .desk-nav__scroll:has(> .is-sorting) .desk-pick { visibility: hidden; }
 .is-lifted { position: relative; z-index: 2; }
-li.is-lifted .desk-item::before, .desk-group.is-lifted { background: var(--bg-surface); box-shadow: 0 6px 20px rgba(29, 32, 36, 0.16); }
-.desk-group.is-lifted { border-radius: var(--radius-sm); }
+li.is-lifted .desk-item::before, .desk-group.is-lifted::before { background: var(--bg-surface); box-shadow: 0 6px 20px rgba(29, 32, 36, 0.16); }
 .is-dragging, .is-dragging * { cursor: grabbing !important; user-select: none; -webkit-user-select: none; }
 .desk-item--strong .desk-item__name, .desk-item[aria-current="true"] .desk-item__name { font-weight: 600; }
 .desk-item__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .desk-item__state { flex-shrink: 0; white-space: nowrap; font-size: 12px; color: var(--ink-secondary); }
 /* As icons, a room shows the first character of its name, and a count becomes a dot on the icon. */
-.desk-tile { position: absolute; left: 8px; top: calc(50% - 11px); pointer-events: none; }
-.desk-alert { position: absolute; left: 25px; top: 4px; width: 9px; height: 9px; border: 1.5px solid var(--bg-subtle); border-radius: 50%; background: var(--ink-primary); pointer-events: none; }
+.desk-tile { position: absolute; left: 9px; top: calc(50% - 11px); pointer-events: none; }
+.desk-alert { position: absolute; left: 26px; top: 4px; width: 9px; height: 9px; border: 1.5px solid var(--bg-subtle); border-radius: 50%; background: var(--ink-primary); pointer-events: none; }
 .desk-alert--quiet { background: var(--ink-muted); }
 .desk-side { display: inline-block; width: 15px; height: 12px; border: 1.5px solid currentColor; border-left-width: 5px; border-radius: 3px; vertical-align: -1px; }
 .desk-side--right { border-left-width: 1.5px; border-right-width: 5px; }
@@ -64,8 +65,21 @@ li.is-lifted .desk-item::before, .desk-group.is-lifted { background: var(--bg-su
 .desk-mark { width: 22px; flex-shrink: 0; text-align: center; color: var(--ink-muted); }
 .desk-badge { min-width: 19px; padding: 0 5px; border-radius: 10px; background: var(--ink-primary); color: var(--bg-surface); font-size: 12px; line-height: 19px; text-align: center; }
 .desk-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ink-muted); }
-.desk-fold { display: block; white-space: nowrap; width: 100%; margin-top: 10px; padding: 5px 8px; border: 0; background: none; color: var(--ink-secondary); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
-.desk-core { padding: 8px; font-size: 12px; color: var(--ink-secondary); }
+.desk-fold { display: flex; align-items: center; gap: 6px; width: 100%; height: 30px; padding: 0 8px 0 9px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink-secondary); font: inherit; white-space: nowrap; text-align: left; cursor: pointer; }
+/* As icons, the words move under the middle of the icons, however long they are. */
+.desk-fold__name { position: relative; line-height: 16px; transform: translateX(calc((1 - var(--labels)) * (11px - 50%))); }
+.desk-fold__more { display: flex; align-items: center; gap: 4px; color: var(--ink-muted); }
+.desk-fold__arrow { line-height: 1; }
+.desk-fold[aria-expanded="false"] .desk-fold__arrow { transform: rotate(-90deg); }
+.desk-fold .desk-dot { margin-left: auto; }
+.desk-fold .desk-alert { left: calc(100% - 1px); top: -5px; }
+.desk-core { display: flex; gap: 15px; padding: 8px 8px 10px 16px; font-size: 12px; line-height: 18px; color: var(--ink-secondary); }
+/* 状态灯：绿色运行中，橙色正在连，红色停了；旁边总有文字说明 */
+.desk-light { flex-shrink: 0; width: 8px; height: 8px; margin-top: 5px; border-radius: 50%; background: #d68a1c; transition: background-color var(--motion-micro) linear; }
+.desk-core[data-state="ready"] .desk-light { background: #2f9d6c; }
+.desk-core[data-state="stopped"] .desk-light { background: #c8463d; }
+.is-rail .desk-core { height: 36px; overflow: hidden; }
+.is-rail .desk-core__text { white-space: nowrap; }
 
 /* 中间 */
 .desk .chat-stage { position: relative; height: 100%; margin-left: 56px; }
@@ -198,7 +212,7 @@ li.is-lifted .desk-item::before, .desk-group.is-lifted { background: var(--bg-su
   .desk .is-opening .door-leaf, .desk .is-connecting .door-leaf { animation: none; }
   .desk .is-connecting .door-leaf { transform: scaleX(0.84); }
   .desk-flash::after { animation-timing-function: steps(1, end); }
-  .desk-nav { transition: none; }
+  .desk-nav, .desk-light { transition: none; }
 }
 
 @media (min-width: 1180px) {
