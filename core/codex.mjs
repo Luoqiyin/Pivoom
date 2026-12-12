@@ -2,31 +2,10 @@ import { setTimeout as wait } from 'node:timers/promises'
 import { randomUUID } from 'node:crypto'
 import { realpathSync } from 'node:fs'
 import { LocalRpc } from './local-rpc.mjs'
+import { approval } from './codex-approval.mjs'
 
 const input = text => [{ type:'text', text, text_elements:[] }]
 const final = item => item.type === 'agentMessage' && item.phase === 'final_answer'
-const options = [{kind:'allow_once',optionId:'accept'},{kind:'reject_once',optionId:'decline'}]
-
-function approval(method, p, change) {
-  const tool = { toolCallId:p.itemId, kind:'unknown', title:p.reason || '请在 Codex 核对' }
-  if (method === 'item/commandExecution/requestApproval') {
-    tool.kind = p.networkApprovalContext ? 'network' : 'execute'
-    tool.title = p.command ?? tool.title
-  } else if (method === 'item/fileChange/requestApproval' && change?.length && !p.grantRoot) {
-    tool.locations = change.map(c=>({path:c.path}))
-    tool.kind = change.every(c=>c.kind?.type === 'add' ||
-      (c.kind?.type === 'update' && !c.kind.move_path)) ? 'edit' : 'file_change'
-  } else if (method === 'item/permissions/requestApproval') {
-    const {network,fileSystem} = p.permissions ?? {}
-    if (network?.enabled) tool.kind = 'network'
-    else if (fileSystem?.read?.length && !fileSystem.write?.length && !fileSystem.entries?.length) {
-      tool.kind = 'read'
-      tool.locations = fileSystem.read.map(path=>({path}))
-    }
-  }
-  return { toolCall:tool, options:options.filter(o=>!p.availableDecisions || p.availableDecisions.includes(o.optionId)) }
-}
-
 // One app-server owns one explicitly selected, idle, exclusive thread. No
 // thread discovery, global queue drain, thread creation or config overrides.
 export class CodexClient extends LocalRpc {
@@ -174,15 +153,17 @@ export class CodexClient extends LocalRpc {
 
   async decide(a,method,p,id) {
     let yes = false
+    let grant
     try {
       if (a && p.threadId === this.threadId && p.turnId === await a.started.promise && a === this.active) {
-        const request = approval(method,p,a.changes.get(p.itemId))
-        yes = await this.callbacks.permission(request) === 'accept' && this.active === a
+        const { request, permissions } = approval(method,p,a.changes.get(p.itemId))
+        grant = permissions
+        yes = await this.callbacks.permission(request) === 'accept' && this.active === a && !a.finished
       }
     } catch { yes = false }
     if (this.dead) return
     const result = method === 'item/permissions/requestApproval'
-      ? { permissions:yes ? Object.fromEntries(Object.entries(p.permissions).filter(([,v])=>v != null)) : {}, scope:'turn' }
+      ? { permissions:yes ? grant : {}, scope:'turn' }
       : { decision: yes ? 'accept' : 'decline' }
     this.send({id,result})
   }

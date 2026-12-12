@@ -16,9 +16,9 @@ async function until(check) {
   assert.fail('dispatch did not converge')
 }
 
-async function fixture(t, routing = []) {
+async function fixture(t, routing = [], ids = ['a','b'], tweak = b => b) {
   const root = mkdtempSync(join(tmpdir(),'pivoom-dispatch-'))
-  const bindings = ['a','b'].map(member_id => ({
+  const bindings = ids.map(member_id => tweak({
     platform:member_id==='a'?'agy':'codex',member_id, space_id:'lobby', display_name:member_id, domain:'cli', purpose:'chat', exclusive:true,
     binding_rev:1, policy_rev:1, session_ref:'fake-'+member_id, cwd:root, executable:join(root,'not-used'),
     expires_at:new Date(Date.now()+600000).toISOString(),
@@ -245,6 +245,7 @@ test('all online members busy: queue one duty batch, keep others passive and quo
   const duty = message.deliveries.filter(d=>d.mode==='duty')
   assert.equal(duty.length,1)
   assert.equal(duty[0].state,'queued')
+  assert.equal(duty[0].wake,'conversation')
   assert.equal(duty[0].attempt_id,null)
   const other = message.deliveries.find(d=>d.mode==='summary')
   assert.equal(other.wake,null)
@@ -271,4 +272,67 @@ test('exclude unavailable members from busy duty and leave deliveries empty when
   const offline = await f.send('先留一条')
   assert.deepEqual(offline.message.deliveries,[])
   assert.equal((await f.snapshot()).at(-1).body,'先留一条')
+})
+test('conversation follows a single busy recipient and the active source before an idle bystander',async t=>{
+  for (const ids of [['a'],['a','b']]) {
+    const f = await fixture(t,[],ids)
+    const { message } = await f.send('第一句',['a'])
+    await until(()=>f.calls.length===1)
+    const extra = await f.send('还有一句')
+    const quoted = await f.req('/lobby/messages',{client_request_id:'quoted',body:'补充',reply_to_message_id:message.message_id})
+    for(const m of [extra.message,quoted.message]) {
+      assert.deepEqual(m.deliveries.filter(d=>d.wake).map(d=>[d.member_id,d.wake]),[['a','conversation']])
+    }
+    await sleep(120)
+    assert.equal(f.calls.length,1)
+    f.calls[0].finish('收到')
+    await until(()=>f.calls.length===2)
+    assert.equal(f.calls[1].binding.member_id,'a')
+    assert.deepEqual(f.calls[1].input.messages.map(m=>m.text),['还有一句','补充'])
+  }
+})
+
+test('paused member receives only new queued messages after restart and explicit resume',async t=>{
+  const f = await fixture(t,[],['a'])
+  await f.send('停下这一件')
+  await until(()=>f.calls.length===1)
+  const attempt_id = f.calls[0].attempt
+  await f.command({type:'control',action:'stop_now',attempt_id})
+  f.calls[0].finish()
+  await until(async()=> (await f.view()).members[0].state==='paused')
+  const queued = await f.send('恢复后看这个')
+  assert.equal(queued.message.deliveries[0].wake,'conversation')
+  assert.equal(queued.message.deliveries[0].state,'queued')
+  await f.restart()
+  await sleep(120)
+  assert.equal(f.calls.length,1)
+  await f.command({type:'control',action:'resume',attempt_id})
+  await until(()=>f.calls.length===2)
+  assert.deepEqual(f.calls[1].input.messages.map(m=>m.text),['恢复后看这个'])
+  assert.notEqual(f.calls[1].attempt,attempt_id)
+})
+
+test('reply mentions match the longest roster name before Chinese prose, even with empty structured mentions',async t=>{
+  const names = {a:'甲',b:'乙',c:'乙方',d:'Bob',e:'Bob2'}
+  const f = await fixture(t,[],Object.keys(names), b=>({...b,display_name:names[b.member_id]}))
+  await f.send('开始',['a'])
+  await until(()=>f.calls.length===1)
+  f.calls[0].finish('请@乙方确认，@Bob2你看，@Bob_1 @Bob3 @BobX @b_extra')
+  await until(()=>f.calls.length===3)
+  assert.deepEqual(f.calls.slice(1).map(c=>c.binding.member_id),['c','e'])
+  assert.deepEqual((await f.snapshot()).at(-1).mentioned_member_ids,['c','e'])
+})
+
+test('an expired configured mention persists with no grant, no delivery and no fallback invitation',async t=>{
+  const f = await fixture(t,[],['a','b'],b=>b.member_id==='b'?{...b,expires_at:new Date(0).toISOString()}:b)
+  const {message} = await f.send('这条保留',['b'],'expired')
+  assert.equal(message.status,'posted')
+  assert.deepEqual(message.mentioned_member_ids,['b'])
+  assert.ok(!message.deliveries.some(d=>d.member_id==='b'||d.wake))
+  assert.ok((await f.send('这条保留',['b'],'expired')).deduplicated)
+  await assert.rejects(f.send('未知成员',['unknown']),/not_found/)
+  assert.equal((await f.snapshot()).length,1)
+  assert.equal((await f.view()).members.find(m=>m.member_id==='b').reason,'expired')
+  await sleep(130)
+  assert.equal(f.calls.length,0)
 })

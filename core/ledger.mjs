@@ -136,7 +136,11 @@ export class Ledger {
         if (input.quote && !this.#messages(id).has(input.quote)) throw missing()
         const audience = db.prepare('SELECT member_id FROM grants WHERE space_id=? AND can_read=1')
           .all(id).map(g => g.member_id)
-        if (input.mentions.some(m => !audience.includes(m) || m === operator)) throw missing()
+        // An expired binding visible in this lobby can be named even before
+        // its first successful install. Keep the reference, never add a grant.
+        const expired = id === 'lobby' && input.mentions.length
+          ? this.dispatch.members(id).filter(m=>m.reason==='expired').map(m=>m.member_id) : []
+        if (input.mentions.some(m => m === operator || (!audience.includes(m) && !expired.includes(m)))) throw missing()
         const name = db.prepare('SELECT display_name FROM members WHERE member_id=?').get(operator).display_name
         result = { ...request, message_id: key, body: input.body, author_id: operator, author_name: name,
           mentioned_member_ids: input.mentions, reply_to_message_id: input.quote, status: 'local_only' }
