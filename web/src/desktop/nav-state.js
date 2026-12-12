@@ -57,3 +57,32 @@ export class NavStack {
     return this.#items.length
   }
 }
+
+export function buildSnippet(text, query, contextBefore = 8) {
+  const clean = String(text || '').replace(/\s+/g, ' ').trim()
+  const q = String(query || '').trim()
+  if (!q) return { before: clean, match: '', after: '' }
+  const idx = clean.toLowerCase().indexOf(q.toLowerCase())
+  if (idx < 0) return { before: clean, match: '', after: '' }
+  const start = Math.max(0, idx - contextBefore)
+  const prefix = start > 0 ? '…' : ''
+  return {
+    before: prefix + clean.slice(start, idx),
+    match: clean.slice(idx, idx + q.length),
+    after: clean.slice(idx + q.length),
+  }
+}
+
+export function normalizeMenuItems(items) {
+  const out = []
+  for (const item of items || []) {
+    if (!item) continue
+    if (item === '---') {
+      if (out.length && out[out.length - 1] !== '---') out.push('---')
+    } else {
+      out.push(item)
+    }
+  }
+  while (out.length && out[out.length - 1] === '---') out.pop()
+  return out
+}

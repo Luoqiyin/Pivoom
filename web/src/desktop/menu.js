@@ -1,0 +1,135 @@
+// Lightweight context menu & popover controller. Appears directly with no added motion,
+// stays within the viewport, and never intercepts native menus on inputs or text selections.
+import { el } from './dom.js'
+import { normalizeMenuItems } from './nav-state.js'
+
+let active = null
+
+export function shouldSkipContextMenu(event) {
+  const target = event?.target
+  if (target?.closest?.('input, textarea, [contenteditable="true"]')) return true
+  const selected = window.getSelection?.()?.toString?.() || ''
+  return selected.trim().length > 0
+}
+
+export function closeMenu(restoreFocus = false) {
+  if (!active) return false
+  const { node, opener, cleanup } = active
+  active = null
+  cleanup()
+  node.remove()
+  if (restoreFocus && opener?.isConnected) opener.focus({ preventScroll: true })
+  return true
+}
+
+export function isMenuOpen() {
+  return Boolean(active)
+}
+
+export function openMenu({ x, y, anchor, items, opener = null, label = '操作菜单' }) {
+  closeMenu(false)
+  const list = normalizeMenuItems(items)
+  if (!list.length) return false
+
+  const buttons = []
+  const node = el('div', {
+    className: 'desk-popmenu',
+    role: 'menu',
+    'aria-label': label,
+    tabIndex: -1,
+  }, list.map((entry) => {
+    if (entry === '---') return el('div', { className: 'desk-popmenu__sep', role: 'separator' })
+    const btn = el('button', {
+      type: 'button',
+      role: 'menuitem',
+      className: 'desk-popmenu__item' + (entry.danger ? ' desk-popmenu__item--danger' : ''),
+      onclick: () => {
+        closeMenu(false)
+        entry.action?.()
+      },
+    }, entry.label)
+    buttons.push(btn)
+    return btn
+  }))
+
+  document.body.append(node)
+
+  const pad = 8
+  const rect = node.getBoundingClientRect()
+  const vw = window.innerWidth
+  const vh = window.innerHeight
+  let left = x
+  let top = y
+  if (anchor) {
+    const box = anchor.getBoundingClientRect()
+    left = box.left
+    top = box.top - rect.height - 6
+    if (top < pad) top = box.bottom + 6
+  }
+  if (left + rect.width > vw - pad) left = Math.max(pad, vw - rect.width - pad)
+  if (top + rect.height > vh - pad) top = Math.max(pad, vh - rect.height - pad)
+  if (left < pad) left = pad
+  if (top < pad) top = pad
+  node.style.left = `${Math.round(left)}px`
+  node.style.top = `${Math.round(top)}px`
+
+  const onPointerDown = (event) => {
+    if (node.contains(event.target)) return
+    if (anchor && anchor.contains(event.target)) {
+      event.stopPropagation()
+      closeMenu(false)
+      return
+    }
+    closeMenu(false)
+  }
+  const onWheel = (event) => {
+    if (!node.contains(event.target)) closeMenu(false)
+  }
+  const onBlur = () => closeMenu(false)
+  const onResize = () => closeMenu(false)
+  const onKeyDown = (event) => {
+    if (event.isComposing || event.keyCode === 229) return
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      closeMenu(true)
+      return
+    }
+    if (!buttons.length) return
+    const current = buttons.indexOf(document.activeElement)
+    if (event.key === 'ArrowDown') {
+      event.preventDefault()
+      buttons[(current + 1) % buttons.length].focus()
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault()
+      buttons[(current <= 0 ? buttons.length : current) - 1].focus()
+    } else if (event.key === 'Home') {
+      event.preventDefault()
+      buttons[0].focus()
+    } else if (event.key === 'End') {
+      event.preventDefault()
+      buttons[buttons.length - 1].focus()
+    }
+  }
+
+  document.addEventListener('pointerdown', onPointerDown, true)
+  document.addEventListener('wheel', onWheel, { capture: true, passive: true })
+  window.addEventListener('blur', onBlur)
+  window.addEventListener('resize', onResize)
+  node.addEventListener('keydown', onKeyDown)
+
+  active = {
+    node,
+    opener,
+    cleanup() {
+      document.removeEventListener('pointerdown', onPointerDown, true)
+      document.removeEventListener('wheel', onWheel, true)
+      window.removeEventListener('blur', onBlur)
+      window.removeEventListener('resize', onResize)
+      node.removeEventListener('keydown', onKeyDown)
+    },
+  }
+
+  ;(buttons[0] || node).focus({ preventScroll: true })
+  return true
+}

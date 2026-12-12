@@ -12,7 +12,8 @@ import { panels, settingsView, views } from './panels.js'
 import { sortable, topIn } from './sorter.js'
 import { approvalCard, questionCard } from './cards.js'
 import { copyText, renderMarkdown, restoreMarkdownScroll, stripMarkdown } from './markdown.js'
-import { hasDraft, NavStack, ScrollMemory } from './nav-state.js'
+import { closeMenu, openMenu, shouldSkipContextMenu } from './menu.js'
+import { buildSnippet, hasDraft, NavStack, ScrollMemory } from './nav-state.js'
 import { UNSURE, besideText, coreText, deliveryRows, errorText, inboxItems, memberProblem, memberState, pausedAttempt, routeText, timeText } from './view.js'
 
 const core = window.desktop.core
@@ -477,8 +478,8 @@ function roomMark(space) {
   return [sign, tile]
 }
 
-function item({ label, lead, draft, state, badge, dot, current, onclick, key, main }) {
-  return el('li', {}, el('button', { type: 'button', className: 'desk-item' + (badge ? ' desk-item--strong' : '') + (main ? ' desk-item--main' : ''), onclick, data: { key }, title: rail ? [label, draft ? '草稿' : '', state].filter(Boolean).join(' · ') : '', 'aria-current': current ? 'true' : null },
+function item({ label, lead, draft, state, badge, dot, current, onclick, ondblclick, oncontextmenu, key, main }) {
+  return el('li', {}, el('button', { type: 'button', className: 'desk-item' + (badge ? ' desk-item--strong' : '') + (main ? ' desk-item--main' : ''), onclick, ondblclick, oncontextmenu, data: { key }, title: rail ? [label, draft ? '草稿' : '', state].filter(Boolean).join(' · ') : '', 'aria-current': current ? 'true' : null },
     lead,
     el('span', { className: 'desk-item__name' }, label),
     draft ? el('span', { className: 'desk-draft-tag' }, '草稿') : null,
@@ -488,7 +489,104 @@ function item({ label, lead, draft, state, badge, dot, current, onclick, key, ma
     badge ? el('span', { className: 'desk-badge', data: { motion: 'badge:' + key }, 'aria-label': `${badge} 条` }, String(badge)) : null))
 }
 
-const spaceItem = (space, lead) => item({ main: true, label: titleOf(space), lead, draft: spaceHasDraft(space.space_id), state: space.state === 'paused' ? '已暂停' : '', badge: space.unread, dot: !space.quiet && space.activity, current: ui.view === 'space' && space.space_id === ui.space, key: 's:' + space.space_id, onclick: () => openSpace(space.space_id) })
+const spaceItem = (space, lead) => item({ main: true, label: titleOf(space), lead, draft: spaceHasDraft(space.space_id), state: space.state === 'paused' ? '已暂停' : '', badge: space.unread, dot: !space.quiet && space.activity, current: ui.view === 'space' && space.space_id === ui.space, key: 's:' + space.space_id, onclick: () => openSpace(space.space_id), oncontextmenu: (event) => openSpaceMenu(space, event) })
+
+let memberClickTimer = null
+function onMemberClick(memberId, event) {
+  if (event.detail > 1) { clearTimeout(memberClickTimer); memberClickTimer = null; return }
+  if (event.detail === 0) return openPanel('member', memberId)
+  clearTimeout(memberClickTimer)
+  memberClickTimer = setTimeout(() => { memberClickTimer = null; openPanel('member', memberId) }, 210)
+}
+function onMemberDblClick(memberId) {
+  clearTimeout(memberClickTimer)
+  memberClickTimer = null
+  openDirect(memberId)
+}
+
+async function markSpaceRead(space) {
+  let lastId = space.space_id === ui.space && ui.messages.length ? ui.messages.at(-1).message_id : null
+  if (!lastId) {
+    const snap = await core.snapshot({ space_id: space.space_id })
+    if (snap.ok && snap.data.messages.length) lastId = snap.data.messages.at(-1).message_id
+  }
+  if (!lastId) return
+  await core.markRead({ space_id: space.space_id, message_id: lastId })
+  await load()
+}
+
+function openSpaceRename(spaceId) {
+  ui.panel = { kind: 'space', id: spaceId }
+  closeNav()
+  render()
+  const field = $('panel-body').querySelector('input[aria-label="房间名称"]')
+  if (field) { field.focus(); field.select() }
+}
+
+function openSpaceMenu(space, event) {
+  if (shouldSkipContextMenu(event)) return
+  event.preventDefault()
+  const opener = event.currentTarget
+  if (space.kind === 'lobby') {
+    return openMenu({ x: event.clientX, y: event.clientY, opener, label: '大厅操作', items: [
+      { label: '大厅详情与成员', action: () => openPanel('space', space.space_id) },
+    ] })
+  }
+  if (space.kind === 'direct') {
+    const peerId = space.member_ids?.[0]
+    return openMenu({ x: event.clientX, y: event.clientY, opener, label: '私聊操作', items: [
+      peerId ? { label: '查看对方资料', action: () => openPanel('member', peerId) } : null,
+      space.unread > 0 ? '---' : null,
+      space.unread > 0 ? { label: '标记为已读', action: () => markSpaceRead(space) } : null,
+    ] })
+  }
+  if (space.state === 'archived') {
+    return openMenu({ x: event.clientX, y: event.clientY, opener, label: '已归档房间操作', items: [
+      { label: '重新打开', action: () => act('updateSpace', { space_id: space.space_id, action: 'reopen' }) },
+      { label: '房间详情', action: () => openPanel('space', space.space_id) },
+    ] })
+  }
+  openMenu({ x: event.clientX, y: event.clientY, opener, label: '房间操作', items: [
+    { label: space.pinned ? '取消置顶' : '置顶', action: () => act('updateSpace', { space_id: space.space_id, pinned: !space.pinned }) },
+    { label: '改名', action: () => openSpaceRename(space.space_id) },
+    { label: space.quiet ? '恢复目录提示' : '静音（目录里不提示）', action: () => act('updateSpace', { space_id: space.space_id, quiet: !space.quiet }) },
+    '---',
+    { label: space.state === 'paused' ? '恢复房间' : '暂停房间', action: () => act('updateSpace', { space_id: space.space_id, action: space.state === 'paused' ? 'resume' : 'pause' }) },
+    { label: '房间详情与成员', action: () => openPanel('space', space.space_id) },
+    '---',
+    { label: '归档', danger: true, action: () => act('updateSpace', { space_id: space.space_id, action: 'archive' }) },
+  ] })
+}
+
+function openMemberMenu(member, event) {
+  if (shouldSkipContextMenu(event)) return
+  event.preventDefault()
+  const canPause = has('updateMember') && ['ready', 'busy', 'paused'].includes(member.state)
+  openMenu({ x: event.clientX, y: event.clientY, opener: event.currentTarget, label: '成员操作', items: [
+    { label: '开始私聊', action: () => openDirect(member.member_id) },
+    { label: '查看成员详情', action: () => openPanel('member', member.member_id) },
+    canPause ? '---' : null,
+    canPause ? { label: member.state === 'paused' ? '恢复参与' : '先别参与', action: () => act('updateMember', { member_id: member.member_id, paused: member.state !== 'paused' }) } : null,
+    has('disconnectMember') && member.binding ? '---' : null,
+    has('disconnectMember') && member.binding ? { label: '断开连接', danger: true, action: () => act('disconnectMember', { member_id: member.member_id }) } : null,
+  ] })
+}
+
+function openMessageMenu(message, event) {
+  if (shouldSkipContextMenu(event)) return
+  event.preventDefault()
+  const mine = message.author_id === ui.human.member_id
+  const closed = spaceOf()?.state === 'archived'
+  const peer = !mine && memberOf(message.author_id)
+  openMenu({ x: event.clientX, y: event.clientY, opener: event.currentTarget, label: '消息操作', items: [
+    { label: '复制全文', action: () => copyMessage(message.body) },
+    closed ? null : { label: '引用', action: () => { ui.replyTo = message.message_id; saveDraft(); renderComposer(); $('input').focus() } },
+    { label: '从这条开房间', action: () => { ui.source = message; openView('newRoom') } },
+    '---',
+    { label: '查看依据', action: () => openPanel('message', message.message_id) },
+    peer ? { label: `和 ${peer.display_name} 私聊`, action: () => openDirect(peer.member_id) } : null,
+  ] })
+}
 
 // The heading of a group opens and closes it. Closed, it says when something new is inside.
 function section(key, title, rows, { action, closed = false, empty } = {}) {
@@ -560,13 +658,38 @@ let asking = null
 function lookFor() {
   clearTimeout(asking)
   const text = ui.filter
-  if (!has('search') || text.length < 2) return
+  if (!has('search') || text.length < 1) {
+    if (found.text) { found = { text: '', messages: [] }; renderNav() }
+    return
+  }
   asking = setTimeout(async () => {
     const result = await core.search({ q: text })
     if (!result.ok || text !== ui.filter) return
     found = { text, messages: result.data.messages }
     renderNav()
   }, MOTION.delay.slowVisible)
+}
+
+function searchHit(message, query) {
+  const space = spaceOf(message.space_id)
+  const direct = space?.kind === 'direct'
+  const where = direct
+    ? (message.author_id === ui.human.member_id ? `${ui.human.display_name} · 和 ${space.title} 私聊` : `和 ${space.title} 私聊`)
+    : `${nameOf(message.author_id)} · ${titleOf(space)}`
+  const { before, match, after } = buildSnippet(stripMarkdown(message.body), query)
+  return el('li', {}, el('button', {
+    type: 'button',
+    className: 'desk-item desk-hit',
+    data: { key: 'h:' + message.message_id },
+    onclick: () => openMessage(message.space_id, message.message_id),
+  },
+    el('span', { className: 'desk-hit__meta' },
+      el('span', { className: 'desk-hit__where' }, where),
+      el('span', { className: 'desk-hit__time' }, timeText(message.created_at))),
+    el('span', { className: 'desk-hit__snippet' },
+      before,
+      match ? el('mark', { className: 'desk-hit__mark' }, match) : null,
+      after)))
 }
 
 let badges = null
@@ -592,7 +715,7 @@ function renderNav() {
   const inner = arrangedRooms('inner', open.filter((space) => space.visibility === 'members'))
   const closed = arranged('archived', rooms.filter((space) => space.state === 'archived'), roomMark)
   const direct = arranged('direct', ui.spaces.filter((space) => space.kind === 'direct' && match(space)), (space) => avatar({ member_id: space.member_ids?.[0] || space.space_id, display_name: space.title }))
-  const crew = people.map((member) => [member.member_id, item({ label: member.display_name, lead: avatar(member), state: member.state ? memberState(member) : '', current: ui.panel?.kind === 'member' && ui.panel.id === member.member_id, key: 'm:' + member.member_id, onclick: () => openPanel('member', member.member_id) })])
+  const crew = people.map((member) => [member.member_id, item({ label: member.display_name, lead: avatar(member), state: member.state ? memberState(member) : '', current: ui.panel?.kind === 'member' && ui.panel.id === member.member_id, key: 'm:' + member.member_id, onclick: (event) => onMemberClick(member.member_id, event), ondblclick: () => onMemberDblClick(member.member_id), oncontextmenu: (event) => openMemberMenu(member, event) })])
   const groups = [
     ['rooms', section('rooms', '房间', rows(shared), { action: button('新建', () => { ui.source = null; openView('newRoom') }, 'desk-link', { 'aria-label': '新建房间' }) }), shared],
     ['inner', section('inner', '仅成员', rows(inner), { closed: true }), inner],
@@ -605,14 +728,14 @@ function renderNav() {
   const placed = known ? order.sort('groups', groups, ([name]) => name) : []
   shown.groups = placed.map(([name]) => name)
   $('filter').classList.toggle('hidden', !has('search') && !ui.spaces.some((space) => space.kind === 'room'))
-  const said = found.text && found.text === ui.filter ? found.messages.map((message) => item({ label: stripMarkdown(message.body), lead: mark('“'), state: titleOf(spaceOf(message.space_id)), key: 'h:' + message.message_id, onclick: () => openMessage(message.space_id, message.message_id) })) : null
+  const said = found.text && found.text === ui.filter ? found.messages.map((message) => searchHit(message, found.text)) : null
   swap($('nav'), [
     el('ul', { className: 'desk-list' },
       item({ main: true, label: '待我处理', lead: mark('!'), badge: ui.inbox.length, current: ui.view === 'inbox', key: 'inbox', onclick: () => openView('inbox') }),
       ui.spaces.filter((space) => space.kind === 'lobby').map((space) => spaceItem(space, mark('#')))),
     ...placed.map(([name, nodes, entries]) => group(name, nodes, entries)),
     !known && ui.link !== 'ready' ? el('p', { className: 'desk-note' }, '连上后会列出房间和成员。') : null,
-    said && el('div', { className: 'desk-group' }, section('found', '说过的话', said, { action: el('span'), empty: el('p', { className: 'desk-note' }, '没有找到') })),
+    said && el('div', { className: 'desk-group' }, section('found', '说过的话', said, { action: button('退出搜索', clearFilter, 'desk-link'), empty: el('p', { className: 'desk-note' }, '没有找到') })),
   ])
   renderPick()
   const marked = new Map([...$('nav').querySelectorAll('.desk-badge')].map((node) => [node.dataset.motion, node]))
@@ -781,7 +904,7 @@ function messageRow(message) {
   const since = flash?.id === message.message_id ? performance.now() - flash.at : Infinity
   const lit = since < MOTION.duration.highlight
   return el('article', { className: 'msg-row ' + (mine ? 'msg-row--human' : 'msg-row--agent'), data: { message: message.message_id, motion: rowKey(message) } },
-    el('div', { className: 'msg-card ' + (mine ? 'msg-card--human' : 'msg-card--agent') + (lit ? ' desk-flash' : ''), style: lit ? `--since: ${-Math.round(since)}ms` : null },
+    el('div', { className: 'msg-card ' + (mine ? 'msg-card--human' : 'msg-card--agent') + (lit ? ' desk-flash' : ''), style: lit ? `--since: ${-Math.round(since)}ms` : null, oncontextmenu: (event) => openMessageMenu(message, event) },
       el('div', { className: 'msg-header' },
         el('span', { className: 'msg-author' }, mine ? null : avatar(author), el('span', { className: 'author-name' }, mine ? ui.human.display_name : author.display_name)),
         el('span', { className: 'msg-meta-right' }, timeText(message.created_at))),
@@ -1080,8 +1203,8 @@ $('input').addEventListener('keydown', (event) => {
     event.stopPropagation()
     const count = picker.options.length
     if (event.key === 'Escape') { picker = null; return renderPicker() }
-    // With nobody marked, Enter takes the only one left, or marks the first instead of choosing unseen.
-    if (event.key === 'Enter' || event.key === 'Tab') return picker.at >= 0 || count === 1 ? pick(Math.max(picker.at, 0)) : markPick(0)
+    // With nobody marked, Enter or Tab inserts the first candidate right away.
+    if (event.key === 'Enter' || event.key === 'Tab') return pick(Math.max(picker.at, 0))
     markPick(event.key === 'ArrowDown' ? (picker.at + 1) % count : (picker.at < 1 ? count : picker.at) - 1)
     $('picker').children[picker.at].scrollIntoView({ block: 'nearest' })
     return
@@ -1091,13 +1214,39 @@ $('input').addEventListener('keydown', (event) => {
 window.addEventListener('mouseup', (event) => {
   if (event.button === 3 && !dialog) { event.preventDefault(); goBack() }
 })
+registerPopupCloser(() => closeMenu(true))
+function focusSearch() {
+  if (dialog || $('filter').classList.contains('hidden')) return
+  if (rail && !phone.matches) setRail(false)
+  if (phone.matches && !navOpen()) setNav(true)
+  const filter = $('filter')
+  filter.focus()
+  filter.select()
+}
+function stepSpace(delta) {
+  const buttons = [...$('nav').querySelectorAll('button.desk-item--main[data-key^="s:"]')]
+  if (buttons.length < 2) return
+  const index = ui.view === 'space' ? buttons.findIndex((node) => node.dataset.key === 's:' + ui.space) : -1
+  const next = index < 0 ? (delta > 0 ? 0 : buttons.length - 1) : (index + delta + buttons.length) % buttons.length
+  openSpace(buttons[next].dataset.key.slice(2))
+}
 document.addEventListener('keydown', (event) => {
   if (event.isComposing || event.keyCode === 229) return
-  if (event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey && event.key.toLowerCase() === 'b') { event.preventDefault(); return dialog ? undefined : setRail(!rail) }
+  const ctrl = event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey
+  const key = event.key.toLowerCase()
+  if (ctrl && key === 'b') { event.preventDefault(); return dialog ? undefined : setRail(!rail) }
+  if (ctrl && (key === 'k' || key === 'f')) { event.preventDefault(); return focusSearch() }
+  if (ctrl && event.key === ',') { if (has('getSettings')) { event.preventDefault(); setDialog(!dialog) } return }
   if (event.altKey && !event.ctrlKey && !event.shiftKey && !event.metaKey && event.key === 'ArrowLeft') {
     if (dialog) return
     event.preventDefault()
     goBack()
+    return
+  }
+  if (event.altKey && !event.ctrlKey && !event.shiftKey && !event.metaKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+    if (dialog || event.defaultPrevented || $('nav').contains(event.target)) return
+    event.preventDefault()
+    stepSpace(event.key === 'ArrowDown' ? 1 : -1)
     return
   }
   if (event.key !== 'Escape') return

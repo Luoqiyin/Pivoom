@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { NavStack, ScrollMemory, hasDraft } from './nav-state.js'
+import { NavStack, ScrollMemory, buildSnippet, hasDraft, normalizeMenuItems } from './nav-state.js'
 
 test('hasDraft detects text, quote, or pending attachments, and ignores whitespace-only text', () => {
   assert.equal(hasDraft(null, 0), false)
@@ -32,4 +32,17 @@ test('NavStack deduplicates consecutive entries, caps length, and skips invalid 
   assert.deepEqual(stack.pop((e) => e.spaceId !== 's3'), { kind: 'space', spaceId: 's2' })
   assert.deepEqual(stack.pop(), { kind: 'space', spaceId: 's1' })
   assert.equal(stack.pop(), null)
+})
+
+test('buildSnippet centers context around the matched query', () => {
+  const hit = buildSnippet('这是一段比较长的消息内容，里面提到了周日下午有雨这件事需要提前安排', '有雨', 6)
+  assert.equal(hit.match, '有雨')
+  assert.ok(hit.before.startsWith('…'))
+  assert.ok(hit.before.endsWith('到了周日下午'))
+  assert.ok(hit.after.startsWith('这件事'))
+})
+
+test('normalizeMenuItems strips falsy entries and duplicate or edge separators', () => {
+  const out = normalizeMenuItems(['---', null, { label: 'A' }, '---', '---', false, { label: 'B' }, '---'])
+  assert.deepEqual(out, [{ label: 'A' }, '---', { label: 'B' }])
 })

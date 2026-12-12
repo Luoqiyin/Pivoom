@@ -20,7 +20,7 @@
 .desk-nav { position: absolute; inset: 0 auto 0 0; z-index: 38; width: 232px; overflow: clip; transition: --labels var(--motion-micro) linear; background: var(--bg-subtle); border-right: 1px solid var(--border-hairline); }
 .desk-nav__inner { display: flex; flex-direction: column; height: 100%; }
 .with-rail .desk-nav { --labels: 0; }
-.desk-brand strong, .desk-filter, .desk-nav__head .desk-link, .desk-fold__more, .desk-nav .desk-note, .desk-core__text, .desk-nav .desk-item__name, .desk-nav .desk-item__state, .desk-nav .desk-badge, .desk-nav .desk-dot, .desk-sign { opacity: var(--labels); }
+.desk-brand strong, .desk-filter, .desk-nav__head .desk-link, .desk-fold__more, .desk-nav .desk-note, .desk-core__text, .desk-nav .desk-item__name, .desk-nav .desk-item__state, .desk-nav .desk-draft-tag, .desk-nav .desk-badge, .desk-nav .desk-dot, .desk-sign { opacity: var(--labels); }
 .desk-nav .desk-tile, .desk-nav .desk-alert { opacity: calc(1 - var(--labels)); }
 .is-rail .desk-filter, .is-rail .desk-nav__head .desk-link, .is-rail .desk-fold__more { visibility: hidden; }
 .is-rail .desk-item { width: 40px; }
@@ -317,3 +317,18 @@ li.is-lifted .desk-item::before, .desk-group.is-lifted::before { background: var
 
 /* ---- Sidebar draft badge ---- */
 .desk-draft-tag { flex-shrink: 0; font-size: 11px; line-height: 18px; padding: 0 6px; border-radius: var(--radius-pill); background: var(--status-warn-bg); color: var(--status-warn); border: 1px solid var(--status-warn-border); }
+
+/* ---- Two-line search hits ---- */
+.desk-hit { flex-direction: column; align-items: stretch; gap: 2px; min-height: 46px; padding: 6px 9px; }
+.desk-hit__meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11.5px; color: var(--ink-muted); }
+.desk-hit__where { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.desk-hit__time { flex-shrink: 0; white-space: nowrap; }
+.desk-hit__snippet { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--ink-primary); }
+.desk-hit__mark { background: #fef3c7; color: inherit; font-weight: 600; border-radius: 3px; padding: 0 1px; }
+
+/* ---- Context & popover menu (appears directly, no added motion) ---- */
+.desk-popmenu { position: fixed; z-index: 90; min-width: 168px; max-width: 240px; padding: 4px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--bg-surface); box-shadow: 0 10px 28px rgba(29, 32, 36, 0.16); display: flex; flex-direction: column; gap: 1px; outline: none; }
+.desk-popmenu__item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 10px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ink-primary); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.desk-popmenu__item:hover, .desk-popmenu__item:focus-visible { background: var(--bg-elevated); outline: none; }
+.desk-popmenu__item--danger { color: var(--status-danger); }
+.desk-popmenu__sep { height: 1px; margin: 4px 6px; background: var(--border-hairline); }
