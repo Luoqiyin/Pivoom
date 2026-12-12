@@ -7,14 +7,17 @@ import { project } from './projection.mjs'
 const deny = () => new CoreError('not_found', 404)
 const positive = n => Number.isSafeInteger(n) && n > 0
 const sameSession = b => digest(JSON.stringify([b.domain, b.session_ref]))
-const runtimeHash = b => digest(JSON.stringify([b.executable, b.cwd]))
+// Only the trusted connection registry sets this symbol. File bindings still
+// pin their exact executable and working directory.
+export const managed = Symbol('platform-managed')
+export const runtimeHash = b => digest(JSON.stringify(b[managed] ? ['platform',b.platform,b.cwd] : [b.executable,b.cwd]))
 
 export function validateBinding(b) {
   if (!b || !(b.platform === 'agy' || (b.platform === 'codex' && b.domain === 'cli')) || !validId(b.member_id) || b.member_id === operator || !validId(b.space_id) ||
       typeof b.display_name !== 'string' || !b.display_name.trim() || b.display_name.length > 40 ||
       !['chat','work','existing'].includes(b.purpose) || !['cli','desktop'].includes(b.domain) ||
       !positive(b.binding_rev) || !positive(b.policy_rev) || !validId(b.session_ref) ||
-      ![b.executable,b.cwd].every(s => typeof s === 'string' && isAbsolute(s)) ||
+      !(b[managed]?[b.cwd]:[b.executable,b.cwd]).every(s => typeof s === 'string' && isAbsolute(s)) ||
       b.exclusive !== true || typeof b.expires_at !== 'string' || !Number.isFinite(Date.parse(b.expires_at))) {
     throw new CoreError('invalid_binding', 400)
   }
@@ -96,6 +99,19 @@ export class Turns {
       this.check()
       save?.(db)
     })
+  }
+
+  extend(expires_at) {
+    const b=this.binding
+    validateBinding({...b,expires_at})
+    if (Date.parse(expires_at)<=Date.parse(b.expires_at)) throw new CoreError('invalid_binding',400)
+    const changed=this.db.prepare(`UPDATE native_bindings SET expires_at=? WHERE space_id=? AND member_id=?
+      AND binding_rev=? AND expires_at=? AND policy_rev=? AND platform=? AND session_hash=? AND runtime_hash=?`)
+      .run(expires_at,b.space_id,b.member_id,b.binding_rev,b.expires_at,b.policy_rev,b.platform,sameSession(b),runtimeHash(b))
+    if (!changed.changes) throw new CoreError('binding_conflict',409)
+    this.check()
+    record(this.db,b.space_id,'binding.renewed',b.member_id,{binding_rev:b.binding_rev,expires_at})
+    this.bump()
   }
 
   materialize(binding,save) {

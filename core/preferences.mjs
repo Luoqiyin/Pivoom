@@ -84,7 +84,8 @@ export class Preferences {
     const previous=this.quotas.get(platform)
     if (previous && Date.now()-previous.at<60000) return
     const options=platform==='codex'?{codexBin:executable}:{agyBin:executable}
-    const task=Promise.resolve().then(()=>this.quota(platform,options)).catch(()=>null).then(values=>{
+    const task=Promise.resolve().then(()=>executable?this.quota(platform,options):
+      [{window:null,used_percent:null,reason:'not_installed'}]).catch(()=>null).then(values=>{
       if (this.closed) return
       const name=platform==='agy'?'antigravity':platform
       const rows=(Array.isArray(values)?values:[]).filter(q=>['fiveHours','week','month',null].includes(q?.window))

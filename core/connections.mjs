@@ -3,14 +3,22 @@ import { isAbsolute } from 'node:path'
 import { CoreError, atomic, digest, record, validId } from './storage.mjs'
 import { createAdapter } from './adapters.mjs'
 import { platformNames, supported } from './platforms.mjs'
-import { validateBinding } from './turns.mjs'
-import { project, TurnStream } from './projection.mjs'
+import { managed, runtimeHash, validateBinding } from './turns.mjs'
+import { project, publicReply, TurnStream } from './projection.mjs'
 import { operator } from '../group/state.mjs'
 
 const fail=code=>new CoreError(code,409)
+function trustedTitle(value,fallback) {
+  if (typeof value!=='string') return fallback
+  const text=value.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}]+/gu,' ').replace(/\s+/gu,' ').trim()
+  const safe=publicReply(text)?.reply
+  return safe?Array.from(safe).slice(0,80).join(''):fallback
+}
+
 function persist(db,b) {
+  const {executable,...config}=b
   db.prepare(`INSERT OR REPLACE INTO connections(space_id,member_id,binding_rev,config) VALUES(?,?,?,?)`)
-    .run(b.space_id,b.member_id,b.binding_rev,JSON.stringify(b))
+    .run(b.space_id,b.member_id,b.binding_rev,JSON.stringify(config))
 }
 
 export class Connections {
@@ -28,53 +36,75 @@ export class Connections {
   }
 
   async discover() {
-    const platforms=[]
-    for (const [token,entry] of this.refs) if (entry.expiry<Date.now()) this.refs.delete(token)
-    for (const [platform,name] of platformNames) {
-      const source=await this.provider.list(platform).catch(()=>null)
-      const installed=!!source?.installed
-      const problem=!supported(platform)?'unsupported_platform':!installed?'not_installed':
-        source.problem?'discovery_failed':null
-      const sessions=[]
-      if (supported(platform)&&installed) {
-        for (const item of source.sessions??[]) {
-          if (!validId(item.session_ref)||!isAbsolute(item.cwd??'')) continue
-          const ref=randomUUID()
-          const title=name+' · '+(sessions.length+1)
-          const time=new Date(item.last_used??NaN)
-          this.refs.set(ref,{platform,title,session_ref:item.session_ref,cwd:item.cwd,expiry:Date.now()+300000})
-          sessions.push({ref,title,last_used:Number.isFinite(time.valueOf())?time.toISOString():null})
-        }
-      }
-      const online=[...this.dispatch.sessions.values()].filter(s=>s.binding.platform===platform&&
-        ['ready','busy'].includes(s.status)&&s.binding.space_id==='lobby')
-      platforms.push({platform,name,installed,problem,sessions,connected:!!online.length,
-        can_chat:online.some(s=>s.binding.verified===true),can_act:false})
-    }
+    const platforms=await Promise.all([...platformNames.keys()].map(platform=>this.catalog(platform)))
     return {platforms}
   }
 
+  async catalog(platform,privateView=false) {
+    const name=platformNames.get(platform)
+    for (const [token,entry] of this.refs) if (entry.expiry<Date.now()) this.refs.delete(token)
+    const source=await this.provider.list(platform).catch(()=>null)
+    const installed=!!source?.installed
+    const problem=!supported(platform)?'unsupported_platform':!installed?'not_installed':
+      source.problem?'discovery_failed':null
+    const sessions=[]
+    if (supported(platform)&&installed) {
+      for (const item of source.sessions??[]) {
+        if (!validId(item.session_ref)||!isAbsolute(item.cwd??'')) continue
+        const ref=randomUUID()
+        const title=name+' · '+(sessions.length+1)
+        const time=new Date(item.last_used??NaN)
+        this.refs.set(ref,{platform,title,session_ref:item.session_ref,cwd:item.cwd,expiry:Date.now()+300000})
+        sessions.push({ref,title:privateView?trustedTitle(item.title,title):title,last_used:Number.isFinite(time.valueOf())?time.toISOString():null})
+      }
+    }
+    const online=[...this.dispatch.sessions.values()].filter(s=>s.binding.platform===platform&&
+      ['ready','busy'].includes(s.status)&&s.binding.space_id==='lobby')
+    return {platform,name,installed,problem,sessions,connected:!!online.length,
+      can_chat:online.some(s=>s.binding.verified===true),can_act:false}
+  }
+
   restore(initial) {
-    const saved=this.db.prepare('SELECT * FROM connections ORDER BY rowid').all()
+    const saved=this.db.prepare("SELECT * FROM connections ORDER BY space_id='lobby' DESC,rowid").all()
     for (const b of initial) {
       if (!saved.some(row=>row.member_id===b.member_id&&row.space_id===b.space_id)) this.dispatch.add(b)
     }
     for (const row of saved) {
       if (!row.enabled) continue
       const b=JSON.parse(row.config)
+      if (b.executable) {
+        // Migrate the old fingerprint only if the stored file path, cwd and
+        // session all still match the original registration.
+        atomic(this.db,()=>{
+          const result=this.db.prepare(`UPDATE native_bindings SET runtime_hash=? WHERE space_id=? AND member_id=?
+            AND binding_rev=? AND platform=? AND session_hash=? AND runtime_hash=?`)
+            .run(runtimeHash({...b,[managed]:true}),b.space_id,b.member_id,b.binding_rev,b.platform,
+              digest(JSON.stringify([b.domain,b.session_ref])),runtimeHash(b))
+          if (result.changes) persist(this.db,b)
+        })
+        delete b.executable
+      }
       if (b.space_id!=='lobby' && (!this.dispatch.root(b.member_id)||!this.ledger.allowed(b.space_id,b.member_id))) continue
-      this.dispatch.add(b,b.lazy?this.lifecycle():{})
+      this.dispatch.add(b,this.lifecycle(b.lazy))
     }
     this.ledger.preferences.updateNames()
   }
 
-  lifecycle() {
-    return {persist,allocate:async b=>{
+  resolve(b) {
+    const root=this.dispatch.root(b.member_id)?.binding
+    if (b.space_id!=='lobby' && root && !root[managed]) return root.executable
+    return this.provider.executable(b.platform)
+  }
+
+  lifecycle(lazy=false) {
+    const lifecycle={resolve:b=>this.resolve(b),persist}
+    if (lazy) lifecycle.allocate=async b=>{
       const root=this.dispatch.root(b.member_id)
       if (!root || root.status==='unavailable' || this.closed) throw fail('not_ready')
       const actual=await this.provider.create(b.platform,b.executable)
       return {...b,cwd:actual.cwd,session_ref:actual.session_ref,lazy:false}
-    }}
+    }
+    return lifecycle
   }
 
   // Reserve an isolated route without starting a process. Only a delivery
@@ -93,7 +123,7 @@ export class Connections {
         cwd:b.cwd,executable:b.executable,session_ref:randomUUID(),title:platformNames.get(b.platform),
         purpose:'chat',exclusive:true,policy_rev:b.policy_rev,binding_rev:(previous.rev??0)+1,
         expires_at:b.expires_at,lazy:true}
-      this.dispatch.add(child,{...this.lifecycle(),save:db=>persist(db,child)})
+      this.dispatch.add(child,{...this.lifecycle(true),save:db=>persist(db,child)})
     }
   }
 
@@ -108,6 +138,12 @@ export class Connections {
   async run(msg) {
     if (!validId(msg.command_id)||this.commands.has(msg.command_id)) throw fail('duplicate_command')
     this.commands.add(msg.command_id)
+    if (msg.type==='platform.sessions') {
+      if (!supported(msg.platform)) throw fail('unsupported_platform')
+      const {sessions,problem}=await this.catalog(msg.platform,true)
+      if (problem) throw fail(problem)
+      return {sessions}
+    }
     const member=msg.member_id??randomUUID()
     if (!validId(member)||member===operator) throw fail('invalid_binding')
     const previous=this.dispatch.root(member)
@@ -119,6 +155,27 @@ export class Connections {
     const lock=msg.member_id??('new:'+platform)
     if (this.locks.has(lock)) throw fail('member_busy')
     const old=[...this.dispatch.sessions.values()].filter(s=>s.binding.member_id===member)
+    if (msg.type==='member.renew') {
+      if (!previous || !previous.binding[managed]) throw fail('not_connected')
+      if (msg.binding_rev!==previous.binding.binding_rev) throw fail('binding_conflict')
+      this.locks.add(lock)
+      try {
+        const routes=old.filter(s=>s.binding[managed] && (s===previous ||
+          this.db.prepare('SELECT 1 FROM grants WHERE space_id=? AND member_id=? AND can_read=1').get(s.binding.space_id,member)))
+        atomic(this.db,()=>{
+          for (const s of routes) {
+            const b=s.binding
+            s.turns.extend(msg.expires_at)
+            const changed=this.db.prepare(`UPDATE connections SET config=json_set(config,'$.expires_at',?)
+              WHERE space_id=? AND member_id=? AND binding_rev=? AND enabled=1`)
+              .run(msg.expires_at,b.space_id,member,b.binding_rev)
+            if (!changed.changes) throw fail('binding_conflict')
+          }
+        })
+        await Promise.all(routes.map(s=>s.renew(msg.expires_at)))
+        return previous.member('lobby')
+      } finally { this.locks.delete(lock) }
+    }
     if (old.some(s=>s.running||(!s.deferred&&(['busy','loading','unknown'].includes(s.status)||s.turns.pending())))) throw fail('member_busy')
     if (previous && msg.binding_rev!==previous.binding.binding_rev) throw fail('binding_conflict')
     this.locks.add(lock)
@@ -212,7 +269,7 @@ export class Connections {
         hooks.lost=()=>{lost=true}
       }
       b.verified=true
-      const session=this.dispatch.add(b,{replace:true,staged:{client,hooks},save:db=>{
+      const session=this.dispatch.add(b,{...this.lifecycle(),replace:true,staged:{client,hooks},save:db=>{
         this.blockQueued(member)
         db.prepare("UPDATE connections SET enabled=0 WHERE member_id=?").run(member)
         persist(db,b)

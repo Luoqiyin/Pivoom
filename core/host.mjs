@@ -105,8 +105,10 @@ export async function openHost({ data_dir, legacy_path, agy, bindings, routing, 
   const connections=new Connections(native,provider)
   const refresh=()=>{
     const bins=new Map()
-    for (const {binding:b} of native.sessions.values()) {
-      if (b.space_id==='lobby' && !bins.has(b.platform)) bins.set(b.platform,b.executable)
+    for (const {binding:b,lifecycle} of native.sessions.values()) {
+      if (b.space_id==='lobby' && !bins.has(b.platform)) {
+        bins.set(b.platform,lifecycle.resolve?lifecycle.resolve(b):b.executable)
+      }
     }
     return Promise.all([...bins].map(([platform,path])=>preferences.refresh(platform,path)))
   }
@@ -217,7 +219,7 @@ export async function openHost({ data_dir, legacy_path, agy, bindings, routing, 
   let closing
   return { keys, async command(msg) {
     if (health.status !== 'running' || msg.instance_id !== keys.instance_id) throw new CoreError('forbidden', 403)
-    if (['member.connect','member.disconnect'].includes(msg.type)) return connections.command(msg)
+    if (['member.connect','member.disconnect','member.renew','platform.sessions'].includes(msg.type)) return connections.command(msg)
     return native.command(msg)
   }, close() {
     if (!closing) {

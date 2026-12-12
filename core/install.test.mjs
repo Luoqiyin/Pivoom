@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { openHost } from './host.mjs'
 import { Ledger } from './ledger.mjs'
-import { openStorage } from './storage.mjs'
+import { digest, openStorage } from './storage.mjs'
 
 async function until(check) {
   for (let i=0;i<150;i++) {
@@ -22,10 +22,10 @@ async function until(check) {
 
 async function fixture(t) {
   const dir=mkdtempSync(join(tmpdir(),'pivoom-install-'))
-  const f={dir,created:[],calls:[],probes:[],installed:true}
+  const f={dir,bin:join(dir,'private-binary'),loads:[],created:[],calls:[],probes:[],installed:true}
   const platforms={
-    executable:()=>f.installed?join(dir,'private-binary'):null,
-    list:async()=>({installed:f.installed,sessions:[{session_ref:'private-id',cwd:dir,title:'private-command'}]}),
+    executable:()=>f.installed?f.bin:null,
+    list:async()=>({installed:f.installed,sessions:[{session_ref:'private-id',cwd:dir,title:f.title??'private-command'}]}),
     async create(platform) {
       const entry={platform,cwd:dir,session_ref:randomUUID()}
       f.created.push(entry)
@@ -34,6 +34,7 @@ async function fixture(t) {
   }
   const factory=(b,cb)=>({
     async load(tier) {
+      f.loads.push({...b,tier})
       f.latest=cb
       if (b.platform==='codex') this.nativePermissions={status:'verified',applied_tier:tier}
     },
@@ -317,6 +318,10 @@ test('platform discovery and new sessions use isolated protocol calls and return
   const list=await res.json()
   assert.deepEqual(list.platforms.slice(0,2).map(p=>p.sessions.length),[1,1])
   assert.doesNotMatch(JSON.stringify(list),/private-id|private-command|pivoom-protocol|node\.exe/)
+  for (const platform of ['codex','agy']) {
+    const privateList=await host.command({type:'platform.sessions',instance_id:k.instance_id,command_id:randomUUID(),platform})
+    assert.equal(privateList.sessions[0].title,'private-command')
+  }
   const a=await platforms.create('codex',process.execPath)
   const b=await platforms.create('agy',process.execPath)
   assert.notEqual(a.cwd,b.cwd)
@@ -397,4 +402,142 @@ test('quota uses bound executables and preserves the null-window reading in all 
     assert.doesNotMatch(JSON.stringify(result),/private-id|private-binary/)
   }
   assert.equal((await f.req('/attention')).items.filter(i=>i.reason==='quota_unavailable').length,1)
+})
+
+test('managed routes and quota readers follow a moved executable without changing the thread or tier',async t=>{
+  const f=await fixture(t)
+  const {member_id:m}=await f.connect()
+  await f.cmd({type:'permission.mode',member_id:m,space_id:'lobby',binding_rev:1,policy_rev:1,tier:'observe'})
+  const {space}=await f.req('/rooms',{title:'moving',member_ids:[m],client_request_id:'moving'})
+  await f.send(space.space_id,'first',m)
+  await until(()=>f.calls.length===1)
+  f.calls[0].finish('answer')
+  await until(async()=> (await f.snapshot(space.space_id)).length===2)
+  const ids=f.created.map(c=>c.session_ref).sort()
+  await f.host.close()
+  const store=openStorage(f.dir)
+  try {
+    for(const {config} of store.db.prepare('SELECT config FROM connections').all()) {
+      assert.equal('executable' in JSON.parse(config),false)
+    }
+  } finally {store.close()}
+  f.loads.length=0
+  f.bin=join(f.dir,'new-version','codex-executable')
+  await f.start()
+  assert.deepEqual(f.loads.map(c=>c.session_ref).sort(),ids)
+  assert.ok(f.loads.every(c=>c.executable===f.bin && c.tier==='observe' && c.binding_rev===1))
+  await f.req('/quota')
+  assert.deepEqual(f.reads.at(-1).options,{codexBin:f.bin})
+  assert.equal(f.probes.length,1)
+})
+
+test('trusted renewal extends expired lobby and room grants together even after restart',async t=>{
+  const f=await fixture(t)
+  const {member_id}=await f.connect({expires_at:new Date(Date.now()+1300).toISOString()})
+  const {space}=await f.req('/rooms',{title:'renew',member_ids:[member_id],client_request_id:'renew'})
+  await f.send(space.space_id,'one',member_id)
+  await until(()=>f.calls.length===1)
+  f.calls[0].finish('reply')
+  await until(async()=> (await f.snapshot(space.space_id)).length===2)
+  await f.cmd({type:'permission.mode',member_id,space_id:'lobby',binding_rev:1,policy_rev:1,tier:'observe'})
+  await until(async()=> (await f.native()).binding.state==='ready')
+  const renew={type:'member.renew',member_id,binding_rev:1,expires_at:new Date(Date.now()+60000).toISOString()}
+  await f.req('/member.renew',renew,404)
+  await until(async()=> (await f.native()).binding.reason==='expired')
+  await f.host.close()
+  await f.start()
+  assert.equal((await f.native(space.space_id)).binding.reason,'expired')
+  await assert.rejects(f.cmd({...renew,binding_rev:2}),/binding_conflict/)
+  await assert.rejects(f.cmd({...renew,expires_at:'invalid'}),/invalid_binding/)
+  assert.equal((await f.cmd(renew)).state,'ready')
+  await assert.rejects(f.cmd({...renew,expires_at:new Date(Date.now()+5000).toISOString()}),/invalid_binding/)
+  for (let i=0;i<2;i++) {
+    for(const id of ['lobby',space.space_id]) {
+      const {binding}=await f.native(id)
+      assert.equal(binding.state,'ready')
+      assert.equal(binding.binding.expires_at,renew.expires_at)
+      assert.equal(binding.tier,'observe')
+      assert.equal(binding.binding_rev,1)
+    }
+    if (!i) {await f.host.close();await f.start()}
+  }
+  assert.equal(f.probes.length,1)
+  assert.equal(f.created.length,2)
+  assert.equal(new Set(f.loads.map(b=>b.session_ref)).size,2)
+})
+
+test('session labels stay private even after a trusted selection',async t=>{
+  const f=await fixture(t)
+  f.title='  读书\n笔记\u202e\u200b'+ '甲'.repeat(100)
+  const {sessions}=await f.cmd({type:'platform.sessions',platform:'codex'})
+  assert.equal(sessions[0].title.length,80)
+  assert.match(sessions[0].title,/^读书 笔记/)
+  assert.doesNotMatch(sessions[0].title,/[\p{Cc}\p{Cf}]/u)
+  assert.deepEqual(Object.keys(sessions[0]).sort(),['last_used','ref','title'])
+  await f.req('/platform.sessions',{platform:'codex'},404)
+  const chosen=await f.connect({ref:sessions[0].ref,exclusive:true})
+  for(const out of [chosen,await f.req('/platforms'),await f.native()]) assert.doesNotMatch(JSON.stringify(out),/读书|private-id/)
+  await assert.rejects(f.connect({ref:sessions[0].ref,exclusive:true}),/invalid_ref/)
+})
+
+test('legacy executable fingerprint migrates once, missing platform never falls back to the old location',async t=>{
+  const f=await fixture(t)
+  const {member_id}=await f.connect()
+  await f.host.close()
+  const store=openStorage(f.dir)
+  try {
+    const b=JSON.parse(store.db.prepare('SELECT config FROM connections').get().config)
+    b.executable=f.bin
+    store.db.prepare('UPDATE connections SET config=?').run(JSON.stringify(b))
+    store.db.prepare('UPDATE native_bindings SET runtime_hash=?').run(digest(JSON.stringify([b.executable,b.cwd])))
+  } finally {store.close()}
+  f.installed=false
+  await f.start()
+  assert.equal((await f.native()).binding.reason,'platform_unavailable')
+  assert.equal(f.loads.length,1)
+  assert.equal((await f.req('/quota')).members[0].quota[0].reason,'not_installed')
+  assert.equal(f.reads.length,0)
+  await f.host.close()
+  f.installed=true
+  f.bin=join(f.dir,'replacement')
+  await f.start()
+  const m=(await f.native()).binding
+  assert.equal(m.member_id,member_id)
+  assert.equal(m.binding_rev,1)
+  assert.equal(m.state,'ready')
+  assert.equal(f.loads.at(-1).executable,f.bin)
+  assert.equal(f.loads.at(-1).session_ref,f.loads[0].session_ref)
+  assert.equal(f.probes.length,1)
+})
+
+test('manual binding and its quota keep the explicitly supplied executable',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'manual-binding-'))
+  const executable=join(dir,'fixed')
+  const calls=[]
+  const host=await openHost({data_dir:dir,bindings:[{platform:'agy',domain:'cli',cwd:dir,executable,
+    space_id:'lobby',member_id:'fixed',display_name:'fixed',binding_rev:1,policy_rev:1,exclusive:true,
+    purpose:'chat',session_ref:'session',expires_at:new Date(Date.now()+60000).toISOString()}]},{
+      factory:b=>({async load(){calls.push(b.executable)},async close(){}}),
+      platforms:{executable:()=>join(dir,'other')},
+      quota:async(_,options)=>{calls.push(options.agyBin);return []},
+    })
+  t.after(async()=>{await host.close();rmSync(dir,{recursive:true,force:true,maxRetries:3})})
+  const {keys:k}=host
+  const res=await fetch('http://127.0.0.1:'+k.port+'/api/v2/quota',{headers:{
+    authorization:'Bearer '+k.read_token,'x-pivoom-instance':k.instance_id}})
+  assert.equal(res.status,200)
+  assert.deepEqual(calls,[executable,executable])
+})
+
+test('a live renewal updates the expiry timer without opening a replacement session',async t=>{
+  const f=await fixture(t)
+  const {member_id,binding_rev}=await f.connect({expires_at:new Date(Date.now()+400).toISOString()})
+  await until(async()=> (await f.native()).binding.reason==='expired')
+  const expires_at=new Date(Date.now()+60000).toISOString()
+  const renewed=await f.cmd({type:'member.renew',member_id,binding_rev,expires_at})
+  assert.equal(renewed.state,'ready')
+  assert.equal(renewed.binding.expires_at,expires_at)
+  assert.equal(f.loads.length,1)
+  assert.equal(f.probes.length,1)
+  assert.equal((await f.req('/attention')).items.some(i=>i.reason==='expired'),false)
 })

@@ -69,7 +69,7 @@ async function receive(msg) {
     return
   }
   if (phase !== 'ready' || msg?.instance_id !== host.keys.instance_id) return
-  if (['control','permission.mode','permission.decide','member.connect','member.disconnect'].includes(msg.type)) {
+  if (['control','permission.mode','permission.decide','member.connect','member.disconnect','member.renew','platform.sessions'].includes(msg.type)) {
     const reply = { type: 'command.result', command_id: msg.command_id, instance_id: host.keys.instance_id }
     try { post({ ...reply, ok: true, result: await host.command(msg) }) }
     catch (err) { post({ ...reply, ok: false, error: err instanceof CoreError ? err.message : 'control_failed' }) }
