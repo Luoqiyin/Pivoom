@@ -6,7 +6,7 @@ import { $, avatar, button, el, swap } from './dom.js'
 import * as motion from './motion.js'
 import { MOTION } from './motion-tokens.js'
 import { Outbox } from './outbox.js'
-import { Order } from './order.js'
+import { Order, pinFirst, splitPinned } from './order.js'
 import { merge, readAt } from './reading.js'
 import { panels, settingsView, views } from './panels.js'
 import { sortable, topIn } from './sorter.js'
@@ -245,9 +245,9 @@ export async function act(name, input) {
     const list = await core.listSpaces()
     if (list.ok) result = await call(list.data.spaces.find((space) => space.space_id === input.space_id)?.revision)
   }
-  // Pinning puts a room first; from there it can be dragged like any other.
+  // Newly pinned room moves to the first slot of the pinned band.
   const list = name === 'updateSpace' && input.pinned && result?.ok !== false && ['rooms', 'inner'].find((each) => shown[each]?.includes(input.space_id))
-  if (list) order.set(list, shown[list], [input.space_id, ...shown[list].filter((id) => id !== input.space_id)])
+  if (list) pinFirst(order, list, shown[list], input.space_id)
   if (result?.ok === false && result.error !== 'cancelled') say(errorText(result.error))
   await load()
   return result
@@ -376,11 +376,29 @@ const newest = () => Math.max(0, $('rows').offsetHeight - $('stream').clientHeig
 const atBottom = () => newest() - $('stream').scrollTop < 48
 const pin = () => { $('stream').scrollTop = newest() }
 const mark = (text) => el('span', { className: 'desk-mark', 'aria-hidden': 'true' }, text)
-// A room's sign, and the first character of its name for when only icons are left.
+function pinSvg() {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  svg.setAttribute('viewBox', '0 0 16 16')
+  svg.setAttribute('width', '13')
+  svg.setAttribute('height', '13')
+  svg.setAttribute('aria-hidden', 'true')
+  svg.classList.add('desk-pin-svg')
+  const p = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+  p.setAttribute('d', 'M9.8 2.2 13.8 6.2 12.6 7.4 11.4 6.8 8.9 9.3 9.5 11.1 8.4 12.2 6.1 9.9 3 13 2.3 12.3 5.4 9.2 3.1 6.9 4.2 5.8 6 6.4 8.5 3.9 7.9 2.7 Z')
+  p.setAttribute('fill', 'currentColor')
+  svg.append(p)
+  return svg
+}
+// A room's sign (pushpin when pinned, # otherwise), and the first character tile for icon-only rail mode.
 function roomMark(space) {
   const tile = avatar({ member_id: space.space_id, display_name: titleOf(space) })
   tile.classList.add('desk-tile')
-  return [el('span', { className: 'desk-mark desk-sign', 'aria-hidden': 'true' }, space.pinned ? '★' : '#'), tile]
+  if (space.pinned) {
+    tile.classList.add('desk-tile--pinned')
+    tile.append(el('span', { className: 'desk-tile__pin', 'aria-hidden': 'true' }, pinSvg()))
+  }
+  const sign = el('span', { className: 'desk-mark desk-sign' + (space.pinned ? ' desk-sign--pin' : ''), 'aria-hidden': 'true' }, space.pinned ? pinSvg() : '#')
+  return [sign, tile]
 }
 
 function item({ label, lead, state, badge, dot, current, onclick, key, main }) {
@@ -440,15 +458,23 @@ function renderPick() {
 function placePick() { picked = null; motion.stop('pick'); renderPick() }
 
 // A group of the directory that can be dragged as a whole, and whose entries can be dragged within it.
+// Each entry may specify its own sort band (e.g. rooms:pinned vs rooms) so pinned rooms only swap with pinned rooms.
 const shown = {}
 function group(name, nodes, entries) {
   shown[name] = entries.map(([id]) => id)
-  for (const [id, node] of entries) Object.assign(node.dataset, { sort: name, id, motion: `order:${name}:${id}` })
+  for (const [id, node, band] of entries) {
+    const sortKey = band || name
+    Object.assign(node.dataset, { sort: sortKey, id, motion: `order:${name}:${id}` })
+  }
   return el('div', { className: 'desk-group', data: { sort: 'groups', id: name, motion: 'order:groups:' + name } }, nodes)
 }
 const sorter = sortable($('nav'), {
   enabled: () => !ui.filter,
-  commit: (name, ids) => { order.set(name, shown[name], ids); renderNav() },
+  commit: (sortKey, ids) => {
+    const base = sortKey.replace(/:pinned$/, '')
+    order.set(base, shown[base], ids)
+    renderNav()
+  },
 })
 
 // What was said, next to the names that match: asked a moment after the last key.
@@ -474,12 +500,19 @@ function renderNav() {
   const rooms = ui.spaces.filter((space) => space.kind === 'room' && match(space))
   const open = rooms.filter((space) => space.state !== 'archived')
   const people = order.sort('members', ui.roster, (member) => member.member_id)
-  // Pinned rooms come first until someone drags them elsewhere.
-  const arranged = (name, spaces, lead) => order.sort(name, spaces.toSorted((a, b) => Number(b.pinned) - Number(a.pinned)), (space) => space.space_id)
+  // Pinned rooms always stay above unpinned ones, and each band drags only within itself.
+  const arrangedRooms = (name, spaces) => {
+    const { pinned, rest } = splitPinned(order, name, spaces, (space) => space.space_id, (space) => Boolean(space.pinned))
+    return [
+      ...pinned.map((space) => [space.space_id, spaceItem(space, roomMark(space)), `${name}:pinned`]),
+      ...rest.map((space) => [space.space_id, spaceItem(space, roomMark(space)), name]),
+    ]
+  }
+  const arranged = (name, spaces, lead) => order.sort(name, spaces, (space) => space.space_id)
     .map((space) => [space.space_id, spaceItem(space, lead(space))])
   const rows = (entries) => entries.map(([, node]) => node)
-  const shared = arranged('rooms', open.filter((space) => space.visibility !== 'members'), roomMark)
-  const inner = arranged('inner', open.filter((space) => space.visibility === 'members'), roomMark)
+  const shared = arrangedRooms('rooms', open.filter((space) => space.visibility !== 'members'))
+  const inner = arrangedRooms('inner', open.filter((space) => space.visibility === 'members'))
   const closed = arranged('archived', rooms.filter((space) => space.state === 'archived'), roomMark)
   const direct = arranged('direct', ui.spaces.filter((space) => space.kind === 'direct' && match(space)), (space) => avatar({ member_id: space.member_ids?.[0] || space.space_id, display_name: space.title }))
   const crew = people.map((member) => [member.member_id, item({ label: member.display_name, lead: avatar(member), state: member.state ? memberState(member) : '', current: ui.panel?.kind === 'member' && ui.panel.id === member.member_id, key: 'm:' + member.member_id, onclick: () => openPanel('member', member.member_id) })])
