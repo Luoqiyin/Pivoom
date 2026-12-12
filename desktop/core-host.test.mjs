@@ -1,0 +1,142 @@
+// Injected regression: CoreHost against a synthetic core. Run: node --test desktop/core-host.test.mjs
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { fork } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+import { inspect } from 'node:util'
+import { createRequire } from 'node:module'
+
+const { CoreHost, CALL_NAMES } = createRequire(import.meta.url)('./core-host.cjs')
+const ENTRY = fileURLToPath(new URL('./test/fake-core.mjs', import.meta.url))
+
+function setup(t, mode = '', options = {}) {
+  const seen = { spawned: 0, tokens: [], states: [], events: [], child: null }
+  const host = new CoreHost({
+    dataDir: 'unused',
+    restartDelays: [20, 20, 20],
+    eventRetry: 20,
+    ...options,
+    spawn: () => {
+      seen.spawned += 1
+      const child = fork(ENTRY, [], { env: { ...process.env, FAKE_CORE: mode }, stdio: ['ignore', 'ignore', 'inherit', 'ipc'] })
+      seen.child = child
+      return {
+        send: (message) => { if (child.connected) child.send(message, () => {}) },
+        onMessage: (fn) => child.on('message', (message) => {
+          if (message.type === 'ready') seen.tokens.push(message.read_token, message.write_token)
+          fn(message)
+        }),
+        onExit: (fn) => child.on('exit', fn),
+        kill: () => child.kill(),
+      }
+    },
+  })
+  host.on('state', (state) => seen.states.push(state))
+  host.on('event', (event) => seen.events.push(event))
+  t.after(() => host.drain())
+  return { host, seen }
+}
+
+async function until(fn, what) {
+  const limit = Date.now() + 5000
+  while (!fn()) {
+    if (Date.now() > limit) throw new Error('timed out: ' + what)
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
+}
+const ready = (host) => until(() => host.state.status === 'ready', 'ready')
+const stopped = (host) => until(() => host.state.status === 'stopped', 'stopped')
+
+test('handshake, split tokens, reads and writes', async (t) => {
+  const { host, seen } = setup(t)
+  assert.equal((await host.call('health')).error, 'core_unavailable')
+  host.start()
+  await ready(host)
+  const spaces = await host.call('listSpaces')
+  assert.equal(spaces.data.spaces[0].space_id, 'lobby')
+  const saved = await host.call('saveLocalMessage', { space_id: 'lobby', client_request_id: 'r-1', body: ' 你好 ', local_only: false, url: 'http://x' })
+  assert.equal(saved.status, 201)
+  assert.equal(saved.data.message.body, '你好')
+  assert.equal(saved.data.message.local_only, true, 'the page cannot turn a local save into a dispatch')
+  assert.equal('url' in saved.data.message, false)
+  await until(() => seen.events.some((event) => event.type === 'space.changed'), 'space.changed')
+})
+
+test('tokens and untrimmed event data never leave the host', async (t) => {
+  const { host, seen } = setup(t)
+  host.start()
+  await ready(host)
+  await until(() => seen.events.length > 0, 'first event')
+  const results = []
+  for (const name of CALL_NAMES) results.push(await host.call(name, { space_id: 'lobby', peer_id: 'p', client_request_id: 'r', body: 'b', title: 't' }))
+  const exposed = JSON.stringify([results, seen.events, seen.states, host]) + inspect(host, { depth: 9, showHidden: true })
+  assert.equal(seen.tokens.length, 2)
+  for (const token of seen.tokens) assert.equal(exposed.includes(token), false)
+  assert.equal(seen.events[0].type, 'snapshot.reset')
+  assert.equal(JSON.stringify(seen.events).includes('must-not-pass'), false)
+  assert.equal(seen.events.some((event) => event.type === 'debug.dump'), false)
+})
+
+test('only listed calls with valid input are proxied', async (t) => {
+  const { host } = setup(t)
+  host.start()
+  await ready(host)
+  for (const name of ['constructor', '__proto__', 'GET /health', 'approve']) assert.equal((await host.call(name)).error, 'unknown_call')
+  for (const space_id of ['..', '../health', 'a/b', 'a?b', '', null, 5]) assert.equal((await host.call('snapshot', { space_id })).error, 'invalid_input')
+  assert.equal((await host.call('snapshot', null)).error, 'invalid_input')
+  assert.equal((await host.call('saveLocalMessage', { space_id: 'lobby', client_request_id: 'bad id', body: 'x' })).field, 'client_request_id')
+  assert.equal((await host.call('saveLocalMessage', { space_id: 'lobby', client_request_id: 'r', body: 'x'.repeat(4001) })).field, 'body')
+  const redirected = await host.call('snapshot', { space_id: 'elsewhere' })
+  assert.deepEqual([redirected.ok, redirected.status], [false, 302], 'redirects are not followed')
+})
+
+test('a crashing core is restarted three times, then stays stopped until a manual retry', async (t) => {
+  const { host, seen } = setup(t, 'crash')
+  host.start()
+  await stopped(host)
+  assert.equal(seen.spawned, 4)
+  assert.equal(host.state.error, 'core_exited')
+  host.retry()
+  await until(() => seen.spawned === 5, 'manual retry')
+})
+
+test('a restart uses a new instance and new tokens', async (t) => {
+  const { host, seen } = setup(t)
+  host.start()
+  await ready(host)
+  const first = (await host.call('health')).data.instance_id
+  seen.child.kill()
+  await until(() => host.state.status === 'connecting', 'connecting')
+  await ready(host)
+  assert.notEqual((await host.call('health')).data.instance_id, first)
+  assert.equal(new Set(seen.tokens).size, 4)
+})
+
+test('an already running core and a bad handshake are not retried', async (t) => {
+  for (const [mode, code] of [['already_running', 'already_running'], ['bad_challenge', 'bad_handshake']]) {
+    const { host, seen } = setup(t, mode)
+    host.start()
+    await stopped(host)
+    assert.deepEqual([host.state.error, seen.spawned], [code, 1])
+  }
+})
+
+test('a core that stops answering pings is ended and restarted', async (t) => {
+  const { host, seen } = setup(t, 'mute', { pingEvery: 30, pongTimeout: 90 })
+  host.start()
+  await until(() => seen.spawned >= 2, 'restart')
+  assert.ok(seen.states.some((state) => state.error === 'core_unresponsive'))
+})
+
+test('drain waits for a clean exit; a hung core is ended after the limit', async (t) => {
+  const clean = setup(t)
+  clean.host.start()
+  await ready(clean.host)
+  assert.deepEqual(await clean.host.drain(), { clean: true })
+  assert.deepEqual([clean.host.state.status, clean.seen.spawned, clean.seen.child.exitCode], ['stopped', 1, 0])
+  const hung = setup(t, 'hang_drain', { drainTimeout: 80 })
+  hung.host.start()
+  await ready(hung.host)
+  assert.deepEqual(await hung.host.drain(), { clean: false })
+  assert.equal(hung.seen.spawned, 1)
+})

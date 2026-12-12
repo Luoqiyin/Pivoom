@@ -1,13 +1,15 @@
 // Desktop shell prototype (P0).
 // Loads the existing web/ UI over a private app:// scheme, keeps running in the tray when the
-// window is closed, and starts a core-side check in a utilityProcess.
+// window is closed, owns the local core process and proxies a fixed set of calls to it.
+// PIVOOM_CORE_ENTRY (unpackaged runs only) points at another core entry, e.g. test/fake-core.mjs.
 // SHELL_SELFTEST=1 loads the UI, captures a screenshot, runs the core check, writes a report and quits.
 'use strict'
 
-const { app, BrowserWindow, Tray, Menu, nativeImage, nativeTheme, protocol, net, shell, utilityProcess } = require('electron')
+const { app, BrowserWindow, ipcMain, Tray, Menu, nativeImage, nativeTheme, protocol, net, shell, utilityProcess } = require('electron')
 const path = require('node:path')
 const fs = require('node:fs')
 const { pathToFileURL } = require('node:url')
+const { CoreHost } = require('./core-host.cjs')
 
 const UI_ROOT = path.resolve(__dirname, '..', 'web')
 const SELFTEST = process.env.SHELL_SELFTEST === '1'
@@ -22,7 +24,8 @@ protocol.registerSchemesAsPrivileged([
 
 let win = null
 let tray = null
-let coreReady = Promise.resolve({ ok: false, error: 'not started' })
+let core = null
+let drained = false
 let quitting = false
 const report = { consoleErrors: [], loadFailures: [] }
 
@@ -36,13 +39,13 @@ const MIME = {
   '.json': 'application/json; charset=utf-8',
 }
 
-// Content Security Policy for the UI: local resources only; the core is reached on loopback.
+// Content Security Policy for the UI: local resources only. The page never talks to the core itself.
 const CSP = [
   "default-src 'self'",
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data:",
-  "connect-src 'self' http://127.0.0.1:*",
+  "connect-src 'self'",
   "object-src 'none'",
   "base-uri 'none'",
   "frame-ancestors 'none'",
@@ -208,6 +211,43 @@ function runCoreCheck() {
   })
 }
 
+const CORE_ENTRY = (!app.isPackaged && process.env.PIVOOM_CORE_ENTRY) || path.resolve(__dirname, '..', 'core', 'entry.mjs')
+const CORE_TRAY = { connecting: 'connecting', ready: 'normal', stopped: 'stopped' }
+
+function spawnCore() {
+  if (!fs.existsSync(CORE_ENTRY)) throw Object.assign(new Error('core entry missing'), { code: 'entry_missing' })
+  const child = utilityProcess.fork(CORE_ENTRY, [], { serviceName: 'Pivoom Core' })
+  return {
+    send: (message) => child.postMessage(message),
+    onMessage: (fn) => child.on('message', fn),
+    onExit: (fn) => child.on('exit', fn),
+    kill: () => child.kill(),
+  }
+}
+
+function toPage(channel, payload) {
+  if (win && !win.webContents.isDestroyed()) win.webContents.send(channel, payload)
+}
+
+// Only the main frame of our own window, showing our own UI, may reach the core.
+function fromOurPage(event) {
+  const frame = event.senderFrame
+  return Boolean(win && frame && event.sender === win.webContents && frame === win.webContents.mainFrame && frame.url.startsWith('app://ui/'))
+}
+
+function startCore() {
+  const dataDir = SELFTEST ? path.join(OUT_DIR, 'selftest-core') : path.join(app.getPath('userData'), 'core-v2')
+  core = new CoreHost({ spawn: spawnCore, dataDir })
+  core.on('state', (state) => {
+    setTrayState(CORE_TRAY[state.status])
+    toPage('core:state', state)
+  })
+  core.on('event', (event) => toPage('core:event', event))
+  ipcMain.handle('core:call', (event, name, input) => (fromOurPage(event) ? core.call(name, input) : { ok: false, status: 0, error: 'forbidden' }))
+  ipcMain.handle('core:state', (event) => (fromOurPage(event) ? core.state : null))
+  core.start()
+}
+
 async function selftest() {
   fs.mkdirSync(OUT_DIR, { recursive: true })
   await new Promise((resolve) => win.webContents.once('did-finish-load', resolve))
@@ -230,7 +270,11 @@ async function selftest() {
   // P5: is localStorage under app://ui kept between launches?
   report.storagePreviousRun = await win.webContents.executeJavaScript("localStorage.getItem('shell-probe')")
   await win.webContents.executeJavaScript("localStorage.setItem('shell-probe', String(Date.now()))")
-  report.core = await coreReady
+  report.storage = await runCoreCheck()
+  for (let i = 0; i < 100 && core.state.status === 'connecting'; i += 1) await new Promise((resolve) => setTimeout(resolve, 100))
+  report.core = core.state
+  // Goes through the real preload and IPC; with test/fake-core.mjs the core behind it is synthetic.
+  report.coreBridge = await win.webContents.executeJavaScript("(async () => { const c = window.desktop.core; const spaces = await c.listSpaces(); const bad = await c.snapshot({ space_id: '../health' }); let direct = 'reached'; try { await fetch('http://127.0.0.1:9/') } catch { direct = 'blocked' } return { state: await c.getState(), spaces: spaces.ok ? spaces.data.spaces.length : spaces.error, badInput: bad.error, api: Object.keys(c), directFetch: direct } })()")
   // Working set of all app processes (KB), as reported by Electron.
   const metrics = app.getAppMetrics()
   report.memory = {
@@ -252,13 +296,23 @@ if (!app.requestSingleInstanceLock()) {
     protocol.handle('app', serveUi)
     createWindow()
     createTray()
-    // Tray starts as connecting; the core check decides normal or stopped.
-    coreReady = runCoreCheck()
-    coreReady.then((r) => setTrayState(r && r.ok ? 'normal' : 'stopped'))
+    // Tray starts as connecting; the core's state decides what follows.
+    startCore()
     if (SELFTEST) selftest().catch((error) => {
       fs.mkdirSync(OUT_DIR, { recursive: true })
       fs.writeFileSync(path.join(OUT_DIR, 'selftest.json'), JSON.stringify({ ...report, fatal: String(error) }, null, 2))
       quitting = true
+      app.quit()
+    })
+  })
+  // Let the core finish and release its data before the app goes away.
+  app.on('before-quit', (event) => {
+    quitting = true
+    if (!core || drained) return
+    event.preventDefault()
+    core.drain().then((result) => {
+      drained = true
+      if (SELFTEST) fs.writeFileSync(path.join(OUT_DIR, 'selftest-exit.json'), JSON.stringify(result))
       app.quit()
     })
   })
