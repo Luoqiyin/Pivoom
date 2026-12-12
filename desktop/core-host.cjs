@@ -92,6 +92,8 @@ const CALLS = {
     check(Number.isInteger(input.revision), 'revision')
     const body = { revision: input.revision }
     if (input.title !== undefined) body.title = text(input.title, 100, 'title')
+    // An empty one takes the summary away.
+    if (input.summary !== undefined) body.summary = input.summary === '' ? '' : text(input.summary, 1000, 'summary')
     for (const key of ['pinned', 'quiet']) {
       if (input[key] === undefined) continue
       check(typeof input[key] === 'boolean', key)

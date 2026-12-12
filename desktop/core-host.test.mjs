@@ -106,6 +106,8 @@ test('rooms, reading and older messages reach the core as it expects them, with 
   assert.deepEqual(await sent('createRoom', { ...room, source: { space_id: 'lobby', message_id: 'm1', body: '原话' } }), ['/rooms', { ...room, title: '计划', source: { space_id: 'lobby', message_id: 'm1' } }])
   assert.deepEqual(await sent('updateSpace', { space_id: 'room', revision: 3, pinned: true }), ['/spaces/room/edit', { revision: 3, pinned: true }])
   assert.deepEqual(await sent('updateSpace', { space_id: 'room', action: 'invite', member_id: 'a' }), ['/spaces/room/invite', { member_id: 'a' }])
+  assert.deepEqual(await sent('updateSpace', { space_id: 'room', revision: 3, summary: ' 挑地方 ' }), ['/spaces/room/edit', { revision: 3, summary: '挑地方' }])
+  assert.deepEqual(await sent('updateSpace', { space_id: 'room', revision: 3, summary: '' }), ['/spaces/room/edit', { revision: 3, summary: '' }])
   assert.deepEqual(await sent('updateSpace', { space_id: 'room', action: 'pause' }), ['/spaces/room/pause', {}])
 })
 

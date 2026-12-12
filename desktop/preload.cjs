@@ -1,7 +1,7 @@
 // Exposes a minimal surface to the UI: named core calls and notices, no Node APIs, no tokens, no core address.
 'use strict'
 
-const { contextBridge, ipcRenderer } = require('electron')
+const { contextBridge, ipcRenderer, webUtils } = require('electron')
 
 const call = (name) => (input) => ipcRenderer.invoke('core:call', name, input)
 const subscribe = (channel) => (listener) => {
@@ -14,6 +14,8 @@ contextBridge.exposeInMainWorld('desktop', Object.freeze({
   shell: 'electron',
   // true only when the shell was started in developer mode (SHELL_DEV=1); the UI hides engineering switches otherwise.
   devMode: process.argv.includes('--desktop-dev-mode'),
+  // Where a file the user dropped on the page lies. Only files handed over by the user have one; '' otherwise.
+  pathOf: (file) => { try { return webUtils.getPathForFile(file) } catch { return '' } },
   // Calls resolve to { ok, status, data } or { ok: false, status, error }.
   core: Object.freeze({
     getState: () => ipcRenderer.invoke('core:state'),
