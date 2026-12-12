@@ -1,3 +1,4 @@
+import { Turns } from './turns.mjs'
 import { operator } from '../group/state.mjs'
 import { randomUUID } from 'node:crypto'
 import { NativeSession } from './native.mjs'
@@ -43,14 +44,24 @@ export class Dispatch {
     ledger.dispatch = this
   }
 
-  add(config) {
+  add(config,lifecycle={}) {
     const id = key(config.space_id, config.member_id)
-    if (this.sessions.has(id)) return
+    if (this.sessions.has(id) && !lifecycle.replace) return
     const session = new NativeSession(this.ledger, config, (space, reason) => {
       this.changed(space, reason)
       this.schedule()
-    }, this.notify, this.factory)
+    }, this.notify, this.factory,lifecycle)
+    if (lifecycle.save && session.status==='unavailable') throw new CoreError('binding_conflict',409)
     this.sessions.set(id, session)
+    return session
+  }
+
+  root(member) { return this.sessions.get(key('lobby',member)) }
+  get(space,member) { return this.sessions.get(key(space,member)) }
+
+  async remove(s) {
+    this.sessions.delete(key(s.binding.space_id,s.binding.member_id))
+    await s.close()
   }
 
   start() {
@@ -65,11 +76,12 @@ export class Dispatch {
   }
 
   get count() {
-    return [...this.sessions.values()].filter(s => ['ready','busy'].includes(s.status)).length
+    return new Set([...this.sessions.values()].filter(s=>['ready','busy'].includes(s.status)).map(s=>s.binding.member_id)).size
   }
 
   members(space) {
-    return [...this.sessions.values()].map(s => s.member(space)).filter(Boolean)
+    return [...this.sessions.values()].filter(s=>s.binding.space_id===space &&
+      (space==='lobby'||this.ledger.allowed(space,s.binding.member_id))).map(s=>s.member(space))
   }
 
   roster(space) {
@@ -82,6 +94,9 @@ export class Dispatch {
       const {space_id,member_id}=s.binding
       if (!this.ledger.allowed(space_id,operator)) continue
       const m=s.member(space_id)
+      const quota=this.ledger.preferences?.quotas.get(m.platform)
+      if (space_id==='lobby' && quota?.rows===null) items.push({item_id:'quota-'+member_id,kind:'problem',
+        reason:'quota_unavailable',space_id,member_id,attempt_id:null,message_id:null,created_at:quota.since})
       if (m.state==='unavailable') items.push({item_id:JSON.stringify(['problem',space_id,member_id,m.reason]),
         kind:'problem',reason:m.reason,space_id,member_id,attempt_id:null,message_id:null,created_at:s.problemSince()})
       items.push(...s.approvals())
@@ -97,7 +112,7 @@ export class Dispatch {
 
   view(space) {
     const members = this.members(space)
-    const attempts = this.sessions.values().next().value?.turns.view(space) ?? []
+    const attempts = Turns.view(this.ledger,space)
     // Waiting is a live signal. A restart or disconnect must not replay it.
     for (const attempt of attempts) {
       const session = this.sessions.get(key(space,attempt.member_id))
@@ -111,6 +126,7 @@ export class Dispatch {
   command(msg) {
     let space = msg.space_id
     let member = msg.member_id
+    if (msg.type==='permission.mode' && space===undefined && this.root(member)) space='lobby'
     if (msg.type !== 'permission.mode') {
       const row = this.db.prepare('SELECT space_id,member_id FROM native_turns WHERE attempt_id=?')
         .get(typeof msg.attempt_id === 'string' ? msg.attempt_id : '')
@@ -266,6 +282,9 @@ export class Dispatch {
     if (this.closed) return
     let next = Infinity
     for (const s of this.sessions.values()) {
+      if (s.deferred && !s.held && this.ledger.space(s.binding.space_id).state==='active' &&
+          this.db.prepare("SELECT 1 FROM deliveries WHERE space_id=? AND member_id=? AND state='queued' AND batch IS NOT NULL")
+            .get(s.binding.space_id,s.binding.member_id)) s.activate()
       if (s.status !== 'ready' || this.ledger.space(s.binding.space_id).state!=='active') continue
       const b = s.binding
       const row = this.db.prepare("SELECT min(due_ms) due FROM deliveries WHERE space_id=? AND member_id=? AND state='queued'")

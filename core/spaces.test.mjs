@@ -99,7 +99,9 @@ test('v6 migration, 5000-message paging, read position, old quote and append per
   const store=openStorage(root)
   const {db}=store
   seed(db,['a'])
-  db.exec(`DROP TABLE room_posts; DROP TABLE room_people; DROP TABLE room_info; DROP TABLE read_marks;
+  db.exec(`DROP TABLE IF EXISTS connections; DROP TABLE IF EXISTS member_names; DROP TABLE IF EXISTS preferences;
+    DROP INDEX IF EXISTS source_targets; DROP INDEX IF EXISTS message_order;
+    DROP TABLE room_posts; DROP TABLE room_people; DROP TABLE room_info; DROP TABLE read_marks;
     PRAGMA user_version=6;`)
   const insert=db.prepare(`INSERT INTO messages(space_id,message_id,author_id,author_name,body,created_at,mentions,status)
     VALUES('lobby',?,'a','a',?,?,'[]','imported')`)
@@ -141,6 +143,15 @@ test('v6 migration, 5000-message paging, read position, old quote and append per
   assert.equal((await next.req(base+'snapshot?after='+page.next_after)).messages[0].message_id,'m2546')
   await next.req(base+'snapshot?before=missing',undefined,404)
   await next.req(base+'snapshot?limit=201',undefined,400)
+  let before
+  const seen=[]
+  do {
+    const part=await next.req(base+'snapshot'+(before?'?before='+before:''))
+    seen.unshift(...part.messages.map(m=>m.message_id))
+    before=part.next_before
+  } while (before)
+  assert.equal(seen.length,5001)
+  assert.deepEqual(seen.slice(0,5000),Array.from({length:5000},(_,i)=>'m'+(i+1)))
 })
 
 test('attention is a live view with private approvals, unknown outcomes and availability failures',async t=>{

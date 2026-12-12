@@ -77,6 +77,24 @@ export class History {
       deliveries:actor===operator?this.dispatch?.deliveries(id,key)??[]:[]}
   }
 
+  search({q,space_id,limit=50},actor=operator) {
+    const size=Number(limit)
+    if (typeof q!=='string'||!q.trim()||q.length>200||!Number.isInteger(size)||size<1||size>200) throw invalid()
+    const spaces=space_id===undefined?this.list(actor).spaces:[this.space(space_id,false,actor)]
+    const hits=[]
+    for (const space of spaces) {
+      // Materialize the authorized rows before applying the text predicate.
+      const rows=this.visible(space,actor)('m.rowid AS pos,m.message_id,m.body','ORDER BY m.rowid DESC')
+      const needle=q.trim().toLowerCase()
+      let count=0
+      for (const m of rows) if (m.body.toLowerCase().includes(needle)) {
+        hits.push({id:space.space_id,key:m.message_id,pos:m.pos})
+        if (++count>=size) break
+      }
+    }
+    return {messages:hits.sort((a,b)=>b.pos-a.pos).slice(0,size).map(m=>this.message(m.id,m.key,actor))}
+  }
+
   snapshot(id, options={}, actor=operator) {
     // Keep the page, grants, read pointer and delivery states at one revision.
     const outer=this.db.isTransaction

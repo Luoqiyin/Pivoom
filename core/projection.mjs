@@ -12,6 +12,7 @@ export function project(binding, attempt, body) {
     '只输出一行 JSON，不加代码围栏。保留本轮 attempt 原值。reply 只放对原空间的最终答复。',
     '决定不回复时 kind 改为 silence，reply 留空。progress 写实际进度，next 写安全续接点，均限可公开信息。',
     '若收到 messages，summary 是一行摘要，wake 为空只作背景，否则由你判断是否加入讨论、回应或安静。duty 只需值守初看，可不认领。需要其他成员处理时才在终答里加 mentioned_member_ids 数组，填成员 ID。不要相互回执。',
+    '仅在用户正文需要时，可以附一个 room_action。大厅可用 {"action":"create","title":"房间名","visibility":"members","member_ids":[]}，或对 room_options 中的 space_id 做 join、leave、invite。房内可邀请或退出本房。invite 另带 member_id。房主本人始终可见，私有资料不得带出，禁止授权操作。',
     JSON.stringify({ attempt, kind: 'reply', reply: '', progress: '', next: '' }),
     '用户正文 ' + JSON.stringify(body),
   ].join('\n')
@@ -71,7 +72,7 @@ export function outward(text, attempt, allowPlain = false) {
   if (!result) return null
   const checkpoint = [value.progress, value.next].every(s => cleanText(s, 500) && s.trim() && redact(s) === s)
     ? { progress: value.progress.trim(), next: value.next.trim() } : null
-  return { ...result, checkpoint, change: value.change, mentions: value.mentioned_member_ids }
+  return { ...result, checkpoint, change: value.change, mentions: value.mentioned_member_ids, room_action: value.room_action }
 }
 
 export class TurnStream {

@@ -1,0 +1,311 @@
+import { EventEmitter } from 'node:events'
+import { PassThrough } from 'node:stream'
+import { Platforms } from './platforms.mjs'
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { openHost } from './host.mjs'
+import { Ledger } from './ledger.mjs'
+import { openStorage } from './storage.mjs'
+
+async function until(check) {
+  for (let i=0;i<150;i++) {
+    if (await check()) return
+    await sleep(15)
+  }
+  assert.fail('condition not met')
+}
+
+async function fixture(t) {
+  const dir=mkdtempSync(join(tmpdir(),'pivoom-install-'))
+  const f={dir,created:[],calls:[],probes:[],installed:true}
+  const platforms={
+    executable:()=>f.installed?join(dir,'private-binary'):null,
+    list:async()=>({installed:f.installed,sessions:[{session_ref:'private-id',cwd:dir,title:'private-command'}]}),
+    async create(platform) {
+      const entry={platform,cwd:dir,session_ref:randomUUID()}
+      f.created.push(entry)
+      return entry
+    },
+  }
+  const factory=(b,cb)=>({
+    async load(tier) {
+      if (b.platform==='codex') this.nativePermissions={status:'verified',applied_tier:tier}
+    },
+    async close(){},
+    async prompt(text,attempt) {
+      const input=JSON.parse(text.split('\n').at(-1).slice('用户正文 '.length))
+      const emit=(reply,room_action)=>cb.update({sessionUpdate:'agent_message_chunk',
+        content:{type:'text',text:JSON.stringify({attempt,kind:'reply',reply,room_action})}})
+      if (typeof input==='string') {
+        f.probes.push(b)
+        if (f.gate) await f.gate.promise
+        if (f.lost) cb.lost()
+        emit(f.fail?'invalid':input.split(' ').at(-1))
+        return {stopReason:'end_turn'}
+      }
+      return new Promise(resolve=>f.calls.push({b,input,text,cb,attempt,finish(reply,action){
+        emit(reply,action)
+        resolve({stopReason:'end_turn'})
+      }}))
+    },
+  })
+  const quota=async platform=>platform==='agy'?[]:[{window:'week',used_percent:33,observed_at:new Date().toISOString(),reason:'private-id'}]
+  f.start=async()=>{f.host=await openHost({data_dir:dir},{platforms,factory,quota,timing:{quiet:5,limit:20}})}
+  await f.start()
+  t.after(async()=>{await f.host.close();rmSync(dir,{recursive:true,force:true,maxRetries:3})})
+  f.cmd=msg=>f.host.command({instance_id:f.host.keys.instance_id,command_id:randomUUID(),...msg})
+  f.connect=(options={})=>f.cmd({type:'member.connect',platform:'codex',expires_at:new Date(Date.now()+600000).toISOString(),...options})
+  f.req=async(path,body,status)=>{
+    const k=f.host.keys
+    const res=await fetch('http://127.0.0.1:'+k.port+'/api/v2'+path,{
+      method:body?'POST':'GET',body:body&&JSON.stringify(body),headers:{'content-type':'application/json',
+        authorization:'Bearer '+(body?k.write_token:k.read_token),'x-pivoom-instance':k.instance_id}})
+    const out=await res.json()
+    if (status) assert.equal(res.status,status,JSON.stringify(out))
+    else assert.ok(res.ok,JSON.stringify(out).slice(0,100))
+    return out
+  }
+  f.native=(id='lobby')=>f.req('/spaces/'+id+'/native')
+  f.send=(id,body,...mentioned_member_ids)=>f.req('/spaces/'+id+'/messages',{body,mentioned_member_ids,client_request_id:randomUUID()})
+  f.snapshot=async id=>(await f.req('/spaces/'+id+'/snapshot')).messages
+  return f
+}
+
+test('connection is private, single-use, verified, fenced on failure, replaceable and restartable',async t=>{
+  const f=await fixture(t)
+  f.installed=false
+  await assert.rejects(f.connect(),/platform_unavailable/)
+  await assert.rejects(f.connect({platform:'dsh'}),/unsupported_platform/)
+  f.installed=true
+  const discovery=await f.req('/platforms')
+  assert.ok(!JSON.stringify(discovery).includes('private-'))
+  assert.equal(discovery.platforms[0].can_chat,false)
+  await f.req('/member.connect',{},404)
+  const {ref}=discovery.platforms[0].sessions[0]
+  f.lost=true
+  await assert.rejects(f.connect({ref,exclusive:true}),/connection_lost/)
+  await assert.rejects(f.connect({ref,exclusive:true}),/invalid_ref/)
+  assert.equal((await f.native()).members.length,0)
+  f.lost=false
+  f.gate=Promise.withResolvers()
+  const pending=f.connect()
+  await until(()=>f.probes.length===2)
+  await assert.rejects(f.connect(),/member_busy/)
+  assert.equal((await f.native()).members.length,0)
+  f.gate.resolve()
+  const connected=await pending
+  assert.equal(connected.state,'ready')
+  const {member_id,binding_rev}=connected
+  assert.equal((await f.req('/platforms')).platforms[0].can_chat,true)
+  assert.ok(!JSON.stringify(await f.native()).includes('private-'))
+  f.fail=true
+  await assert.rejects(f.connect({member_id,binding_rev}),/roundtrip_failed/)
+  assert.equal((await f.native()).binding.binding_rev,1)
+  f.fail=false
+  await f.send('lobby','first',member_id)
+  await until(()=>f.calls.length===1)
+  await assert.rejects(f.connect({member_id,binding_rev}),/member_busy/)
+  f.calls[0].finish('done')
+  await until(async()=> (await f.native()).binding.state==='ready')
+  const chosen=(await f.req('/platforms')).platforms[0].sessions[0].ref
+  assert.equal((await f.connect({member_id,binding_rev,ref:chosen,exclusive:true})).binding_rev,2)
+  await f.host.close()
+  await f.start()
+  assert.equal((await f.native()).binding.binding_rev,2)
+  assert.equal((await f.native()).attempts[0].binding_rev,1)
+  await f.cmd({type:'member.disconnect',member_id,binding_rev:2})
+  assert.equal((await f.native()).members.length,0)
+  assert.equal((await f.snapshot('lobby')).length,2)
+  await f.host.close()
+  await f.start()
+  assert.equal((await f.native()).members.length,0)
+  assert.equal((await f.native()).attempts.length,1)
+})
+
+test('one member, concurrent rooms and a direct use separate lazy sessions with a shared permission choice',async t=>{
+  const f=await fixture(t)
+  const {member_id:m}=await f.connect()
+  const create=async title=>(await f.req('/rooms',{title,member_ids:[m],client_request_id:randomUUID(),visibility:'members'})).space.space_id
+  const a=await create('A'),b=await create('B')
+  const direct=(await f.req('/spaces',{peer_id:m})).space.space_id
+  assert.equal(f.created.length,1)
+  await f.cmd({type:'permission.mode',member_id:m,space_id:'lobby',binding_rev:1,policy_rev:1,tier:'observe'})
+  await f.send(a,'red-only',m)
+  await until(()=>f.calls.length===1)
+  await f.send(b,'blue-only',m)
+  await f.send(direct,'direct-only')
+  await until(()=>f.calls.length===3)
+  assert.equal(new Set(f.calls.map(c=>c.b.session_ref)).size,3)
+  for (const c of f.calls) {
+    const expected=c.b.space_id===a?'red-only':c.b.space_id===b?'blue-only':'direct-only'
+    assert.deepEqual(c.text.match(/(?:red|blue|direct)-only/g),[expected])
+    const view=await f.native(c.b.space_id)
+    assert.equal(view.binding.native_permissions.applied_tier,'observe')
+    assert.equal(view.attempts[0].state,'submitted')
+    c.finish('answer '+expected)
+  }
+  await until(async()=> (await f.snapshot(b)).length===2)
+  assert.equal((await f.snapshot(b))[1].body,'answer blue-only')
+  assert.equal((await f.snapshot(a))[1].body,'answer red-only')
+  const rooms=(await f.req('/spaces')).spaces
+  assert.ok(rooms.find(s=>s.space_id===a).activity)
+  assert.equal(rooms.find(s=>s.space_id===direct).unread,1)
+  await f.cmd({type:'permission.mode',member_id:m,space_id:'lobby',binding_rev:1,policy_rev:1,tier:'trusted'})
+  await until(async()=> (await f.native(a)).binding.native_permissions?.applied_tier==='trusted')
+  await f.host.close()
+  await f.start()
+  await f.send(a,'again',m)
+  await until(()=>f.calls.length===4)
+  assert.equal(f.calls[3].b.session_ref,f.calls[0].b.session_ref)
+  assert.equal(f.created.length,4)
+  f.calls[3].finish('ok')
+})
+
+test('scoped room actions never approve privileges, with search, names and quota respecting boundaries',async t=>{
+  const f=await fixture(t)
+  const a=(await f.connect()).member_id
+  const b=(await f.connect({platform:'agy'})).member_id
+  const settings=await f.req('/settings')
+  assert.equal(settings.settings.names.human,'我')
+  assert.equal((await f.req('/settings',{names:{members:{[a]:'antigravity'}}},400)).error,'duplicate_name')
+  await f.req('/settings',{names:{members:{[a]:'Ada'}},revision:settings.revision})
+  await f.req('/settings',{revision:settings.revision,notify:{desktop:false}},409)
+  assert.equal((await f.req('/settings',{notify:{rooms:'bad'}},400)).field,'notify.rooms')
+  assert.ok((await f.req('/storage')).bytes>0)
+  await f.req('/quota')
+  const native=await f.native()
+  assert.equal(native.members.find(m=>m.member_id===a).quota[0].used_percent,33)
+  assert.ok(!JSON.stringify(native).includes('private-id'))
+  assert.ok((await f.req('/attention')).items.some(i=>i.reason==='quota_unavailable'))
+  async function act(member,action) {
+    const i=f.calls.length
+    await f.send('lobby','action',member)
+    await until(()=>f.calls.length>i)
+    f.calls[i].finish('done',action)
+    await until(async()=> (await f.native()).members.every(m=>m.state==='ready'))
+  }
+  await act(a,{action:'create',title:'hidden',visibility:'members'})
+  const room=(await f.req('/spaces')).spaces.find(s=>s.kind==='room').space_id
+  await f.send(room,'purple text',a)
+  await until(()=>f.calls.length===2)
+  f.calls[1].finish('answer')
+  await until(async()=> (await f.snapshot(room)).length===2)
+  assert.equal((await f.req('/search?q=PURPLE')).messages.length,1)
+  await act(a,{action:'permission.mode',tier:'full'})
+  assert.equal((await f.native()).members.find(m=>m.member_id===a).tier,'limited')
+  await act(a,{action:'invite',space_id:room,member_id:b})
+  await act(b,{action:'join',space_id:room})
+  assert.ok((await f.req('/spaces')).spaces.find(s=>s.space_id===room).member_ids.includes(b))
+  await act(b,{action:'leave',space_id:room})
+  await f.req('/settings',{names:{members:{[a]:null}}})
+  assert.equal((await f.snapshot(room))[1].author_name,'Ada')
+  await f.host.close()
+  const store=openStorage(f.dir)
+  try {
+    const ledger=new Ledger(store.db)
+    assert.equal(ledger.search({q:'purple'},b).messages.length,0)
+    assert.equal(ledger.search({q:'purple'},a).messages.length,1)
+    assert.throws(()=>ledger.search({space_id:room,q:'purple'},b),/not_found/)
+    assert.equal(ledger.optionsFor(b).some(o=>o.space_id===room),false)
+  } finally {store.close()}
+})
+
+test('two members in one private room, pause blocks new starts and quiet does not hide approvals',async t=>{
+  const f=await fixture(t)
+  const a=(await f.connect()).member_id
+  const b=(await f.connect()).member_id
+  const members=(await f.native()).members
+  assert.deepEqual(members.map(m=>m.default_name),['Codex','Codex·2'])
+  const rename=await f.req('/settings',{names:{members:{[a]:'A'}}})
+  assert.equal(rename.settings.names.members[a],'A')
+  assert.equal((await f.req('/settings',{names:{members:{[a]:'Codex·2'}}},400)).error,'duplicate_name')
+  const {space}=await f.req('/rooms',{client_request_id:'new',title:'test',visibility:'members',member_ids:[a]})
+  const path='/spaces/'+space.space_id
+  await f.req(path+'/invite',{member_id:b})
+  await f.req(path+'/pause',{})
+  await f.send(space.space_id,'hello',a,b)
+  await sleep(30)
+  assert.equal(f.calls.length,0)
+  assert.equal(f.created.length,2)
+  await f.req(path+'/resume',{})
+  await until(()=>f.calls.length===2)
+  const [one,two]=f.calls
+  assert.notEqual(one.b.session_ref,two.b.session_ref)
+  assert.equal(one.input.messages[0].mode,'full')
+  const question=one.cb.permission({toolCall:{toolCallId:'private',kind:'execute',title:'private-command'},
+    options:[{kind:'allow_once',optionId:'yes'}]})
+  const pending=(await f.req('/attention')).items.find(i=>i.kind==='approval')
+  assert.equal(pending.space_id,space.space_id)
+  await f.req(path+'/pause',{})
+  one.finish('red')
+  two.finish('blue')
+  assert.equal(await question,null)
+  await until(async()=> (await f.snapshot(space.space_id)).length===3)
+  await f.req(path+'/archive',{})
+  await f.host.close()
+  await f.start()
+  assert.equal((await f.req(path+'/snapshot')).space.state,'archived')
+  assert.equal((await f.req(path+'/reopen',{})).space.state,'paused')
+  await f.req(path+'/resume',{})
+  assert.equal((await f.snapshot(space.space_id)).length,3)
+  assert.equal((await f.native()).members.find(m=>m.member_id===a).display_name,'A')
+})
+
+test('shutting down during the first probe cannot leave a partial registration',async t=>{
+  const f=await fixture(t)
+  f.gate=Promise.withResolvers()
+  const probe=assert.rejects(f.connect(),/draining/)
+  await until(()=>f.probes.length===1)
+  await f.host.close()
+  await probe
+  f.gate.resolve()
+  await f.start()
+  assert.equal((await f.native()).members.length,0)
+  assert.equal((await f.req('/spaces')).members.length,1)
+})
+
+test('platform discovery and new sessions use isolated protocol calls and return no native identifiers to HTTP',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'pivoom-protocol-'))
+  const frames=[]
+  const launch=(_,args,config)=>{
+    assert.ok(config.windowsHide && !config.shell)
+    const child=Object.assign(new EventEmitter(),{stdin:new PassThrough(),stdout:new PassThrough()})
+    child.stdin.on('finish',()=>{ child.stdout.end(); child.emit('close',0) })
+    child.stdin.on('data',chunk=>{
+      const {method,id,params}=JSON.parse(chunk)
+      frames.push({method,params})
+      if (id==null) return
+      const item={id:'private-id',sessionId:'private-id',cwd:dir,title:'private-command',name:'private-command'}
+      const result={
+        initialize:{protocolVersion:1,agentCapabilities:{loadSession:true}},
+        'session/list':{sessions:[item]}, 'thread/list':{data:[{...item,status:{type:'active'}},item]},
+        'session/new':{sessionId:'new-agy'},'thread/start':{thread:{id:'new-codex'}},
+      }[method]
+      child.stdout.write(JSON.stringify({id,result})+'\n')
+    })
+    return child
+  }
+  const platforms=new Platforms(dir,{codex:process.execPath,agy:process.execPath},launch)
+  const host=await openHost({data_dir:dir},{platforms,factory:()=>assert.fail('unexpected model')})
+  t.after(async()=>{await host.close();rmSync(dir,{recursive:true,force:true,maxRetries:3})})
+  const k=host.keys
+  const res=await fetch('http://127.0.0.1:'+k.port+'/api/v2/platforms',{headers:{
+    authorization:'Bearer '+k.read_token,'x-pivoom-instance':k.instance_id}})
+  const list=await res.json()
+  assert.deepEqual(list.platforms.slice(0,2).map(p=>p.sessions.length),[1,1])
+  assert.doesNotMatch(JSON.stringify(list),/private-id|private-command|pivoom-protocol|node\.exe/)
+  const a=await platforms.create('codex',process.execPath)
+  const b=await platforms.create('agy',process.execPath)
+  assert.notEqual(a.cwd,b.cwd)
+  assert.equal(a.session_ref,'new-codex')
+  assert.equal(b.session_ref,'new-agy')
+  const start=frames.find(m=>m.method==='thread/start')
+  assert.equal(start.params.sandbox,'read-only')
+  assert.equal(start.params.approvalPolicy,'on-request')
+  assert.ok(frames.every(m=>!m.method.includes('prompt')&&!m.method.includes('queue')))
+})
