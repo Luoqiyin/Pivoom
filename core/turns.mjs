@@ -114,10 +114,13 @@ export class Turns {
   view(space) {
     this.ledger.space(space)
     return this.db.prepare(`SELECT attempt_id,message_id,member_id,space_id,state,reason,control,reply_message_id,
-      checkpoint,binding_rev,created_at,amendment_state,usage FROM native_turns t WHERE space_id=? AND
+      checkpoint,binding_rev,created_at,amendment_state,usage,
+      CASE WHEN attempt_id IN (SELECT subject_id FROM receipts WHERE space_id=? AND kind='permission.incomplete')
+        THEN 'approval_incomplete' END AS approval_reason
+      FROM native_turns t WHERE space_id=? AND
       EXISTS(SELECT 1 FROM readers r WHERE r.space_id=t.space_id AND r.message_id=t.message_id AND r.member_id=?)
-      ORDER BY rowid DESC`).all(space, operator).map(item => ({
-        ...item, checkpoint: JSON.parse(item.checkpoint), usage: JSON.parse(item.usage),
+      ORDER BY rowid DESC`).all(space, space, operator).map(item => ({
+        ...item, reason: item.reason ?? item.approval_reason, checkpoint: JSON.parse(item.checkpoint), usage: JSON.parse(item.usage),
       }))
   }
 

@@ -1,5 +1,4 @@
 import { spawn } from 'node:child_process'
-import { createInterface } from 'node:readline'
 
 // Local, line-delimited request/response transport. One process per exclusive binding.
 export class LocalRpc {
@@ -19,11 +18,19 @@ export class LocalRpc {
     child.once('close', fail)
     child.once('error', fail)
     child.stdin.on('error', fail)
-    const lines = createInterface({ input: child.stdout, crlfDelay: Infinity })
-    lines.on('error', fail)
-    lines.on('line', line => {
+    // JSON lines are separated by LF. Unicode separators may occur inside
+    // a valid JSON string and must reach the approval validator intact.
+    let tail = ''
+    child.stdout.on('error', fail)
+    child.stdout.setEncoding('utf8')
+    child.stdout.on('data', chunk => {
       if (this.#dead) return
-      try { this.#receive(JSON.parse(line)) } catch { fail() }
+      const lines = (tail + chunk).split('\n')
+      tail = lines.pop()
+      for (const line of lines) {
+        if (this.#dead) return
+        try { this.#receive(JSON.parse(line)) } catch { fail(); return }
+      }
     })
   }
 

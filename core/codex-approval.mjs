@@ -1,4 +1,4 @@
-import { cleanText } from './projection.mjs'
+import { approvalLabel } from './projection.mjs'
 
 const options = [{kind:'allow_once',optionId:'accept'},{kind:'reject_once',optionId:'decline'}]
 const common = ['threadId','turnId','itemId','startedAtMs','reason','environmentId']
@@ -15,8 +15,9 @@ function fields(value, allowed) {
 }
 
 function label(value) {
-  requireScope(cleanText(value,300) && value.trim() &&
-    !/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/u.test(value))
+  // Keep original paths and commands for the grant. JSON.stringify escapes
+  // their display copies once, then we check the complete title below.
+  requireScope(approvalLabel(value) !== null)
   return value
 }
 

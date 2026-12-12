@@ -168,7 +168,7 @@ test('tier changes are member scoped, observe refuses, limited asks and full log
   assert.deepEqual((await f.view()).members.map(m=>m.tier),['observe','limited'])
   await f.send('请检查',['a'])
   await until(()=>f.calls.length===1)
-  const ask = kind => f.calls[0].cb.permission({toolCall:{toolCallId:'test',kind},
+  const ask = kind => f.calls[0].cb.permission({toolCall:{toolCallId:'test',kind,title:'合成操作'},
     options:[{kind:'allow_once',optionId:'y'},{kind:'reject_once',optionId:'n'}]})
   assert.equal(await ask('read'),'y')
   assert.equal(await ask('execute'),'n')

@@ -22,6 +22,16 @@ export function cleanText(text, max = 4000) {
     !/(?:-----BEGIN .*PRIVATE KEY|\bBearer\s+\S+|\bsk-[a-z\d_-]{12,}|(?:password|api[_-]?key|access[_-]?token|密钥)\s*[:=])/i.test(text)
 }
 
+// Check the raw text for sensitive content and the final rendered length.
+// Preserve the distinction between CRLF and LF. A bare CR can overwrite text.
+export function approvalLabel(text) {
+  if (!cleanText(text,4000) || !text.trim()) return null
+  const rendered = text.replace(/\r\n/g,'\\r\\n').replace(/\n/g,'\\n').replace(/\t/g,'\\t')
+  if (rendered.length > 4000 ||
+      /[\p{Cc}\p{Cf}\p{Cs}\p{Default_Ignorable_Code_Point}\p{Zl}\p{Zp}]/u.test(rendered)) return null
+  return rendered
+}
+
 const maxReply = 64 * 1024
 const maxEnvelope = maxReply * 6 + 8192
 const masked = '[已遮盖]'
