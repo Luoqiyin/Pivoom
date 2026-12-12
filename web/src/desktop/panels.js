@@ -1,7 +1,7 @@
 // Side panels (member, space, message) and full views (inbox, settings, new room, connect).
 import { act, has, memberOf, nameOf, openDirect, openPanel, openSpace, openView, render, say, spaceOf, titleOf, ui } from './app.js'
 import { avatar, button, el } from './dom.js'
-import { INBOX, TIERS, deliveryDetail, errorText, platformName, memberProblem, memberState, quotaText, timeText } from './view.js'
+import { INBOX, TIERS, deliveryDetail, errorText, platformName, memberProblem, memberState, nativeText, quotaText, timeText } from './view.js'
 
 const core = window.desktop.core
 const block = (title, ...nodes) => el('section', { className: 'desk-block' }, title ? el('h3', {}, title) : null, ...nodes)
@@ -47,7 +47,7 @@ function member(id) {
       block('', row(avatar(who), el('span', {}, who.state ? memberState(who) : '这里看不到状态')), problem ? note(problem) : null,
         row(spaceOf()?.kind === 'direct' && here ? null : button('私聊', () => openDirect(id), 'btn-primary'),
           has('updateMember') && ['ready', 'busy', 'paused'].includes(who.state) ? button(who.state === 'paused' ? '恢复' : '先别参与', () => act('updateMember', { member_id: id, paused: who.state !== 'paused' })) : null)),
-      who.tier ? block('能做什么', tierPicker(who), note('只管对方来问枢间的操作。在自己平台里已经放行的，枢间看不到，也拦不住。')) : null,
+      who.tier || who.native_permissions ? block('能做什么', who.tier ? tierPicker(who) : null, note(nativeText(who))) : null,
       who.quota?.length ? block('额度', who.quota.map(quotaRow)) : null,
       binding || who.platform ? block('接入', facts([['平台', platformName(who.platform)], ['会话', binding?.title], ['用法', binding && (binding.exclusive ? '只给枢间用' : '你在平台里也在用')], ['授权到', binding?.expires_at && timeText(binding.expires_at)]]), binding && !binding.exclusive ? note('共用的会话里原来的内容，对方在这里说话时也知道。') : null) : null,
       has('updateMember') ? block('名字', nameForm(who)) : null,

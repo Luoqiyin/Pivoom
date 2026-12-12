@@ -264,8 +264,8 @@ function fromApproval(event) {
 
 // Loosening a member's permissions needs a native confirmation; tightening takes effect directly.
 const LOOSER = {
-  limited: ['受限', '读取和搜索直接放行，改动、运行命令、联网每次问你。'],
-  trusted: ['信任', '工作文件夹里的新建和修改也直接放行。删除、移动、运行命令、联网，还有文件夹外的操作，仍然每次问你。'],
+  limited: ['受限', '读取和搜索直接放行，改动、联网，还有来申请的命令，每次问你。'],
+  trusted: ['信任', '工作文件夹里的新建和修改也直接放行。删除、移动、联网、文件夹外的操作，还有来申请的命令，仍然每次问你。'],
   full: ['完全', '所有操作都直接执行，不再问你，包括删除文件、运行命令这类有风险的。每次放行都会留记录。'],
 }
 

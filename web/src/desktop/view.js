@@ -23,6 +23,7 @@ const UNAVAILABLE = {
   invalid_binding: (name) => `${name} 的接入设置不对，要重新选会话`,
   binding_conflict: (name) => `${name} 换了会话或授权，但之前还有一件事没弄清结果。先处理那一条，再重新打开枢间`,
   load_failed: (name) => `没能打开 ${name} 的会话。确认平台能用，再重新打开枢间`,
+  native_permission_mismatch: (name) => `${name} 那边实际的权限和你选的档位对不上，先不给派活。重新打开枢间会再核对一次`,
   connection_lost: (name) => `和 ${name} 的连接断了。重新打开枢间会再连`,
 }
 
@@ -110,6 +111,9 @@ export function deliveryRows(message, { attempts, messages, members, nameOf }) {
       if (newest === message && attempt.approval_reason === 'approval_incomplete') {
         rows.push({ text: `${name} 有一项操作的权限申请没法完整、安全地显示，已经自动拒绝。具体内容到对应的平台窗口里看。`, warn: true, actions: [] })
       }
+      if (newest === message && attempt.approval_reason === 'permission_hook_waiting') {
+        rows.push({ text: `${name} 的权限申请先交给了你电脑上的另一个工具，枢间还没收到。请到那个工具里处理。`, warn: true, actions: [] })
+      }
       if (newest !== message) {
         if (ACTIVE.has(attempt.state)) rows.push({ text: `${name} 会和下面那条一起看`, actions: [] })
       } else if (attempt.state === 'legitimate_silence' && !ADDRESSED.has(wake)) {
@@ -138,14 +142,29 @@ export function deliveryDetail({ mode, wake, state }) {
 
 export const TIERS = [
   { id: 'observe', name: '观察', short: '只能看', opens: '读取和搜索', asks: '', blocks: '其他操作都不放行，也不来问你' },
-  { id: 'limited', name: '受限', short: '改动前先问你', opens: '读取和搜索', asks: '改文件、运行命令、联网，每次都问你', blocks: '' },
-  { id: 'trusted', name: '信任', short: '工作文件夹里放手改', opens: '读取和搜索；在工作文件夹里新建和修改', asks: '删除、移动、运行命令、联网、文件夹以外的操作，每次都问你', blocks: '' },
+  { id: 'limited', name: '受限', short: '改动前先问你', opens: '读取和搜索', asks: '改文件、联网，还有来申请的命令，每次都问你', blocks: '' },
+  { id: 'trusted', name: '信任', short: '工作文件夹里放手改', opens: '读取和搜索；在工作文件夹里新建和修改', asks: '删除、移动、联网、文件夹以外的操作，还有来申请的命令，每次都问你', blocks: '' },
   { id: 'full', name: '完全', short: '不再问你', opens: '所有操作，包括删除和运行命令；每次都留记录', asks: '', blocks: '' },
 ]
 export const tierName = (id) => TIERS.find((tier) => tier.id === id)?.name || '没读到'
 
 const PLATFORM = { agy: 'Antigravity', codex: 'Codex', claude: 'Claude', dsh: 'DSH' }
 export const platformName = (id) => PLATFORM[id] || id
+
+const SANDBOX = { 'read-only': '只读', 'workspace-write': '能改工作文件夹', 'danger-full-access': '完全放开', 'external-sandbox': '由别的沙箱管' }
+// What the platform itself reports to be in force, next to the tier the user chose. Never fill gaps from the tier.
+export function nativeText({ platform, native_permissions: native, tier_pending: pending, state }) {
+  const name = platformName(platform) || '对方的平台'
+  if (pending) return state === 'busy' ? '换档要等手上这件做完才生效，这件仍按原来的权限做。不想等就点「立刻停」。' : '正在按新档位重新连接，核对好才接新消息。'
+  if (platform === 'codex') {
+    if (!native) return `还没读到 ${name} 实际用的权限。`
+    if (native.status !== 'verified') return `对不上：${name} 实际是「${SANDBOX[native.sandbox] || '没读到'}」，和你选的档位不一样。`
+    return native.applied_tier === 'full' ? `已核对：${name} 正在完全放开运行，不会来问你。`
+      : `已核对：${name} 按只读、不联网运行。只读的命令直接运行；${native.applied_tier === 'observe' ? '要改文件或联网，一律不放行' : '要改文件或联网，先来申请'}。`
+  }
+  const mode = native?.mode ? `现在用的是自己的「${native.mode}」模式` : '没读到现在用的是哪种模式'
+  return `档位只管来问枢间的操作，传不进 ${name}。${name} ${mode}，在那边已经放行的，枢间看不到，也拦不住。`
+}
 
 const WINDOW = { fiveHours: '5 小时', week: '本周', month: '本月' }
 export function quotaText(entry) {

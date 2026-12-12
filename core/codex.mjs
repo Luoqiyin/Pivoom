@@ -3,18 +3,38 @@ import { randomUUID } from 'node:crypto'
 import { realpathSync } from 'node:fs'
 import { LocalRpc } from './local-rpc.mjs'
 import { approval } from './codex-approval.mjs'
+import { tiers } from './permissions.mjs'
+
+function readPermissions(tier, response) {
+  const { sandbox, approvalPolicy, approvalsReviewer } = response
+  const kind = new Map([['readOnly','read-only'],['dangerFullAccess','danger-full-access'],
+    ['workspaceWrite','workspace-write'],['externalSandbox','external-sandbox']]).get(sandbox?.type) ?? null
+  const verified = (tier === 'full' ? kind === 'danger-full-access'
+    : kind === 'read-only' && sandbox.networkAccess === false) &&
+    approvalPolicy === 'on-request' && approvalsReviewer === 'user'
+  // Only expose permission fields, never the thread, local paths or config.
+  return {
+    status: verified ? 'verified' : 'mismatch', applied_tier: verified ? tier : null,
+    sandbox: kind, network_access: kind === 'danger-full-access' ? true :
+      typeof sandbox?.networkAccess === 'boolean' ? sandbox.networkAccess : null,
+    approval_policy: ['on-request','on-failure','untrusted','never'].includes(approvalPolicy) ? approvalPolicy : null,
+    approvals_reviewer: ['user','auto_review','guardian_subagent'].includes(approvalsReviewer) ? approvalsReviewer : null,
+  }
+}
 
 const input = text => [{ type:'text', text, text_elements:[] }]
 const final = item => item.type === 'agentMessage' && item.phase === 'final_answer'
 // One app-server owns one explicitly selected, idle, exclusive thread. No
-// thread discovery, global queue drain, thread creation or config overrides.
+// thread discovery, global queue drain, thread creation or global config edits.
 export class CodexClient extends LocalRpc {
   constructor(config, callbacks, launch) {
     super(config, callbacks, ['app-server','--listen','stdio://'], launch)
     this.threadId = config.session_ref
   }
 
-  async load() {
+  async load(tier = 'limited') {
+    this.nativePermissions = null
+    if (!tiers.includes(tier)) throw Error('native_permission_mismatch')
     await this.request('initialize',{clientInfo:{name:'pivoom',title:'Pivoom',version:'0.2'},
       capabilities:{experimentalApi:true}})
     this.send({method:'initialized',params:{}})
@@ -26,8 +46,14 @@ export class CodexClient extends LocalRpc {
     // Loading a thread can consume queued work. Never resume over a pre-existing queue.
     const before = await this.request('thread/queue/list',{threadId})
     if (before.data.length) throw Error('occupied_queue')
-    const resumed = await this.request('thread/resume',{threadId})
+    if (this.callbacks.canLoad && !this.callbacks.canLoad()) throw Error('stale_binding')
+    const resumed = await this.request('thread/resume',{
+      threadId, sandbox:tier === 'full' ? 'danger-full-access' : 'read-only',
+      approvalPolicy:'on-request', approvalsReviewer:'user',
+    })
     if (resumed.thread.id !== threadId || resumed.thread.status?.type === 'active') throw Error('wrong_thread')
+    this.nativePermissions = readPermissions(tier,resumed)
+    if (this.nativePermissions.status !== 'verified') throw Error('native_permission_mismatch')
     for (const turn of thread.turns) {
       if (turn.status === 'interrupted' || turn.status === 'failed') {
         const first = turn.items.find(i=>i.type === 'userMessage')
@@ -54,9 +80,10 @@ export class CodexClient extends LocalRpc {
   }
 
   async prompt(text, attempt = randomUUID()) {
+    if (this.nativePermissions?.status !== 'verified') throw Error('native_permission_mismatch')
     if (this.active) throw Error('already_active')
     const threadId = this.threadId
-    const a = this.active = { attempt, text, changes:new Map(), early:[], done:Promise.withResolvers(),
+    const a = this.active = { attempt, text, changes:new Map(), hooks:new Set(), endedHooks:new Set(), early:[], done:Promise.withResolvers(),
       started:Promise.withResolvers(), observed:Promise.withResolvers() }
     // The start RPC and notifications can arrive in either order.
     try {
@@ -77,6 +104,7 @@ export class CodexClient extends LocalRpc {
       if (['completed','failed','interrupted'].includes(turn.status)) this.event(a,'turn/completed',{turn})
       return await a.done.promise
     } finally {
+      if (a.hooks.size) this.callbacks.permissionHook?.(a.attempt,false,'cleared')
       a.started.resolve(null)
       if (this.active === a) this.active = null
     }
@@ -141,7 +169,7 @@ export class CodexClient extends LocalRpc {
       return
     }
     if (!a || p?.threadId !== this.threadId) return
-    if (!['item/started','item/completed','turn/completed','thread/tokenUsage/updated'].includes(method)) return
+    if (!['item/started','item/completed','turn/completed','thread/tokenUsage/updated','hook/started','hook/completed'].includes(method)) return
     if (p.item?.type === 'userMessage' && p.turnId &&
         (p.item.clientId === a.attempt || (!p.item.clientId && p.item.content?.length === 1 &&
           p.item.content[0].text === a.text))) {
@@ -174,6 +202,20 @@ export class CodexClient extends LocalRpc {
 
   event(a,method,p) {
     if (a.finished || (p.turnId ?? p.turn?.id) !== a.turn) return
+    if (method === 'hook/started' || method === 'hook/completed') {
+      const run = p.run
+      if (p.turnId !== a.turn || run?.eventName !== 'permissionRequest' || run.executionMode !== 'sync' ||
+          typeof run.id !== 'string' || !run.id) return
+      if (method === 'hook/completed') {
+        a.endedHooks.add(run.id)
+        if (a.hooks.delete(run.id) && !a.hooks.size) this.callbacks.permissionHook?.(a.attempt,false)
+      } else if (run.status === 'running' && !a.endedHooks.has(run.id)) {
+        const first = !a.hooks.size
+        a.hooks.add(run.id)
+        if (first) this.callbacks.permissionHook?.(a.attempt,true)
+      }
+      return
+    }
     if (method === 'item/started' && p.item?.type === 'fileChange') a.changes.set(p.item.id,p.item.changes)
     if (method === 'item/completed') {
       if (p.item.type === 'userMessage') this.user(p.item)

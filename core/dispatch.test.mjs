@@ -16,7 +16,7 @@ async function until(check) {
   assert.fail('dispatch did not converge')
 }
 
-async function fixture(t, routing = [], ids = ['a','b'], tweak = b => b) {
+async function fixture(t, routing = [], ids = ['a','b'], tweak = b => b, load) {
   const root = mkdtempSync(join(tmpdir(),'pivoom-dispatch-'))
   const bindings = ids.map(member_id => tweak({
     platform:member_id==='a'?'agy':'codex',member_id, space_id:'lobby', display_name:member_id, domain:'cli', purpose:'chat', exclusive:true,
@@ -26,7 +26,10 @@ async function fixture(t, routing = [], ids = ['a','b'], tweak = b => b) {
   const calls = []
   const notices = []
   const factory = (binding, cb) => ({
-    async load() {},
+    async load(tier) {
+      if (binding.platform==='codex') this.nativePermissions = load ? await load(tier)
+        : {status:'verified',applied_tier:tier}
+    },
     prompt(text) {
       const attempt = JSON.parse(text.split('\n').find(x=>x.startsWith('{"attempt"'))).attempt
       const input = JSON.parse(text.split('\n').at(-1).slice('用户正文 '.length))
@@ -335,4 +338,82 @@ test('an expired configured mention persists with no grant, no delivery and no f
   assert.equal((await f.view()).members.find(m=>m.member_id==='b').reason,'expired')
   await sleep(130)
   assert.equal(f.calls.length,0)
+})
+
+const setTier = (f,tier) => f.command({type:'permission.mode',space_id:'lobby',member_id:'b',
+  binding_rev:1,policy_rev:1,tier})
+
+test('Codex waits for idle and fresh verification on tier change, including a change during reload',async t=>{
+  const loads=[]
+  const gate=Promise.withResolvers()
+  const f=await fixture(t,[],['b'],undefined,tier=>{
+    const result={status:'verified',applied_tier:tier}
+    loads.push(tier)
+    return tier==='full' ? gate.promise.then(()=>result) : result
+  })
+  await f.send('first',['b'])
+  await until(()=>f.calls.length===1)
+  await setTier(f,'full')
+  const busy=(await f.view()).binding
+  assert.equal(busy.tier_pending,true)
+  assert.equal(busy.native_permissions.applied_tier,'limited')
+  assert.deepEqual(loads,['limited'])
+  assert.equal(await f.calls[0].cb.permission({toolCall:{toolCallId:'1',kind:'execute',title:'test'},
+    options:[{kind:'allow_once',optionId:'yes'}]}),null)
+  await f.send('second',['b'])
+  f.calls[0].finish()
+  await until(()=>loads.length===2)
+  assert.equal((await f.view()).binding.state,'loading')
+  await setTier(f,'observe')
+  await sleep(120)
+  assert.equal(f.calls.length,1)
+  gate.resolve()
+  await until(()=>f.calls.length===2)
+  assert.deepEqual(loads,['limited','full','observe'])
+  const active=(await f.view()).binding
+  assert.equal(active.native_permissions.applied_tier,'observe')
+  assert.equal(active.tier_pending,false)
+  f.calls[1].finish()
+  await until(async()=> (await f.view()).binding.state==='ready')
+  await setTier(f,'trusted')
+  await until(async()=> (await f.view()).binding.native_permissions?.applied_tier==='trusted')
+  await f.restart()
+  assert.equal((await f.view()).binding.native_permissions.applied_tier,'trusted')
+})
+
+test('a wrong Codex permission readback prevents dispatch and keeps actual values visible',async t=>{
+  const f=await fixture(t,[],['b'],undefined,tier=>tier==='limited'
+    ? {status:'mismatch',sandbox:'danger-full-access',applied_tier:null}
+    : {status:'verified',applied_tier:tier})
+  const m=(await f.view()).binding
+  assert.equal(m.state,'unavailable')
+  assert.equal(m.reason,'native_permission_mismatch')
+  assert.equal(m.native_permissions.sandbox,'danger-full-access')
+  await f.send('blocked',['b'])
+  await sleep(120)
+  assert.equal(f.calls.length,0)
+  await setTier(f,'observe')
+  await until(async()=> (await f.view()).binding.state==='ready')
+})
+
+test('Codex permission selection comes from the trusted command and expires on a policy revision',async t=>{
+  const f=await fixture(t,[],['b'],b=>({...b,tier:'full'}))
+  assert.equal((await f.view()).binding.native_permissions.applied_tier,'limited')
+  await setTier(f,'full')
+  await until(async()=> (await f.view()).binding.native_permissions?.applied_tier==='full')
+  await f.restart()
+  assert.equal((await f.view()).binding.native_permissions.applied_tier,'full')
+  f.bindings[0].policy_rev++
+  await f.restart()
+  assert.equal((await f.view()).binding.native_permissions.applied_tier,'limited')
+  await f.send('test',['b'])
+  await until(()=>f.calls.length===1)
+  const {cb,attempt}=f.calls[0]
+  cb.permissionHook(attempt,true)
+  assert.equal((await f.view()).attempts[0].reason,'permission_hook_waiting')
+  cb.lost()
+  cb.permissionHook(attempt,true)
+  assert.equal((await f.view()).attempts[0].approval_reason,null)
+  await f.restart()
+  assert.equal((await f.view()).attempts[0].reason,'outcome_unconfirmed')
 })

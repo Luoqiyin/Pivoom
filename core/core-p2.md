@@ -54,5 +54,15 @@ N06 §2.3、N08 §2.1、N09 §2.7、N19 V25 和后端定案 §6 共同适用。�
 ## 长命令审批与拒绝提示
 
 - 受信窗口收到的 title 和 impact 各限 4000 个 UTF-16 单元，按转义、拼接后的长度核验。换行 LF、CRLF 和 Tab 以可见的转义文本显示，不改平台原命令或实际路径。单独的 CR、其他控制字符、双向控制和零宽字符仍拒绝。
-- 内容无法完整、安全展示时直接拒绝，不发出可点允许的挑战，完全档也适用。/native 的 attempts[].approval_reason 为固定码 `approval_incomplete`，其余尝试为 null。建议提示“权限申请无法完整显示，已拒绝，请到平台核对”。这只说明本次尝试中曾有权限申请被拦截，终态另看 state。
+- 内容无法完整、安全展示时直接拒绝，不发出可点允许的挑战，完全档也适用。/native 的 attempts[].approval_reason 为固定码 `approval_incomplete`，同步权限钩子等待时见下节。建议提示“权限申请无法完整显示，已拒绝，请到平台核对”。这只说明本次尝试中曾有权限申请被拦截，终态另看 state。
 - 已有 reason（例如 max_tokens）保留。没有其他原因时 reason 也返回 approval_incomplete。请优先看 approval_reason 并避免同码重复提示。回执 permission.incomplete 按空间和尝试保存，不记录命令、路径或拒绝原文。主动点拒绝、观察档按策略拒绝均不记此码。
+
+## 原生权限和本机审批等待
+
+`GET /api/v2/spaces/{space_id}/native` 的 `members[]` 和单成员 `binding` 增加 `native_permissions` 和 `tier_pending`。原 `tier` 表示用户选择。尚无平台回报或连接已断时 `native_permissions` 为 null。空间授权与收件人仍由核心逐条核定。原生沙箱的联网读数只描述工具的默认网络权限，平台模型通信、收件人范围和临时批准另看，不能据此声称没有外发。
+
+- Codex 每次恢复线程显式指定沙箱、审批策略和审批人。观察、受限、信任均要求只读、默认禁止联网，平台送来的申请由核心按档位区分。只有本人通过受信通道选定完全档才申请完全访问。完全档允许原生读写和联网，平台直接放行的动作可能不触发枢间审批。
+- Codex 核对成功示例为 `{"status":"verified","applied_tier":"limited","sandbox":"read-only","network_access":false,"approval_policy":"on-request","approvals_reviewer":"user"}`。完全档期望 `danger-full-access`，审批策略和审批人相同。核对缺项或不符时成员 `state=unavailable`、`reason=native_permission_mismatch`，回报 `status=mismatch`、`applied_tier=null`，展示能识别的实际字段，其余为 null。不得按所选档位填充实际值。
+- 受信 `permission.mode` 返回的 `tier` 表示已保存。Codex 加载或等待换档时 `tier_pending=true`。正在执行的回合可能仍持有原权限，尤其从完全档降档时，需立即终止就用立刻停。旧审批挑战失效，等待期不再授权或传入新的修改，停止仍可用。空闲后重新连接，核对成功后才继续派发。结果未知的尝试仍需先核查或人工了结。换绑定或政策版本时回到受限。
+- Antigravity 例为 `{"status":"reported","mode":"default","applied_tier":null}`。读取 ACP 会话模式及其更新，缺失或冲突时 `status=unknown`、`mode=null`。当前会话列出的 default、accept-edits、plan 无法逐档对应四种权限。保留原生设置，不自动切换模式。四档只裁决平台交来的请求，不能由模式推断实际读写和联网限制。
+- 当同一线程、同一回合的同步 PermissionRequest 钩子等待时，`attempts[].approval_reason` 和 `reason` 暂时均为 `permission_hook_waiting`。建议提示“申请先交给了本机另一个工具，请到那里处理”。最后一个匹配钩子结束或回合结束、断线后清除等待，恢复原原因。重启不重放旧等待。按尝试记录 `permission.hook_started`、`permission.hook_completed` 或 `permission.hook_cleared`，不记钩子路径、输出或标识。等待不代表允许、拒绝或某个特定工具已接管。

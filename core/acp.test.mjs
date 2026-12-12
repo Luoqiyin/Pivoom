@@ -72,3 +72,35 @@ test('unsupported ACP server cannot silently create a new conversation', async t
   send({ id: (await next()).id, result: { protocolVersion: 1, agentCapabilities: {} } })
   await assert.rejects(task, /unsupported_acp/)
 })
+
+test('ACP reports session mode without claiming that the four tiers were applied',async t=>{
+  for(const mode of ['default','accept-edits',null]) {
+    const {client,next,send} = mock(t)
+    const promise=client.load('limited')
+    send({id:(await next()).id,result:{protocolVersion:1,agentCapabilities:{loadSession:true}}})
+    const request=await next()
+    assert.equal(request.method,'session/load')
+    send({id:request.id,result:mode?{modes:{currentModeId:mode,availableModes:[{id:'default'},{id:'accept-edits'}]}}:{}})
+    await promise
+    assert.equal(client.nativePermissions.mode,mode)
+    assert.equal(client.nativePermissions.status,mode?'reported':'unknown')
+    assert.equal(client.nativePermissions.applied_tier,null)
+  }
+})
+
+test('ACP mode follows only the bound session and conflicting readbacks stay unknown',async t=>{
+  const {client,next,send}=mock(t)
+  const load=client.load()
+  send({id:(await next()).id,result:{protocolVersion:1,agentCapabilities:{loadSession:true}}})
+  const configOptions=[{id:'mode',currentValue:'default'}]
+  send({id:(await next()).id,result:{modes:{currentModeId:'plan'},configOptions}})
+  await load
+  assert.equal(client.nativePermissions.status,'unknown')
+  const update=(sessionId,update)=>send({method:'session/update',params:{sessionId,update}})
+  update('sample',{sessionUpdate:'config_option_update',configOptions})
+  update('other',{sessionUpdate:'current_mode_update',currentModeId:'accept-edits'})
+  assert.equal(client.nativePermissions.mode,'default')
+  update('sample',{sessionUpdate:'current_mode_update',currentModeId:'plan'})
+  assert.equal(client.nativePermissions.mode,'plan')
+  assert.equal(client.nativePermissions.applied_tier,null)
+})

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { TIERS, attemptView, coreText, deliveryDetail, deliveryRows, errorText, memberProblem, memberState, pausedAttempt, quotaText, routeText, timeText } from './view.js'
+import { TIERS, attemptView, coreText, deliveryDetail, deliveryRows, errorText, memberProblem, memberState, pausedAttempt, quotaText, routeText, timeText, nativeText } from './view.js'
 
 const base = { state: 'running', control: null, amendment_state: null, checkpoint: null }
 const a = { member_id: 'a', display_name: '深白', state: 'ready' }
@@ -63,6 +63,23 @@ test('a permission request refused unseen is reported once, whatever the attempt
   assert.match(at('running', 'approval_incomplete')[0], /自动拒绝/)
   assert.match(at('ended_without_reply', 'approval_incomplete')[1], /没有获准/)
   assert.match(at('ended_without_reply', 'max_tokens')[1], /长度上限/)
+})
+
+test('the permissions really in force come from the platform, never from the chosen tier', () => {
+  const codex = (fields, rest) => nativeText({ platform: 'codex', tier: 'limited', native_permissions: fields, ...rest })
+  assert.match(codex({ status: 'verified', applied_tier: 'limited', sandbox: 'read-only' }), /已核对.*只读/)
+  assert.match(codex({ status: 'verified', applied_tier: 'full', sandbox: 'danger-full-access' }), /完全放开/)
+  assert.match(codex({ status: 'mismatch', applied_tier: null, sandbox: 'danger-full-access' }), /对不上.*完全放开/)
+  assert.match(codex({ status: 'verified', applied_tier: 'observe', sandbox: 'read-only' }), /一律不放行/)
+  assert.match(codex(null), /还没读到/)
+  assert.match(codex(null, { tier_pending: true, state: 'busy' }), /仍按原来的权限/)
+  assert.match(codex(null, { tier_pending: true, state: 'loading' }), /核对好才接/)
+  assert.match(nativeText({ platform: 'agy', native_permissions: { status: 'reported', mode: 'default', applied_tier: null } }), /传不进 Antigravity.*default/)
+  assert.match(nativeText({ platform: 'agy', native_permissions: null }), /没读到/)
+  assert.match(memberProblem({ ...a, state: 'unavailable', reason: 'native_permission_mismatch' }), /对不上/)
+  const held = rowsOf(posted('m', [{ member_id: 'a', wake: 'mention', attempt_id: 'h' }]), [{ ...base, attempt_id: 'h', reason: 'permission_hook_waiting', approval_reason: 'permission_hook_waiting' }])
+  assert.match(held[0].text, /另一个工具/)
+  assert.ok(held[1].actions.includes('stop_now'), 'the user can still stop while another tool holds the request')
 })
 
 test('waiting, refused and unheard messages each say why', () => {

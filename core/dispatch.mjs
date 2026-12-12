@@ -78,6 +78,13 @@ export class Dispatch {
   view(space) {
     const members = this.members(space)
     const attempts = this.sessions.values().next().value?.turns.view(space) ?? []
+    // Waiting is a live signal. A restart or disconnect must not replay it.
+    for (const attempt of attempts) {
+      const session = this.sessions.get(key(space,attempt.member_id))
+      if (session?.waitingAttempt === attempt.attempt_id) {
+        attempt.reason = attempt.approval_reason = 'permission_hook_waiting'
+      }
+    }
     return { members, attempts, binding: members.length === 1 ? members[0] : null }
   }
 
