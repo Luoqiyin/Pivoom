@@ -7,13 +7,14 @@ import { ASK, OWN, answerText, askText, errorText } from './view.js'
 const core = window.desktop.core
 const draft = (key) => (ui.answers[key] ??= { pick: null, text: '' })
 
+// Enter sends and Shift+Enter breaks the line, as in the field below. With nothing written Enter decides nothing.
 // Labels that depend on the text change without drawing the page again, so typing is never interrupted.
 function words(key, hint, changed, submit) {
   const state = draft(key)
   return el('textarea', {
     className: 'desk-field desk-ask__words', rows: 1, maxLength: 2000, value: state.text, placeholder: hint, 'aria-label': hint, data: { key: 'words:' + key },
     oninput: (event) => { state.text = event.target.value; changed() },
-    onkeydown: (event) => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.isComposing) { event.preventDefault(); submit() } },
+    onkeydown: (event) => { if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return; event.preventDefault(); if (state.text.trim()) submit() },
   })
 }
 
@@ -37,7 +38,7 @@ export function questionCard(message, { jump, sending }) {
   const label = () => {
     const body = answerText(ask, state)
     send.disabled = !body
-    send.textContent = ask.kind === 'review' && state.text.trim() ? '按这个改' : kind.send
+    send.textContent = ask.kind === 'review' && state.text.trim() ? '按这个改' : kind.send(nameOf(message.author_id))
   }
   const submit = () => {
     const body = answerText(ask, state)
@@ -75,19 +76,32 @@ export function approvalCard(ask) {
   const author = memberOf(ask.member_id) || { member_id: ask.member_id, display_name: nameOf(ask.member_id) }
   const state = draft(ask.ref)
   const refuse = async () => {
+    if (state.sending) return
+    state.sending = true
+    render()
     const result = await core.refuse(ask.ref, state.text)
-    if (!result.ok) { say(errorText(result.error)); keep(ask.space_id, state.text) }
+    if (!result.ok) {
+      keep(ask.space_id, state.text)
+      say(errorText(result.error) + (state.text.trim() && ask.space_id === ui.space ? '你写的话放回了下面的输入框。' : ''))
+    }
     delete ui.answers[ask.ref]
     render()
   }
-  const no = button('不允许', refuse, 'btn-secondary', { data: { key: 'no:' + ask.ref } })
-  const label = () => { no.textContent = state.text.trim() ? '不允许，让它改' : '不允许' }
+  const no = button('不允许', refuse, '', { disabled: Boolean(state.sending), data: { key: 'no:' + ask.ref } })
+  const look = button('去处理', () => core.reviewPermissions(), '', { disabled: Boolean(state.sending), data: { key: 'ask:' + ask.ref } })
+  // Once there are words, sending them is what the user is about to do.
+  const label = () => {
+    const said = Boolean(state.text.trim())
+    no.textContent = state.sending ? '正在送出…' : said ? `不允许，让 ${author.display_name} 改` : '不允许'
+    no.className = said ? 'btn-primary' : 'btn-secondary'
+    look.className = said ? 'btn-secondary' : 'btn-primary'
+  }
   label()
   return el('article', { className: 'msg-row msg-row--agent', data: { motion: 'ask:' + ask.ref } },
     el('div', { className: 'msg-card msg-card--agent desk-ask' },
       el('div', { className: 'msg-header' }, el('span', { className: 'msg-author' }, avatar(author), el('span', { className: 'author-name' }, text))),
       note ? el('p', { className: 'desk-ask__title' }, note) : null,
       el('p', { className: 'desk-ask__title' + (note ? ' desk-ask__title--raw' : '') }, title),
-      words(ask.ref, '不同意的话，写一句让它改做什么', label, refuse),
-      el('div', { className: 'desk-ask__foot' }, el('span', {}, why), el('span', { className: 'desk-ask__acts' }, no, button('去处理', () => core.reviewPermissions(), 'btn-primary', { data: { key: 'ask:' + ask.ref } })))))
+      words(ask.ref, `不同意的话，写一句让 ${author.display_name} 改做什么`, label, refuse),
+      el('div', { className: 'desk-ask__foot' }, el('span', {}, why), el('span', { className: 'desk-ask__acts' }, no, look))))
 }

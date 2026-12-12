@@ -14,7 +14,7 @@ const members = [
   member('mem_claude', 'Claude', 'Claude 桌面版', { quota: [{ window: 'fiveHours', used_percent: 31, observed_at: ago(2) }, { window: 'week', used_percent: 64, observed_at: ago(2) }] }),
   member('mem_gpt', 'GPT', 'Codex', { tier: 'trusted', quota: [{ window: 'fiveHours', used_percent: 12, observed_at: ago(4) }, { window: 'week', used_percent: 20, observed_at: ago(4) }] }),
   member('mem_gemini', 'Gemini', 'Antigravity', { state: 'busy', binding: { title: '界面讨论', exclusive: false, expires_at: ago(-3 * 1440) }, quota: [{ window: 'week', used_percent: null }] }),
-  member('mem_deepseek', 'DeepSeek', 'DSH', { state: 'unavailable', reason: 'connection_lost', quota: [{ window: 'month', used_percent: 58, observed_at: ago(40) }] }),
+  member('mem_deepseek', 'DeepSeek', 'DeepSeek Harness', { state: 'unavailable', reason: 'connection_lost', quota: [{ window: 'month', used_percent: 58, observed_at: ago(40) }] }),
 ]
 const everyone = members.map((entry) => entry.member_id)
 const space = (id, kind, title, extra = {}) => ({ space_id: id, kind, title, summary: '', visibility: 'all', state: 'active', paused_by: null, pinned: false, quiet: false, member_ids: everyone, created_by: HUMAN, source: null, revision: 1, read: null, ...extra })

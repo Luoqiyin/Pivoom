@@ -22,7 +22,8 @@ for (const key of FIELDS) $(key).addEventListener('scroll', look)
 addEventListener('resize', look)
 
 let armTimer = null
-const label = () => { $('deny').textContent = $('words').value.trim() ? '不允许，让它改' : '不允许' }
+// With words written neither button stands out: they may go with a yes or with a no.
+const label = () => { $('card').classList.toggle('said', Boolean($('words').value.trim())); $('deny').textContent = $('words').value.trim() ? `不允许，让 ${$('member').textContent} 改` : '不允许' }
 $('words').addEventListener('input', label)
 
 function show(list) {

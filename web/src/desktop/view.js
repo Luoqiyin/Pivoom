@@ -83,7 +83,7 @@ const names = (list) => list.map((member) => member.display_name).join('、')
 export function routeText(space, members, mentioned, { away = [], outside = [], quoted = null } = {}) {
   if (!space) return ''
   if (space.state === 'archived') return '这个房间已归档，只能看。重新打开后才能说话。'
-  if (space.kind === 'direct') return members.length ? `只有 ${names(members)} 能看到` : ''
+  if (space.kind === 'direct') return members.length ? `只发给 ${names(members)}` : ''
   const missed = [away.length ? `${names(away)} 现在连不上` : '', outside.length ? `会请 ${names(outside)} 进来，对方进来以后才看得到` : ''].filter(Boolean).join('。')
   if (!members.length) return missed || '这里还没有能说话的成员，消息会先留在这里'
   if (mentioned.length) return `请 ${names(mentioned)} 看全文${mentioned.length < members.length ? '，其他成员只收到一行摘要' : ''}${missed && '。' + missed}`
@@ -173,7 +173,7 @@ export const TIERS = [
 ]
 export const tierName = (id) => TIERS.find((tier) => tier.id === id)?.name || '没读到'
 
-const PLATFORM = { agy: 'Antigravity', codex: 'Codex', claude: 'Claude', dsh: 'DSH' }
+const PLATFORM = { agy: 'Antigravity', codex: 'Codex', claude: 'Claude', dsh: 'DeepSeek Harness' }
 export const platformName = (id) => PLATFORM[id] || id
 
 const SANDBOX = { 'read-only': '只读', 'workspace-write': '能改工作文件夹', 'danger-full-access': '完全放开', 'external-sandbox': '由别的沙箱管' }
@@ -201,14 +201,16 @@ export function quotaText(entry) {
 }
 
 const ASKS = { read: '读取', search: '搜索', create: '新建文件', edit: '修改文件', delete: '删除', move: '移动', file_change: '改动文件', write: '写入文件', permissions: '用一组权限', execute: '运行命令', network: '联网', fetch: '联网读取' }
-export const askText = (ask, name) => ({ text: `${name} 想${ASKS[ask.tool] || '做一个操作'}，等你批准`, note: ask.note ? `它的说明：${ask.note}` : '', title: ask.title, why: '你不回应，它就不会执行。' })
+// Some platforms put their own word in front of a file's name; the line above has already said what is to be done.
+const WITH_FILES = new Set(['read', 'create', 'edit', 'delete', 'move', 'file_change', 'write'])
+export const askText = (ask, name) => ({ text: `${name} 想${ASKS[ask.tool] || '做一个操作'}，等你批准`, note: ask.note ? `说明：${ask.note}` : '', title: WITH_FILES.has(ask.tool) ? ask.title.replace(/^File (?=\S)/, '') : ask.title, why: '你不回应就不会执行。' })
 
 // A matter left to the user. OWN: none of the options, the words alone.
 export const OWN = -1
 export const ASK = {
-  choice: { name: '要你定', hint: '可以补一句，也可以自己写', send: '就这么定', title: (name) => `${name} 要你定一件事` },
-  question: { name: '要你补充', hint: '写在这里', send: '告诉它', title: (name) => `${name} 要你补充一点` },
-  review: { name: '请你过目', hint: '哪里要改，写在这里', send: '可以，就这样', title: (name) => `${name} 请你过目` },
+  choice: { name: '要你定', hint: '可以补一句，也可以自己写', send: () => '就这么定', title: (name) => `${name} 要你定一件事` },
+  question: { name: '要你补充', hint: '写在这里', send: (name) => `告诉 ${name}`, title: (name) => `${name} 要你补充一点` },
+  review: { name: '请你过目', hint: '哪里要改，写在这里', send: () => '可以，就这样', title: (name) => `${name} 请你过目` },
 }
 // What the answer says, in full: the others in the room only see this. Empty while there is no answer yet.
 export function answerText(ask, { pick, text }) {
@@ -223,11 +225,16 @@ export const besideText = ({ refused, words }) => (refused ? `刚才那个操作
 export const INBOX = { approval: '等你批准', question: '等你决定', decision: '等你决定', problem: '出了问题' }
 // The core says what kind of matter it is; the words are the page's. One broken connection is one matter, however many
 // spaces it shows in.
-export function inboxItems(items, nameOf) {
+export function inboxItems(items, nameOf, asks = []) {
   const told = new Set()
   return items.flatMap((item) => {
     const name = nameOf(item.member_id)
-    if (item.kind === 'approval') return [{ ...item, title: `${name} 有一项操作要你批准`, why: '你不回应，它就不会执行。', actions: ['review'] }]
+    if (item.kind === 'approval') {
+      // Say what it is about, unless it is unclear which request is meant.
+      const own = asks.filter((ask) => ask.ref === item.item_id || (item.attempt_id && ask.attempt_id === item.attempt_id))
+      const about = own.length === 1 && askText(own[0], name)
+      return [{ ...item, title: about ? about.text : `${name} 有一项操作要你批准`, subject: about ? about.title : '', why: about ? [about.note, about.why].filter(Boolean).join('。') : '你不回应就不会执行。', actions: ['review'] }]
+    }
     if (item.kind === 'question') return [{ ...item, title: (ASK[item.reason] || ASK.question).title(name), why: item.question, actions: ['open'] }]
     if (item.kind === 'decision') return [{ ...item, title: `不确定 ${name} 有没有做完`, why: '先到对应的平台窗口看一眼，别急着重发。看过之后，在那条消息下面选「看过了，不等了」。', actions: ['open'] }]
     if (item.reason === 'quota_unavailable') return [{ ...item, space_id: null, title: `读不到 ${name} 的额度`, why: '不影响聊天。用了多少，可以到对应的平台里看。', actions: ['member'] }]

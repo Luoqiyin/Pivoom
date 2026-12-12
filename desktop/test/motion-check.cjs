@@ -333,7 +333,7 @@ app.whenReady().then(async () => {
   must('a room leads back to the words it came from', seen['to the words a room came from']?.there === '大厅' && seen['to the words a room came from'].seen && seen['to the words a room came from'].link)
   must('a room can be made, changed, paused, closed and opened', Object.values(seen['a room from a message'] || { none: false }).every(Boolean))
   const answered = seen['answered in place']
-  must('a request can be turned down where it stands, with a word on what to do instead', answered?.kept === '另存一份' && answered.focus && answered.label === '不允许，让它改' && answered.said && answered.gone && answered.review && answered.idle === 0)
+  must('a request can be turned down where it stands, with a word on what to do instead', answered?.kept === '另存一份' && answered.focus && answered.label === '不允许，让 GPT 改' && answered.said && answered.gone && answered.review && answered.idle === 0)
   const asked = seen['a member asks']
   must('a request for permission stands in its conversation, and is pointed at from elsewhere', asked?.seen && /想新建文件，等你批准/.test(asked.words) && /别的地方有 \d+ 个操作等你批准/.test(asked.elsewhere) && asked.idle === 0)
   const hit = seen['found by its words']

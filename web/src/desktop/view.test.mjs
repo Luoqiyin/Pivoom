@@ -37,7 +37,7 @@ test('the input line explains who reads the message', () => {
   assert.equal(routeText(lobby, [a], [], { away: [b] }), '青竹 现在连不上')
   assert.match(routeText(lobby, [a], [a], { away: [b] }), /深白 看全文。青竹 现在连不上/)
   assert.match(routeText(lobby, [], []), /先留在这里/)
-  assert.match(routeText({ kind: 'direct' }, [a], []), /只有 深白 能看到/)
+  assert.match(routeText({ kind: 'direct' }, [a], []), /只发给 深白/)
   assert.match(routeText({ kind: 'room', state: 'archived' }, [a], []), /只能看/)
 })
 
@@ -147,9 +147,10 @@ test('unsure results are not reported as failures', () => {
 })
 
 test('a request for permission says who wants what, also for a kind the page does not know', () => {
-  assert.deepEqual(askText({ tool: 'edit', title: 'File one.txt' }, '青竹'), { text: '青竹 想修改文件，等你批准', note: '', title: 'File one.txt', why: '你不回应，它就不会执行。' })
+  assert.deepEqual(askText({ tool: 'edit', title: 'File one.txt' }, '青竹'), { text: '青竹 想修改文件，等你批准', note: '', title: 'one.txt', why: '你不回应就不会执行。' })
+  assert.equal(askText({ tool: 'execute', title: 'File x' }, '青竹').title, 'File x')
   assert.match(askText({ tool: 'new_kind', title: 'x' }, '青竹').text, /想做一个操作，等你批准/)
-  assert.equal(askText({ tool: 'execute', title: 'x', note: '新建一个文件' }, '青竹').note, '它的说明：新建一个文件')
+  assert.equal(askText({ tool: 'execute', title: 'x', note: '新建一个文件' }, '青竹').note, '说明：新建一个文件')
 })
 
 test('matters waiting for the user are put in words; one broken connection is told once', () => {
@@ -157,6 +158,10 @@ test('matters waiting for the user are put in words; one broken connection is to
   const seen = inboxItems([item('approval', 'permission_requested', 's1'), item('problem', 'expired', 's1'), item('problem', 'expired', 's2'), item('problem', 'load_failed', 's2'), item('decision', 'platform_failed', 's1'), item('later', 'x', 's1')], nameOf)
   assert.deepEqual(seen.map((entry) => [entry.kind, entry.actions[0]]), [['approval', 'review'], ['problem', 'member'], ['problem', 'member'], ['decision', 'open']])
   assert.equal(new Set(seen.map((entry) => entry.item_id)).size, 4)
+  const asked = { ...item('approval', 'permission_requested', 's1'), attempt_id: 'x' }
+  const ask = { ref: 'r', attempt_id: 'x', tool: 'create', title: 'File a.md' }
+  assert.deepEqual(inboxItems([asked], nameOf, [ask]).map((entry) => [entry.title, entry.subject]), [['深白 想新建文件，等你批准', 'a.md']])
+  assert.equal(inboxItems([asked], nameOf, [ask, { ...ask, ref: 'q' }])[0].subject, '', 'two at once: none is guessed')
   assert.match(seen[1].why, /深白 的接入授权到期/)
   assert.ok(!JSON.stringify(seen.map(({ title, why }) => [title, why])).includes('platform_failed'), 'codes are not shown')
 })

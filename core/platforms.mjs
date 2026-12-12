@@ -6,7 +6,7 @@ import { AcpClient } from './acp.mjs'
 import { CoreError } from './storage.mjs'
 import { askFirst } from './ask-first.mjs'
 
-export const platformNames=new Map([['codex','Codex'],['agy','Antigravity'],['claude','Claude Code'],['dsh','DSH']])
+export const platformNames=new Map([['codex','Codex'],['agy','Antigravity'],['claude','Claude Code'],['dsh','DeepSeek Harness']])
 export const supported=p=>p==='codex'||p==='agy'
 const availableFile=p=>typeof p==='string' && isAbsolute(p) && statSync(p,{throwIfNoEntry:false})?.isFile()
 

@@ -28,7 +28,7 @@
 .desk-filter { margin: 0 12px 8px; }
 .desk-nav__scroll { position: relative; flex: 1; min-height: 0; overflow-y: auto; padding: 0 8px 12px; }
 #nav { position: relative; }
-#nav > .desk-note { padding: 4px 8px; }
+#nav .desk-note { padding: 4px 8px; }
 /* The selection is one block that slides; the items above it only change their weight. */
 .desk-pick { position: absolute; left: 8px; width: calc(40px + (100% - 56px) * var(--labels)); border-radius: var(--radius-sm); background: var(--bg-surface); box-shadow: var(--shadow-xs); }
 .desk-nav__head { position: relative; isolation: isolate; display: flex; align-items: center; margin-top: 10px; padding-right: 4px; }
@@ -85,6 +85,9 @@ li.is-lifted .desk-item::before, .desk-group.is-lifted::before { background: var
 .desk .chat-stage { position: relative; height: 100%; margin-left: 56px; }
 .desk .topbar { height: 72px; padding-left: calc(22px + var(--left)); padding-right: calc(60px + var(--right)); }
 .desk .inline-notices { padding-left: calc(22px + var(--left)); padding-right: calc(22px + var(--right)); }
+/* What scrolls under the notices fades out instead of being cut. */
+.desk .inline-notices:not(:empty) { position: relative; z-index: 1; padding-bottom: 8px; }
+.desk .inline-notices:not(:empty)::after { content: ''; position: absolute; inset: 100% 14px auto 0; height: 14px; background: linear-gradient(var(--bg-canvas), transparent); pointer-events: none; }
 .desk .inline-notices > * { width: 100%; max-width: var(--column); margin: 0 auto; }
 .desk .composer-wrap { padding-left: calc(22px + var(--left)); padding-right: calc(22px + var(--right)); }
 .desk .desk-column { position: relative; max-width: var(--column); }
@@ -102,7 +105,7 @@ li.is-lifted .desk-item::before, .desk-group.is-lifted::before { background: var
 .desk .message-stream { display: block; padding: 0; overflow-x: hidden; scroll-behavior: auto; scrollbar-gutter: stable both-edges; }
 /* Moves as one; its own height, not scrollHeight, says where the bottom is. */
 .desk-rows { position: relative; display: flex; flex-direction: column; gap: 16px; min-height: 100%; padding: 18px 22px 24px calc(22px + var(--left)); }
-.desk-empty { display: flex; flex-direction: column; align-items: center; gap: 14px; max-width: 420px; margin: auto; padding: 32px 0; text-align: center; color: var(--ink-secondary); font-size: 14px; line-height: 1.7; }
+.desk-empty { display: flex; flex-direction: column; align-items: center; gap: 14px; max-width: 420px; margin: auto; padding: 32px 0; text-align: center; text-wrap: balance; color: var(--ink-secondary); font-size: 14px; line-height: 1.7; }
 .desk .msg-row { gap: 4px; }
 .desk .composer-footer { flex-flow: row nowrap; align-items: center; }
 .desk .composer-footer .btn-primary { flex-shrink: 0; }
