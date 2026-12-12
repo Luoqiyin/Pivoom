@@ -91,6 +91,7 @@ export class Connections {
   }
 
   resolve(b) {
+    if (!b.lazy) this.provider.guard?.(b)
     const root=this.dispatch.root(b.member_id)?.binding
     if (b.space_id!=='lobby' && root && !root[managed]) return root.executable
     return this.provider.executable(b.platform)

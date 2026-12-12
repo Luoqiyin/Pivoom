@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { openHost } from './host.mjs'
 import { Replay } from './projection.mjs'
+import { NativeSession } from './native.mjs'
 import { digest } from './storage.mjs'
 
 const chunk = (text, sessionUpdate = 'agent_message_chunk') => ({
@@ -230,6 +231,39 @@ test('permission challenge scoped to one attempt and instance, revocation, highe
   await f.command(attempt, { action: 'stop_now' })
   assert.equal(await pending, null)
   assert.equal(await f.callbacks().permission(operation), null)
+})
+
+test('a platform that ends its turn at a refusal is reported as refused, not as a lost answer', async t => {
+  const f = await fixture(t)
+  for (const allow of [false, true]) {
+    const { attempt } = await f.send()
+    const decision = f.callbacks().permission(operation)
+    await f.command(attempt, { type: 'permission.decide', challenge: f.notices.findLast(n => n.type === 'permission.request').challenge, allow })
+    await decision
+    await f.finish()
+    const { state, reason } = (await f.view()).attempts[0]
+    assert.deepEqual([state, reason], allow ? ['withheld', 'no_outward_answer'] : ['ended_without_reply', 'approval_declined'])
+  }
+})
+
+test('a platform that hangs while opening a session is tried once more, then reported', async t => {
+  const limit = NativeSession.loadLimit
+  NativeSession.loadLimit = 40
+  t.after(() => { NativeSession.loadLimit = limit })
+  for (const hangs of [1, 9]) {
+    const root = mkdtempSync(join(tmpdir(), 'pivoom-hang-'))
+    let tries = 0, closed = 0
+    const host = await openHost({ data_dir: root, agy: { executable: join(root, 'no'), domain: 'cli', cwd: root, session_ref: 's',
+      space_id: 'lobby', purpose: 'chat', member_id: 'member', binding_rev: 1, policy_rev: 1, display_name: '示例',
+      expires_at: new Date(Date.now() + 3600000).toISOString(), exclusive: true } },
+    { factory: () => ({ load: () => ++tries > hangs ? Promise.resolve() : new Promise(() => {}), async close() { closed++ } }) })
+    t.after(async () => { await host.close(); rmSync(root, { force: true, recursive: true, maxRetries: 3 }) })
+    const view = async () => (await (await fetch('http://127.0.0.1:' + host.keys.port + '/api/v2/spaces/lobby/native', {
+      headers: { Authorization: 'Bearer ' + host.keys.read_token, 'X-Pivoom-Instance': host.keys.instance_id } })).json()).binding
+    for (let i = 0; i < 100 && (await view()).state === 'loading'; i++) await new Promise(resolve => setTimeout(resolve, 10))
+    const { state, reason } = await view()
+    assert.deepEqual([state, reason, tries, closed], hangs === 1 ? ['ready', null, 2, 1] : ['unavailable', 'load_failed', 2, 2])
+  }
 })
 
 test('untrusted fields, stale binding, secret-like output and unrelated replay never become public', async t => {

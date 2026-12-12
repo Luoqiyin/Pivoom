@@ -85,6 +85,7 @@ test('ACP reports session mode without claiming that the four tiers were applied
     assert.equal(client.nativePermissions.mode,mode)
     assert.equal(client.nativePermissions.status,mode?'reported':'unknown')
     assert.equal(client.nativePermissions.applied_tier,null)
+    assert.equal(client.nativePermissions.asks,'outside_folder')
   }
 })
 

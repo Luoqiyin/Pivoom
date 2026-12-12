@@ -46,14 +46,20 @@ export class CodexClient extends LocalRpc {
     // Loading a thread can consume queued work. Never resume over a pre-existing queue.
     const before = await this.request('thread/queue/list',{threadId})
     if (before.data.length) throw Error('occupied_queue')
+    // A permission hook answers before the request gets here. Skip the user's
+    // own ones for this thread only. Managed hooks and all other events stay.
+    const hooks = (await this.permissionHooks({cwds:[this.config.cwd]}) ?? []).filter(h=>!h.isManaged)
     if (this.callbacks.canLoad && !this.callbacks.canLoad()) throw Error('stale_binding')
     const resumed = await this.request('thread/resume',{
       threadId, sandbox:tier === 'full' ? 'danger-full-access' : 'read-only',
       approvalPolicy:'on-request', approvalsReviewer:'user',
+      ...(hooks.length && {config:{hooks:{state:Object.fromEntries(hooks.map(h=>[h.key,{enabled:false}]))}}}),
     })
     if (resumed.thread.id !== threadId || resumed.thread.status?.type === 'active') throw Error('wrong_thread')
     this.nativePermissions = readPermissions(tier,resumed)
     if (this.nativePermissions.status !== 'verified') throw Error('native_permission_mismatch')
+    const left = await this.permissionHooks({threadId})
+    this.nativePermissions.asks = !left ? null : left.length ? 'other_tool' : 'always'
     for (const turn of thread.turns) {
       if (turn.status === 'interrupted' || turn.status === 'failed') {
         const first = turn.items.find(i=>i.type === 'userMessage')
@@ -68,6 +74,14 @@ export class CodexClient extends LocalRpc {
     }
     const list = await this.request('thread/queue/list',{threadId})
     if (list.data.length) throw Error('occupied_queue')
+  }
+
+  // Null when this version cannot list them. Keys and paths stay in here.
+  async permissionHooks(scope) {
+    const result = await this.request('hooks/list',scope).catch(()=>null)
+    if (!Array.isArray(result?.data)) return null
+    return result.data.flatMap(entry=>entry.hooks ?? [])
+      .filter(h=>h.eventName === 'permissionRequest' && h.enabled && typeof h.key === 'string')
   }
 
   text(sessionUpdate,text) {

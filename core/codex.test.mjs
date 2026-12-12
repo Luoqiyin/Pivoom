@@ -10,7 +10,7 @@ import assert from 'node:assert/strict'
 import { CodexClient } from './codex.mjs'
 import { decide } from './permissions.mjs'
 
-function fixture(t, occupied = false, callbacks, override = {}) {
+function fixture(t, occupied = false, callbacks, override = {}, hooks) {
   const child = Object.assign(new EventEmitter(),{stdin:new PassThrough(),stdout:new PassThrough()})
   child.stdin.on('finish',()=>{ child.stdout.end(); child.emit('close',0) })
   const updates = [], log = [], frames = [], tools = []
@@ -21,6 +21,11 @@ function fixture(t, occupied = false, callbacks, override = {}) {
     const m = JSON.parse(buf.toString())
     frames.push(m)
     if (m.id == null || !m.method) return
+    if (m.method==='hooks/list' && hooks) {
+      const off = frames.findLast(f=>f.method==='thread/resume')?.params.config?.hooks.state ?? {}
+      send({id:m.id,result:{data:[{cwd:'private-cwd',hooks:hooks.map(h=>({...h,enabled:h.enabled && !off[h.key]}))}]}})
+      return
+    }
     const thread = {id:threadId,status:{type:'idle'},cwd:process.cwd(),turns:[]}
     const result = ({
       'initialize':{},'thread/read':{thread},'thread/resume':{thread,approvalPolicy:'on-request',approvalsReviewer:'user',
@@ -223,7 +228,7 @@ test('app-server approval reaches private IPC in full and a rejected scope reach
   assert.equal(attempt?.state,'running')
   const {binding}=await request('native')
   assert.deepEqual(binding.native_permissions,{status:'verified',applied_tier:'limited',sandbox:'read-only',
-    network_access:false,approval_policy:'on-request',approvals_reviewer:'user'})
+    network_access:false,approval_policy:'on-request',approvals_reviewer:'user',asks:null})
   const run={id:'hidden-id',eventName:'permissionRequest',executionMode:'sync',status:'running',sourcePath:'private-hook'}
   rpc.notify('hook/started',{run})
   const waiting=await request('native')
@@ -280,6 +285,25 @@ test('Codex resume explicitly installs the selected sandbox and verifies the com
     await assert.rejects(c.prompt('must not send'),/native_permission_mismatch/)
     assert.ok(!frames.some(m=>m.method==='thread/queue/add'))
   }
+})
+
+test('only the user\'s own permission hooks are skipped, and only for this thread',async t=>{
+  const hook=(key,eventName,rest)=>({key,eventName,enabled:true,isManaged:false,command:'private-hook',...rest})
+  const mine=[hook('a','permissionRequest'),hook('b','preToolUse'),hook('c','stop'),hook('d','permissionRequest',{enabled:false})]
+  const own=fixture(t,false,null,{},mine)
+  await own.c.load()
+  assert.deepEqual(own.frames.find(m=>m.method==='thread/resume').params.config,{hooks:{state:{a:{enabled:false}}}})
+  assert.equal(own.c.nativePermissions.asks,'always')
+  assert.ok(!JSON.stringify(own.c.nativePermissions).includes('private'))
+  assert.ok(!own.frames.some(m=>m.method?.startsWith('config/')))
+  const managed=fixture(t,false,null,{},[...mine,hook('e','permissionRequest',{isManaged:true})])
+  await managed.c.load()
+  assert.deepEqual(managed.frames.find(m=>m.method==='thread/resume').params.config,{hooks:{state:{a:{enabled:false}}}})
+  assert.equal(managed.c.nativePermissions.asks,'other_tool')
+  const none=fixture(t,false,null,{},[])
+  await none.c.load()
+  assert.ok(!('config' in none.frames.find(m=>m.method==='thread/resume').params))
+  assert.equal(none.c.nativePermissions.asks,'always')
 })
 
 test('Codex never resumes an obsolete selection and never accepts a silent fallback for full',async t=>{

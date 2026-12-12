@@ -24,6 +24,9 @@ export class NativeSession {
   #problemAt
   #expiry
   #reloadPending = false
+  #retried = false
+  // A platform that hangs while it opens a session must not look busy forever.
+  static loadLimit = 60000
 
   constructor(ledger, config, changed, notify, factory = createAdapter, lifecycle = {}) {
     this.binding = Object.freeze({ platform: 'agy', ...config, [managed]:!!lifecycle.resolve })
@@ -152,7 +155,11 @@ export class NativeSession {
         this.lifecycle.staged=null
       } else {
         this.#client = this.factory(this.binding,callbacks)
-        await this.#client.load(tier)
+        let timer
+        const limit = new Promise((_,reject)=>{
+          timer=setTimeout(()=>reject(Error('load_timeout')),NativeSession.loadLimit)
+        })
+        try { await Promise.race([this.#client.load(tier),limit]) } finally { clearTimeout(timer) }
       }
       if (!current() || this.#phase !== 'loading') return
       const actual = this.#client.nativePermissions
@@ -164,11 +171,22 @@ export class NativeSession {
         this.turns.finish(pending.attempt_id, recovered, 'session.load')
       }
       this.#phase = this.turns.pending() ? 'unknown' : 'ready'
+      this.#retried = false
     } catch (err) {
-      if (current()) {
+      const hung = current() && err?.message === 'load_timeout'
+      if (hung && !this.#retried) {
+        this.#retried = true
+        void this.#reopen()
+      } else if (current()) {
+        if (hung) {
+          this.#retried = false
+          this.#connection = this.#replay = null
+          void Promise.resolve(this.#client.close()).catch(()=>{})
+        }
         this.#phase = 'unavailable'
         this.problemSince()
         this.#failure = ['native_permission_mismatch','platform_unavailable'].includes(err?.message) ? err.message : 'load_failed'
+        if (hung) this.changed()
       }
     } finally {
       if (current()) {
@@ -327,6 +345,10 @@ export class NativeSession {
       } else {
         const answer = stream.final(true)
         if (answer) this.turns.finish(id, answer, 'session.prompt')
+        // Some platforms end the turn at a refusal, without another word.
+        else if (stream.refused && stream.reason === 'no_outward_answer') {
+          this.turns.state(id, 'ended_without_reply', { reason:'approval_declined' })
+        }
         else this.turns.state(id, 'withheld', { reason: stream.reason })
       }
     } catch {
@@ -454,6 +476,7 @@ export class NativeSession {
         member_id: b.member_id, binding_rev: b.binding_rev, policy_rev: b.policy_rev,
         tool: toolCall.kind ?? 'unknown', call_hash: digest(String(toolCall.toolCallId)),
       })
+      if (decision !== 'allow') stream.refused = true
       return decision === 'allow' ? allow ?? null : reject ?? null
     }
     if (!allow) return reject ?? null
@@ -521,6 +544,7 @@ export class NativeSession {
       if (!pending || pending.tier !== b.tier || pending.id !== id || typeof msg.allow !== 'boolean' ||
           this.turns.get(id).control === 'stop_now') throw forbidden()
       record(this.turns.db, b.space_id, 'permission.decided', id, { allow: msg.allow })
+      if (!msg.allow && this.#active?.turn.attempt_id === id) this.#active.refused = true
       pending.resolve(msg.allow ? pending.allow : pending.reject ?? null)
       return { allow: msg.allow }
     }

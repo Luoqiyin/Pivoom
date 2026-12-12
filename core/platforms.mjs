@@ -1,9 +1,10 @@
-import { delimiter, isAbsolute, join } from 'node:path'
+import { delimiter, dirname, isAbsolute, join } from 'node:path'
 import { mkdirSync, statSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { LocalRpc } from './local-rpc.mjs'
 import { AcpClient } from './acp.mjs'
 import { CoreError } from './storage.mjs'
+import { askFirst } from './ask-first.mjs'
 
 export const platformNames=new Map([['codex','Codex'],['agy','Antigravity'],['claude','Claude Code'],['dsh','DSH']])
 export const supported=p=>p==='codex'||p==='agy'
@@ -69,14 +70,23 @@ export class Platforms {
     if (!supported(platform)||!availableFile(executable)) throw new CoreError('platform_unavailable',409)
     const cwd=join(this.root,'sessions',randomUUID())
     mkdirSync(cwd,{recursive:true})
+    this.guard({platform,cwd})
     return this.rpc(platform,{executable,cwd,domain:'cli'},async rpc=>{
       if (platform==='codex') {
         const {thread}=await rpc.request('thread/start',{cwd,sandbox:'read-only',approvalPolicy:'on-request',approvalsReviewer:'user'})
+        // An unused thread only lives in this process. Naming it writes it to
+        // disk, so the client that takes over can resume it without a turn.
+        await rpc.request('thread/name/set',{threadId:thread.id,name:'枢间'})
         return {cwd,session_ref:thread.id}
       }
       const result=await rpc.request('session/new',{cwd,mcpServers:[]})
       return {cwd,session_ref:result.sessionId}
     })
+  }
+
+  // Renewed on every start, so a changed or missing guard never goes unnoticed.
+  guard({platform,cwd}) {
+    if (platform==='agy' && dirname(cwd)===join(this.root,'sessions')) askFirst(cwd)
   }
 
   async close() {

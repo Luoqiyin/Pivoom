@@ -3,12 +3,14 @@ import { PassThrough } from 'node:stream'
 import { Platforms } from './platforms.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { execSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { openHost } from './host.mjs'
+import { asksFirst } from './ask-first.mjs'
 import { Ledger } from './ledger.mjs'
 import { digest, openStorage } from './storage.mjs'
 
@@ -303,7 +305,7 @@ test('platform discovery and new sessions use isolated protocol calls and return
       const result={
         initialize:{protocolVersion:1,agentCapabilities:{loadSession:true}},
         'session/list':{sessions:[item]}, 'thread/list':{data:[{...item,status:{type:'active'}},item]},
-        'session/new':{sessionId:'new-agy'},'thread/start':{thread:{id:'new-codex'}},
+        'session/new':{sessionId:'new-agy'},'thread/start':{thread:{id:'new-codex'}},'thread/name/set':{},
       }[method]
       child.stdout.write(JSON.stringify({id,result})+'\n')
     })
@@ -325,11 +327,25 @@ test('platform discovery and new sessions use isolated protocol calls and return
   const a=await platforms.create('codex',process.execPath)
   const b=await platforms.create('agy',process.execPath)
   assert.notEqual(a.cwd,b.cwd)
+  assert.ok(asksFirst(b.cwd),'Antigravity must ask before it changes files in its own folder')
+  assert.ok(!asksFirst(a.cwd))
+  const gate=JSON.parse(readFileSync(join(b.cwd,'.agents','hooks.json'),'utf8'))['pivoom-ask-first'].PreToolUse[0]
+  const said=execSync(gate.hooks[0].command,{cwd:join(b.cwd,'.agents'),input:'{}',encoding:'utf8'})
+  assert.equal(JSON.parse(said).decision,'force_ask')
+  for (const tool of ['write_file','edit_file','run_command','mcp_x_y']) assert.match(tool,new RegExp('^(?:'+gate.matcher+')$'))
+  writeFileSync(join(b.cwd,'.agents','hooks.json'),'{}')
+  assert.ok(!asksFirst(b.cwd))
+  platforms.guard({platform:'agy',cwd:b.cwd})
+  assert.ok(asksFirst(b.cwd),'a removed guard comes back on the next start')
+  platforms.guard({platform:'agy',cwd:dir})
+  assert.ok(!existsSync(join(dir,'.agents')),'a folder of the user is never written to')
   assert.equal(a.session_ref,'new-codex')
   assert.equal(b.session_ref,'new-agy')
   const start=frames.find(m=>m.method==='thread/start')
   assert.equal(start.params.sandbox,'read-only')
   assert.equal(start.params.approvalPolicy,'on-request')
+  const named=frames.find(m=>m.method==='thread/name/set')
+  assert.equal(named?.params.threadId,'new-codex','an unnamed new thread is never saved and cannot be resumed')
   assert.ok(frames.every(m=>!m.method.includes('prompt')&&!m.method.includes('queue')))
 })
 

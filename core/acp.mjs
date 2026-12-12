@@ -1,4 +1,5 @@
 import { LocalRpc } from './local-rpc.mjs'
+import { asksFirst } from './ask-first.mjs'
 
 const configMode = options => Array.isArray(options) ? options.find(o=>o?.id === 'mode') : null
 
@@ -11,7 +12,7 @@ export class AcpClient extends LocalRpc {
 
   reportMode(id) {
     const mode = typeof id === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(id) ? id : null
-    this.nativePermissions = { status:mode ? 'reported' : 'unknown', mode, applied_tier:null }
+    this.nativePermissions = { status:mode ? 'reported' : 'unknown', mode, applied_tier:null, asks:this.asks ?? null }
     this.callbacks.modeChanged?.()
   }
 
@@ -44,6 +45,8 @@ export class AcpClient extends LocalRpc {
   }
 
   async load() {
+    // Read before the platform does: the guard it starts with is the one that counts.
+    this.asks = asksFirst(this.config.cwd) ? 'always' : 'outside_folder'
     await this.initialize()
     const result = await this.request('session/load', { sessionId: this.config.session_ref, cwd: this.config.cwd, mcpServers: [] })
     const mode = result?.modes?.currentModeId
