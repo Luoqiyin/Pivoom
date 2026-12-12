@@ -94,7 +94,7 @@ const CALLS = {
 
 // Immediate controls the page may ask for. Approvals are deliberately absent: they go through
 // decide() and setHighest(), which only the main process calls for its own trusted windows.
-const ACTIONS = new Set(['stop_now', 'stop_checkpoint', 'amend', 'resume'])
+const ACTIONS = new Set(['stop_now', 'stop_checkpoint', 'amend', 'resume', 'settle'])
 
 function controlFields(input) {
   check(input && typeof input === 'object' && !Array.isArray(input), 'input')

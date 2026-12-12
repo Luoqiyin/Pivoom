@@ -129,13 +129,14 @@ function renderTop() {
   }
   const notices = []
   if (ui.core.status === 'stopped') notices.push(notice(coreText(ui.core)))
+  if (b?.state === 'unavailable') notices.push(notice(sendOptions(b).reason))
   if (ui.waiting) notices.push(notice(`有 ${ui.waiting} 个操作等你批准。你不回应，它就不会执行。`, button('去处理', () => core.reviewPermissions())))
   const paused = b?.state === 'paused' && pausedAttempt(ui.attempts)
   if (paused) notices.push(notice(`你叫停了 ${b.display_name}。恢复后才接新消息，停下的那件事不会自动重做。`, button('恢复', () => control(paused.attempt_id, 'resume'))))
   $('notices').replaceChildren(...notices)
 }
 
-const ACTION = { stop_now: '立刻停', stop_checkpoint: '做到检查点再停', amend: '改要求' }
+const ACTION = { stop_now: '立刻停', stop_checkpoint: '做到检查点再停', amend: '改要求', settle: '看过了，不等了' }
 
 function attemptNode(attempt) {
   const name = ui.members.find((member) => member.member_id === attempt.member_id)?.display_name || '成员'

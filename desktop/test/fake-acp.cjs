@@ -1,6 +1,7 @@
 // Synthetic ACP agent for end-to-end shell checks; no model, no platform. Copy it as acp.js into an
 // empty folder, then bind executable = node.exe and cwd = that folder: "node acp --stdio" runs it.
-// The user text picks the behaviour: 慢 waits for cancel, 批准 asks for permission first.
+// The user text picks the behaviour: 慢 waits for cancel, 批准 asks for permission
+// first, 断 fails without an outcome, 超长 stops at the token limit.
 'use strict'
 
 const lines = require('node:readline').createInterface({ input: process.stdin })
@@ -24,6 +25,8 @@ async function prompt({ id, params: { sessionId, prompt: [{ text }] } }) {
   const attempt = JSON.parse(text.split('\n').find((line) => line.startsWith('{"attempt"'))).attempt
   const user = JSON.parse(text.split('\n').at(-1).replace('用户正文 ', ''))
   if (user.includes('慢')) { turn = { id, attempt }; return }
+  if (user.includes('断')) return send({ id, error: { code: -32000, message: 'synthetic' } })
+  if (user.includes('超长')) return send({ id, result: { stopReason: 'max_tokens' } })
   let reply = '收到：' + user
   if (user.includes('批准')) {
     const request = ++seq

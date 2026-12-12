@@ -27,7 +27,7 @@ contextBridge.exposeInMainWorld('desktop', Object.freeze({
     registerTask: call('registerTask'),
     native: call('native'),
     sendTurn: call('sendTurn'),
-    // stop_now | stop_checkpoint | amend | resume. Resolves to { ok, data } or { ok: false, error }.
+    // stop_now | stop_checkpoint | amend | resume | settle. Resolves to { ok, data } or { ok: false, error }.
     control: (input) => ipcRenderer.invoke('core:control', input),
     // Only opens the shell's own windows; the page can neither answer a request nor flip the mode.
     reviewPermissions: () => ipcRenderer.invoke('core:review-permissions'),

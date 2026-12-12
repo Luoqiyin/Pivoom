@@ -24,7 +24,15 @@ module.exports = async function memberSteps({ win, approval, outDir }) {
   const free = () => until(page, `document.getElementById('space-subtitle').textContent.includes('可以聊')`, 'member ready')
   const report = {}
 
-  await free()
+  await until(page, `/可以聊|授权到期/.test(document.getElementById('space-subtitle').textContent)`, 'binding state')
+  // With an expired grant the lobby still works; only sending to the member is held.
+  if (await run(win, `document.getElementById('space-subtitle').textContent.includes('授权到期')`)) {
+    await run(win, `document.querySelector('#target input:last-of-type[type=radio]') && [...document.querySelectorAll('#target input')].at(-1).click()`)
+    await type('授权到期也能存')
+    await last('只存在本机')
+    await shot(win, 'member-expired.png')
+    return { expired: await run(win, `document.getElementById('notices').textContent`) }
+  }
   await type('你好 <b>青竹</b>')
   await last('收到：你好 <b>青竹</b>')
   report.reply = 'shown as plain text'
@@ -48,6 +56,17 @@ module.exports = async function memberSteps({ win, approval, outDir }) {
   await click('恢复')
   await free()
   report.stop = 'stopped, then resumed by the user'
+
+  await type('超长的事')
+  await last('长度上限')
+  await free()
+  await type('中途断掉')
+  await last('不确定')
+  await shot(win, 'member-unknown.png')
+  await click('看过了，不等了')
+  await last('你确认过不等了')
+  await free()
+  report.settle = 'unknown outcome settled by the user, member usable again'
 
   for (const [allow, expected] of [[false, '没有执行'], [true, '已经执行']]) {
     await type('需要批准的事')
