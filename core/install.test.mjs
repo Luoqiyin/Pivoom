@@ -34,6 +34,7 @@ async function fixture(t) {
   }
   const factory=(b,cb)=>({
     async load(tier) {
+      f.latest=cb
       if (b.platform==='codex') this.nativePermissions={status:'verified',applied_tier:tier}
     },
     async close(){},
@@ -119,11 +120,11 @@ test('connection is private, single-use, verified, fenced on failure, replaceabl
   assert.equal((await f.native()).binding.binding_rev,2)
   assert.equal((await f.native()).attempts[0].binding_rev,1)
   await f.cmd({type:'member.disconnect',member_id,binding_rev:2})
-  assert.equal((await f.native()).members.length,0)
+  assert.equal((await f.native()).binding.reason,'not_connected')
   assert.equal((await f.snapshot('lobby')).length,2)
   await f.host.close()
   await f.start()
-  assert.equal((await f.native()).members.length,0)
+  assert.equal((await f.native()).binding.reason,'not_connected')
   assert.equal((await f.native()).attempts.length,1)
 })
 
@@ -215,7 +216,7 @@ test('scoped room actions never approve privileges, with search, names and quota
   } finally {store.close()}
 })
 
-test('two members in one private room, pause blocks new starts and quiet does not hide approvals',async t=>{
+test('two members in one private room, pause allows operator messages but suppresses member actions and quiet still shows approvals',async t=>{
   const f=await fixture(t)
   const a=(await f.connect()).member_id
   const b=(await f.connect()).member_id
@@ -227,12 +228,12 @@ test('two members in one private room, pause blocks new starts and quiet does no
   const {space}=await f.req('/rooms',{client_request_id:'new',title:'test',visibility:'members',member_ids:[a]})
   const path='/spaces/'+space.space_id
   await f.req(path+'/invite',{member_id:b})
+  const roster=(await f.native(space.space_id)).members
+  assert.equal(roster.length,2)
+  assert.ok(roster.every(m=>m.state==='ready'&&m.tier==='limited'&&m.binding===null))
+  assert.equal(f.created.length,2)
   await f.req(path+'/pause',{})
   await f.send(space.space_id,'hello',a,b)
-  await sleep(30)
-  assert.equal(f.calls.length,0)
-  assert.equal(f.created.length,2)
-  await f.req(path+'/resume',{})
   await until(()=>f.calls.length===2)
   const [one,two]=f.calls
   assert.notEqual(one.b.session_ref,two.b.session_ref)
@@ -242,17 +243,29 @@ test('two members in one private room, pause blocks new starts and quiet does no
   const pending=(await f.req('/attention')).items.find(i=>i.kind==='approval')
   assert.equal(pending.space_id,space.space_id)
   await f.req(path+'/pause',{})
-  one.finish('red')
+  one.finish('red',{action:'leave',space_id:space.space_id})
   two.finish('blue')
   assert.equal(await question,null)
   await until(async()=> (await f.snapshot(space.space_id)).length===3)
+  const messages=await f.snapshot(space.space_id)
+  assert.equal((await f.req(path+'/snapshot')).space.member_ids.length,2)
+  await f.req(path+'/messages',{client_request_id:'quote',body:'quoted',reply_to_message_id:messages[1].message_id})
+  await until(()=>f.calls.length>2)
+  for (const call of f.calls.slice(2)) call.finish('ok')
+  await until(async()=> (await f.native(space.space_id)).members.every(m=>m.state==='ready'))
+  const before=f.calls.length
+  await f.send(space.space_id,'ordinary')
+  await until(()=>f.calls.length>before)
+  for (const call of f.calls.slice(before)) call.finish('ok')
+  await until(async()=> (await f.native(space.space_id)).members.every(m=>m.state==='ready'))
+  const count=(await f.snapshot(space.space_id)).length
   await f.req(path+'/archive',{})
   await f.host.close()
   await f.start()
   assert.equal((await f.req(path+'/snapshot')).space.state,'archived')
   assert.equal((await f.req(path+'/reopen',{})).space.state,'paused')
   await f.req(path+'/resume',{})
-  assert.equal((await f.snapshot(space.space_id)).length,3)
+  assert.equal((await f.snapshot(space.space_id)).length,count)
   assert.equal((await f.native()).members.find(m=>m.member_id===a).display_name,'A')
 })
 
@@ -308,4 +321,41 @@ test('platform discovery and new sessions use isolated protocol calls and return
   assert.equal(start.params.sandbox,'read-only')
   assert.equal(start.params.approvalPolicy,'on-request')
   assert.ok(frames.every(m=>!m.method.includes('prompt')&&!m.method.includes('queue')))
+})
+
+test('a recovered member gets a fresh problem timestamp on a second outage',async t=>{
+  const f=await fixture(t)
+  const {member_id}=await f.connect()
+  const problem=async()=> (await f.req('/attention')).items.find(i=>i.member_id===member_id&&i.kind==='problem')
+  f.latest.lost()
+  const first=await problem()
+  assert.equal(first.reason,'connection_lost')
+  await f.connect({member_id,binding_rev:1})
+  assert.equal(await problem(),undefined)
+  await sleep(20)
+  const before=Date.now()
+  f.latest.lost()
+  const after=Date.now()
+  await sleep(25)
+  const second=await problem()
+  const occurred=Date.parse(second.created_at)
+  assert.ok(occurred>=before && occurred<=after && occurred>Date.parse(first.created_at))
+})
+
+test('paused room does not relay a member mention, including after resuming',async t=>{
+  const f=await fixture(t)
+  const a=(await f.connect()).member_id
+  const b=(await f.connect({platform:'agy'})).member_id
+  const {space}=await f.req('/rooms',{client_request_id:'quiet',title:'quiet',member_ids:[a,b]})
+  const path='/spaces/'+space.space_id
+  await f.req(path+'/pause',{})
+  await f.send(space.space_id,'question',a)
+  await until(()=>f.calls.length===1)
+  f.calls[0].finish('@Antigravity请看')
+  await until(async()=> (await f.snapshot(space.space_id)).length===2)
+  assert.equal((await f.snapshot(space.space_id))[1].deliveries.length,0)
+  await f.req(path+'/resume',{})
+  await sleep(35)
+  assert.equal(f.calls.length,1)
+  assert.equal(f.created.length,3)
 })

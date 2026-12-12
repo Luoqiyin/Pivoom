@@ -112,6 +112,22 @@ export class Dispatch {
 
   view(space) {
     const members = this.members(space)
+    // Show the whole roster before a conversation exists. Virtual rows are
+    // read-only projections, never a route or proof of native permissions.
+    const roster=this.ledger.describe(this.ledger.space(space)).member_ids
+    for (const member_id of roster) {
+      const existing=members.find(m=>m.member_id===member_id)
+      if (existing && !this.get(space,member_id)?.deferred) continue
+      const root=this.root(member_id)?.member('lobby')
+      const ready=root?.tier && root.state!=='unavailable'
+      const row=this.ledger.preferences.decorate({member_id,space_id:space,platform:root?.platform??null,
+        state:ready?'ready':'unavailable',reason:ready?null:root?.reason??'not_connected',tier:root?.tier??null,
+        permission_scope:'platform_requests_only',tier_pending:false,native_permissions:null,
+        binding:null,binding_rev:root?.binding_rev??null,policy_rev:root?.policy_rev??null,
+        deferred:!!ready,steer:'UNKNOWN',cancel:'UNKNOWN',tools:null})
+      if (existing) Object.assign(existing,row)
+      else members.push(row)
+    }
     const attempts = Turns.view(this.ledger,space)
     // Waiting is a live signal. A restart or disconnect must not replay it.
     for (const attempt of attempts) {
@@ -126,7 +142,9 @@ export class Dispatch {
   command(msg) {
     let space = msg.space_id
     let member = msg.member_id
-    if (msg.type==='permission.mode' && space===undefined && this.root(member)) space='lobby'
+    if (msg.type==='permission.mode' && this.root(member) &&
+        (space===undefined || (this.ledger.joined(space,member)||this.db.prepare('SELECT 1 FROM spaces WHERE space_id=? AND peer_id=?').get(space,member)) &&
+          (!this.get(space,member)||this.get(space,member).deferred))) space='lobby'
     if (msg.type !== 'permission.mode') {
       const row = this.db.prepare('SELECT space_id,member_id FROM native_turns WHERE attempt_id=?')
         .get(typeof msg.attempt_id === 'string' ? msg.attempt_id : '')
@@ -204,7 +222,7 @@ export class Dispatch {
       else if (mentions.includes(m.member_id)) wake.set(m.member_id,'mention')
       else if (owner === m.member_id) wake.set(m.member_id,'owner')
     }
-    const undirected = current.state==='active' && !direct && !replyAudience && !mentions.length && !owner && fact?.kind !== 'broadcast'
+    const undirected = !direct && !replyAudience && !mentions.length && !owner && fact?.kind !== 'broadcast'
     // All-busy fallback reserves one future look. It neither claims work
     // nor changes the rules for a conversation with available participants.
     const waiting = online.every(m => ['busy','paused'].includes(m.state))
@@ -282,10 +300,10 @@ export class Dispatch {
     if (this.closed) return
     let next = Infinity
     for (const s of this.sessions.values()) {
-      if (s.deferred && !s.held && this.ledger.space(s.binding.space_id).state==='active' &&
+      if (s.deferred && !s.held && this.ledger.space(s.binding.space_id).state!=='archived' &&
           this.db.prepare("SELECT 1 FROM deliveries WHERE space_id=? AND member_id=? AND state='queued' AND batch IS NOT NULL")
             .get(s.binding.space_id,s.binding.member_id)) s.activate()
-      if (s.status !== 'ready' || this.ledger.space(s.binding.space_id).state!=='active') continue
+      if (s.status !== 'ready' || this.ledger.space(s.binding.space_id).state==='archived') continue
       const b = s.binding
       const row = this.db.prepare("SELECT min(due_ms) due FROM deliveries WHERE space_id=? AND member_id=? AND state='queued'")
         .get(b.space_id,b.member_id)
@@ -297,7 +315,7 @@ export class Dispatch {
   flush() {
     if (this.closed) return
     for (const s of this.sessions.values()) {
-      if (s.status !== 'ready' || this.ledger.space(s.binding.space_id).state!=='active') continue
+      if (s.status !== 'ready' || this.ledger.space(s.binding.space_id).state==='archived') continue
       const b = s.binding
       const rows = this.db.prepare("SELECT d.rowid AS pos,d.*,m.author_name,m.body,m.client_request_id FROM deliveries d " +
         "JOIN messages m USING(space_id,message_id) WHERE d.space_id=? AND d.member_id=? AND d.state='queued' " +

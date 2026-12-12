@@ -75,8 +75,8 @@ function events(instance_id) {
       send(res, 'snapshot.reset', {})
       send(res, 'health.changed', { health })
     },
-    changed({ space_id, revision }, reason) {
-      for (const stream of streams) send(stream, 'space.changed', { space_id, revision, reason })
+    changed({ space_id, revision, stream_revision }, reason) {
+      for (const stream of streams) send(stream, 'space.changed', { space_id, revision:stream_revision??revision, reason })
     },
     stop(health) {
       clearInterval(heartbeat)
