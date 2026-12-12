@@ -74,8 +74,13 @@ export class Ledger {
       sources.get(row.message_id).push(row.source_id)
     }
     const visible = new Map()
-    const rows = this.db.prepare(`SELECT m.space_id,m.message_id,client_request_id,author_id,author_name,
-      body,created_at,reply_to_message_id,mentions,status FROM messages m JOIN readers r USING(space_id,message_id)
+    const rows = this.db.prepare(`SELECT m.space_id,m.message_id,m.client_request_id,author_id,author_name,
+      body,m.created_at,reply_to_message_id,mentions,
+      CASE WHEN request.attempt_id IS NOT NULL THEN 'submitted'
+           WHEN reply.attempt_id IS NOT NULL THEN 'native_reply' ELSE m.status END AS status
+      FROM messages m JOIN readers r USING(space_id,message_id)
+      LEFT JOIN native_turns request ON request.space_id=m.space_id AND request.message_id=m.message_id
+      LEFT JOIN native_turns reply ON reply.space_id=m.space_id AND reply.reply_message_id=m.message_id
       WHERE m.space_id=? AND r.member_id=? ORDER BY m.rowid`).iterate(id, operator)
     for (const { mentions, ...message } of rows) {
       if (sources.get(message.message_id)?.some(source => !visible.has(source))) continue
