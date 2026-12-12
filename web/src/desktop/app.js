@@ -53,6 +53,51 @@ export const spaceOf = (id = ui.space) => ui.spaces.find((entry) => entry.space_
 export const memberOf = (id) => ui.members.find((entry) => entry.member_id === id) || ui.roster.find((entry) => entry.member_id === id)
 export const nameOf = (id) => (id === ui.human.member_id ? ui.human.display_name : memberOf(id)?.display_name || '成员')
 export const titleOf = (space) => (!space || space.kind === 'lobby' ? '大厅' : space.title)
+const sourceCache = new Map()
+const sourceFetching = new Set()
+export function rememberSource(message) {
+  if (!message?.space_id || !message?.message_id) return
+  sourceCache.set(`${message.space_id}:${message.message_id}`, {
+    space_id: message.space_id,
+    message_id: message.message_id,
+    author_id: message.author_id,
+    author_name: message.author_name,
+    body: message.body,
+  })
+}
+function ensureSource(source) {
+  if (!source?.space_id || !source?.message_id) return null
+  const key = `${source.space_id}:${source.message_id}`
+  if (source.body) {
+    const entry = { ...source }
+    sourceCache.set(key, entry)
+    return entry
+  }
+  const cached = sourceCache.get(key)
+  if (cached) return cached
+  if (sourceFetching.has(key)) return null
+  sourceFetching.add(key)
+  core.snapshot({ space_id: source.space_id }).then((snap) => {
+    const foundMsg = snap?.ok ? snap.data.messages.find((m) => m.message_id === source.message_id) : null
+    sourceCache.set(key, foundMsg ? { space_id: source.space_id, message_id: source.message_id, author_id: foundMsg.author_id, author_name: foundMsg.author_name, body: foundMsg.body } : { missing: true })
+    if (ui.view === 'space' && spaceOf()?.source?.message_id === source.message_id) renderStream()
+  }).finally(() => sourceFetching.delete(key))
+  return null
+}
+function sourceBanner(space) {
+  if (!ui.loaded || ui.older || !space?.source) return null
+  const { source } = space
+  const cached = ensureSource(source)
+  const originSpace = spaceOf(source.space_id)
+  const label = `从「${originSpace ? titleOf(originSpace) : '原对话'}」的这句话开的房间`
+  const authorLabel = cached && !cached.missing ? (cached.author_id ? nameOf(cached.author_id) : (cached.author_name || '')) : ''
+  const excerpt = cached && !cached.missing ? stripMarkdown(cached.body) : ''
+  return el('div', { className: 'desk-source-card', data: { motion: 'source:' + space.space_id } },
+    el('div', { className: 'desk-source-card__head' },
+      el('span', {}, label),
+      button('看原话', () => openMessage(source.space_id, source.message_id), 'desk-link')),
+    excerpt ? el('p', { className: 'desk-source-card__body' }, authorLabel ? el('span', { className: 'desk-source-card__author' }, authorLabel) : null, excerpt) : null)
+}
 const draftsOf = (id = ui.space) => new LocalDraftStore('v2:' + id)
 const drafts = () => draftsOf(ui.space)
 const spaceHasDraft = (id) => !(ui.view === 'space' && id === ui.space) && hasDraft(draftsOf(id).load(), 0)
@@ -296,23 +341,33 @@ export async function openDirect(memberId) {
   else say('私聊没有打开，请稍后再试。')
 }
 
-export function say(text) {
+export function say(text, { action = null, duration = 6000 } = {}) {
   const toast = $('toast')
-  toast.textContent = text
+  toast.replaceChildren(
+    el('span', { className: 'desk-toast__text' }, text),
+    action ? el('button', { type: 'button', className: 'desk-toast__act', onclick: () => { dismissToast(); action.run() } }, action.label) : null,
+  )
   if (toast.classList.contains('hidden')) motion.reveal('toast', toast, true, { y: MOTION.distance.nudge, fade: true, spring: 'settle' })
-  hideToast(6000)
+  hideToast(duration)
 }
 let toastTimer = null
+function dismissToast() {
+  clearTimeout(toastTimer)
+  const toast = $('toast')
+  if (!toast.classList.contains('hidden')) {
+    motion.ghost(toast, toast.getBoundingClientRect(), document.body)
+    toast.classList.add('hidden')
+  }
+}
 function hideToast(after) {
   clearTimeout(toastTimer)
-  toastTimer = setTimeout(() => {
-    motion.ghost($('toast'), $('toast').getBoundingClientRect(), document.body)
-    $('toast').classList.add('hidden')
-  }, after)
+  toastTimer = setTimeout(dismissToast, after)
 }
 
 // Runs one core call, reports a refusal in words, and reloads.
 export async function act(name, input) {
+  const roomTitle = name === 'updateSpace' ? titleOf(spaceOf(input.space_id)) : ''
+  const targetName = name === 'updateSpace' && input.member_id ? nameOf(input.member_id) : ''
   const edit = name === 'updateSpace' && !input.action
   const call = (revision) => core[name](edit ? { ...input, revision } : input)
   let result = await call(spaceOf(input.space_id)?.revision)
@@ -325,6 +380,11 @@ export async function act(name, input) {
   const list = name === 'updateSpace' && input.pinned && result?.ok !== false && ['rooms', 'inner'].find((each) => shown[each]?.includes(input.space_id))
   if (list) pinFirst(order, list, shown[list], input.space_id)
   if (result?.ok === false && result.error !== 'cancelled') say(errorText(result.error))
+  else if (name === 'updateSpace' && input.action === 'archive' && result?.ok !== false) {
+    say(`已归档「${roomTitle}」，记录不会删`, { duration: 5000, action: { label: '撤销', run: () => act('updateSpace', { space_id: input.space_id, action: 'reopen' }) } })
+  } else if (name === 'updateSpace' && input.action === 'leave' && input.member_id && result?.ok !== false) {
+    say(`已将 ${targetName} 请出「${roomTitle}」`, { duration: 5000, action: { label: '撤销', run: () => act('updateSpace', { space_id: input.space_id, action: 'invite', member_id: input.member_id }) } })
+  }
   await load()
   return result
 }
@@ -961,13 +1021,15 @@ function renderStream() {
   const still = quiet || !ui.loaded || drawn !== ui.space
   drawn = ui.loaded ? ui.space : null
   const waiting = outbox.items.filter((entry) => entry.space_id === ui.space && !ui.messages.some((message) => message.client_request_id === entry.client_request_id))
-  const rows = [...ui.messages.flatMap((message) => (message.message_id === line ? [el('div', { className: 'desk-line', role: 'separator', data: { motion: 'line' } }, '以下是未读'), messageRow(message)] : [messageRow(message)])), ...waiting.map(pendingRow), ...(ui.loaded ? ui.waiting.filter((ask) => ask.space_id === ui.space) : []).map(approvalCard)]
-  const places = new Map(rows.map((row) => [row.dataset.motion, row]))
-  const kept = [...$('rows').children].filter((row) => row.dataset.motion !== 'line' && places.has(row.dataset.motion))
+  const origin = sourceBanner(spaceOf())
+  const items = [...ui.messages.flatMap((message) => (message.message_id === line ? [el('div', { className: 'desk-line', role: 'separator', data: { motion: 'line' } }, '以下是未读'), messageRow(message)] : [messageRow(message)])), ...waiting.map(pendingRow), ...(ui.loaded ? ui.waiting.filter((ask) => ask.space_id === ui.space) : []).map(approvalCard)]
+  const rows = [...(origin ? [origin] : []), ...(items.length ? items : [emptyRow()])]
+  const places = new Map(rows.filter((row) => row.dataset?.motion).map((row) => [row.dataset.motion, row]))
+  const kept = [...$('rows').children].filter((row) => row.dataset.motion && row.dataset.motion !== 'line' && places.has(row.dataset.motion))
   const anchor = ui.follow ? kept.at(-1) : kept.find((row) => row.offsetTop + row.offsetHeight > top)
   const before = anchor && anchor.offsetTop - top
   const now = anchor && places.get(anchor.dataset.motion)
-  swap($('rows'), rows.length ? rows : [emptyRow()], { keepText: true })
+  swap($('rows'), rows, { keepText: true })
   restoreMarkdownScroll($('rows'))
   const start = landing && rowOf(landing) ? rowOf(landing).offsetTop - ABOVE : Infinity
   landing = null
@@ -1188,7 +1250,7 @@ $('veil').addEventListener('click', () => setDialog(false))
 $('menu').addEventListener('click', () => { setNav(true); $('nav').querySelector('[aria-current]')?.focus({ preventScroll: true }) })
 $('shade').addEventListener('click', () => (navOpen() ? closeNav() : closePanel()))
 $('toast').addEventListener('mouseenter', () => clearTimeout(toastTimer))
-$('toast').addEventListener('mouseleave', () => hideToast(3000))
+$('toast').addEventListener('mouseleave', () => hideToast(2000))
 // A new window width changes the layout, not a choice: the drawer is put away and nothing slides.
 phone.addEventListener('change', () => { placeRail(); $('nav-column').classList.add('is-away'); $('nav-column').inert = false; placePick(); renderShade() })
 overlay.addEventListener('change', renderShade)

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { NavStack, ScrollMemory, buildSnippet, hasDraft, normalizeMenuItems } from './nav-state.js'
+import { NavStack, ScrollMemory, buildSnippet, hasDraft, normalizeMenuItems, suggestRoomTitle } from './nav-state.js'
 
 test('hasDraft detects text, quote, or pending attachments, and ignores whitespace-only text', () => {
   assert.equal(hasDraft(null, 0), false)
@@ -45,4 +45,10 @@ test('buildSnippet centers context around the matched query', () => {
 test('normalizeMenuItems strips falsy entries and duplicate or edge separators', () => {
   const out = normalizeMenuItems(['---', null, { label: 'A' }, '---', '---', false, { label: 'B' }, '---'])
   assert.deepEqual(out, [{ label: 'A' }, '---', { label: 'B' }])
+})
+
+test('suggestRoomTitle extracts a concise room title from a source message', () => {
+  assert.equal(suggestRoomTitle('@Gemini 周末想出去走走，别太远。两天来回'), '周末想出去走走，别太远')
+  assert.equal(suggestRoomTitle('把散在各处的读书笔记整理成一份清晰目录和索引，周末前发出来'), '把散在各处的读书笔记整理成一')
+  assert.equal(suggestRoomTitle('   '), '')
 })

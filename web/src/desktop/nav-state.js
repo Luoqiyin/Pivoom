@@ -86,3 +86,12 @@ export function normalizeMenuItems(items) {
   while (out.length && out[out.length - 1] === '---') out.pop()
   return out
 }
+
+export function suggestRoomTitle(plainText, maxChars = 14) {
+  let text = String(plainText || '').replace(/\s+/g, ' ').trim()
+  text = text.replace(/^(?:@[^\s]+\s+)+/, '').trim()
+  if (!text) return ''
+  const firstClause = text.split(/[。！？!?；;\n]/)[0].trim() || text
+  const cut = firstClause.length <= maxChars ? firstClause : firstClause.slice(0, maxChars).trim()
+  return cut.replace(/[，,、：:（(\-—\s]+$/, '')
+}
