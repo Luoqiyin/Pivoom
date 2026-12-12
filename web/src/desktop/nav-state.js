@@ -95,3 +95,24 @@ export function suggestRoomTitle(plainText, maxChars = 14) {
   const cut = firstClause.length <= maxChars ? firstClause : firstClause.slice(0, maxChars).trim()
   return cut.replace(/[，,、：:（(\-—\s]+$/, '')
 }
+
+export function formatFileSize(bytes) {
+  const n = Number(bytes)
+  if (!Number.isFinite(n) || n < 0) return ''
+  if (n < 1024) return `${Math.round(n)} B`
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(n < 10 * 1024 ? 1 : 0)} KB`
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`
+}
+
+export function formatDuration(ms) {
+  const total = Math.max(0, Math.floor((Number(ms) || 0) / 1000))
+  const m = String(Math.floor(total / 60)).padStart(2, '0')
+  const s = String(total % 60).padStart(2, '0')
+  return `${m}:${s}`
+}
+
+export function quoteFilePath(path) {
+  const text = String(path || '').trim()
+  if (!text) return ''
+  return /\s/.test(text) ? `"${text}"` : text
+}

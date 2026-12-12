@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { NavStack, ScrollMemory, buildSnippet, hasDraft, normalizeMenuItems, suggestRoomTitle } from './nav-state.js'
+import { NavStack, ScrollMemory, buildSnippet, formatDuration, formatFileSize, hasDraft, normalizeMenuItems, quoteFilePath, suggestRoomTitle } from './nav-state.js'
 
 test('hasDraft detects text, quote, or pending attachments, and ignores whitespace-only text', () => {
   assert.equal(hasDraft(null, 0), false)
@@ -51,4 +51,14 @@ test('suggestRoomTitle extracts a concise room title from a source message', () 
   assert.equal(suggestRoomTitle('@Gemini 周末想出去走走，别太远。两天来回'), '周末想出去走走，别太远')
   assert.equal(suggestRoomTitle('把散在各处的读书笔记整理成一份清晰目录和索引，周末前发出来'), '把散在各处的读书笔记整理成一')
   assert.equal(suggestRoomTitle('   '), '')
+})
+
+test('formatFileSize, formatDuration, and quoteFilePath format display helpers cleanly', () => {
+  assert.equal(formatFileSize(512), '512 B')
+  assert.equal(formatFileSize(2560), '2.5 KB')
+  assert.equal(formatFileSize(1536000), '1.5 MB')
+  assert.equal(formatDuration(0), '00:00')
+  assert.equal(formatDuration(65000), '01:05')
+  assert.equal(quoteFilePath('D:/docs/a.png'), 'D:/docs/a.png')
+  assert.equal(quoteFilePath('D:/my docs/a.png'), '"D:/my docs/a.png"')
 })

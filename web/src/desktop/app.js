@@ -12,8 +12,10 @@ import { panels, settingsView, views } from './panels.js'
 import { sortable, topIn } from './sorter.js'
 import { approvalCard, questionCard } from './cards.js'
 import { copyText, renderMarkdown, restoreMarkdownScroll, stripMarkdown } from './markdown.js'
+import { closeLightbox, createAttachments } from './attach.js'
 import { closeMenu, openMenu, shouldSkipContextMenu } from './menu.js'
 import { buildSnippet, hasDraft, NavStack, ScrollMemory } from './nav-state.js'
+import { createVoice } from './voice.js'
 import { UNSURE, besideText, coreText, deliveryRows, errorText, inboxItems, memberProblem, memberState, pausedAttempt, routeText, timeText } from './view.js'
 
 const core = window.desktop.core
@@ -100,7 +102,10 @@ function sourceBanner(space) {
 }
 const draftsOf = (id = ui.space) => new LocalDraftStore('v2:' + id)
 const drafts = () => draftsOf(ui.space)
-const spaceHasDraft = (id) => !(ui.view === 'space' && id === ui.space) && hasDraft(draftsOf(id).load(), 0)
+let dragHint = ''
+let attachments = null
+let voice = null
+const spaceHasDraft = (id) => !(ui.view === 'space' && id === ui.space) && hasDraft(draftsOf(id).load(), attachments?.count(id) || 0)
 
 function captureScroll() {
   if (ui.view !== 'space' || !ui.loaded) return
@@ -258,6 +263,7 @@ function currentLocation() {
 }
 
 export function openSpace(id, { fromHistory = false, fromInbox = false } = {}) {
+  if (voice?.active()) voice.cancel()
   captureScroll()
   saveDraft()
   if (!fromHistory) {
@@ -284,6 +290,7 @@ export function openSpace(id, { fromHistory = false, fromInbox = false } = {}) {
 }
 
 export function openView(view, { fromHistory = false } = {}) {
+  if (voice?.active()) voice.cancel()
   captureScroll()
   saveDraft()
   const prev = currentLocation()
@@ -421,14 +428,23 @@ function mentioned() {
 
 function send() {
   const body = $('input').value
-  if (!body.trim() || spaceOf()?.state === 'archived') return
+  const hasAtts = Boolean(attachments?.hasReady(ui.space))
+  if ((!body.trim() && !hasAtts) || attachments?.uploading(ui.space) || voice?.active() || spaceOf()?.state === 'archived') return
   const id = requestId || generateClientRequestId()
   justSent.add(id)
   setTimeout(() => {
     justSent.delete(id)
     if (ui.view === 'space' && outbox.items.some((entry) => entry.client_request_id === id)) renderStream()
   }, MOTION.delay.slowVisible)
-  outbox.add({ space_id: ui.space, client_request_id: id, body, mentioned_member_ids: mentioned().map((member) => member.member_id), reply_to_message_id: ui.replyTo })
+  const staged = hasAtts ? attachments.consume(ui.space) : { attachment_ids: [], attachments: [] }
+  outbox.add({
+    space_id: ui.space,
+    client_request_id: id,
+    body,
+    mentioned_member_ids: mentioned().map((member) => member.member_id),
+    reply_to_message_id: ui.replyTo,
+    ...(staged.attachment_ids.length ? { attachment_ids: staged.attachment_ids, attachments: staged.attachments } : {}),
+  })
   $('input').value = ''
   requestId = null
   Object.assign(ui, { replyTo: null, follow: true })
@@ -437,6 +453,45 @@ function send() {
   drafts().clear()
   render()
   flush()
+}
+
+function insertIntoInput(text) {
+  const input = $('input')
+  const start = input.selectionStart ?? input.value.length
+  const end = input.selectionEnd ?? input.value.length
+  const before = input.value.slice(0, start)
+  const sep = before && !/\s$/.test(before) ? ' ' : ''
+  input.setRangeText(sep + text, start, end, 'end')
+  edited()
+  input.focus()
+}
+
+function insertAtMention() {
+  const input = $('input')
+  const start = input.selectionStart ?? input.value.length
+  const end = input.selectionEnd ?? input.value.length
+  const before = input.value.slice(0, start)
+  const prefix = before && !/\s$/.test(before) ? ' @' : '@'
+  input.setRangeText(prefix, start, end, 'end')
+  edited()
+  input.focus()
+  updatePicker()
+}
+
+function openPlusMenu() {
+  const closed = spaceOf()?.state === 'archived'
+  if (closed || voice?.active()) return
+  const trigger = $('btn-plus')
+  openMenu({
+    anchor: trigger,
+    opener: trigger,
+    label: '更多输入',
+    items: [
+      has('addAttachment') ? { label: '图片或文件', action: () => attachments.pickFiles() } : null,
+      { label: '@ 成员', action: () => insertAtMention() },
+      { label: '从这里开房间', action: () => { ui.source = null; openView('newRoom') } },
+    ],
+  })
 }
 
 let retry = null
@@ -831,6 +886,7 @@ function knock() {
 // Words change at once; the door and the banner wait, so a short dropout shows nothing.
 let linkTimer = null
 function setCore(state, first = false) {
+  if (state.status !== 'ready' && voice?.active()) voice.cancel('连接断开，已停止录音')
   if (ui.core.status !== 'ready' && state.status === 'ready') quiet = true
   ui.core = state
   clearTimeout(linkTimer)
@@ -970,7 +1026,8 @@ function messageRow(message) {
         el('span', { className: 'msg-meta-right' }, timeText(message.created_at))),
       quoted ? el('button', { type: 'button', className: 'msg-quote', data: { key: 'q:' + message.message_id }, onclick: () => jump(quoted.message_id) }, el('span', { className: 'msg-quote__author' }, nameOf(quoted.author_id)), el('span', { className: 'msg-quote__text' }, stripMarkdown(quoted.body))) : null,
       further ? el('button', { type: 'button', className: 'msg-quote', data: { key: 'q:' + message.message_id }, onclick: () => jump(message.reply_to_message_id) }, el('span', { className: 'msg-quote__text' }, '引用了更早的一条，点这里去看')) : null,
-      renderMarkdown(message.body, { id: message.message_id, mentions: mentionNames(message), el, onCopy: (ok) => say(ok ? '已复制' : '没复制上，请选中文字后再复制'), onRedraw: renderStream }),
+      String(message.body || '').trim() ? renderMarkdown(message.body, { id: message.message_id, mentions: mentionNames(message), el, onCopy: (ok) => say(ok ? '已复制' : '没复制上，请选中文字后再复制'), onRedraw: renderStream }) : null,
+      attachments?.renderMessageAttachments(ui.space, message.attachments),
       message.ask ? questionCard(message, { jump, sending: outbox.items.some((entry) => !entry.error && entry.reply_to_message_id === message.message_id) }) : null),
     deliveryRows(message, { ...ui, nameOf, human: ui.human.member_id, outside: outsiders().map((member) => member.member_id), offline: ui.link !== 'ready' }).map(progress),
     opened.length ? el('div', { className: 'desk-attempt' }, el('span', {}, '从这里开了房间'), opened.map((room) => button(titleOf(room), () => openSpace(room.space_id), 'desk-link', { data: { key: `o:${message.message_id}:${room.space_id}` } }))) : null,
@@ -993,8 +1050,11 @@ function pendingRow(entry) {
   const text = entry.error ? `没有送出。${errorText(entry.error)}` : ready ? '正在送出…' : '还没送出，核心恢复后自动送'
   // Most messages arrive at once; a line that comes and goes would only flicker.
   const soon = ready && !entry.error && justSent.has(entry.client_request_id)
+  const attNote = entry.attachments?.length ? `（含 ${entry.attachments.length} 个附件）` : entry.has_attachments ? '（原含附件）' : ''
   return el('article', { className: 'msg-row msg-row--human', data: { motion: entry.client_request_id } },
-    el('div', { className: 'msg-card msg-card--human desk-pending' }, el('p', { className: 'msg-body' }, entry.body)),
+    el('div', { className: 'msg-card msg-card--human desk-pending' },
+      entry.body ? el('p', { className: 'msg-body' }, entry.body) : null,
+      attNote ? el('p', { className: 'desk-note' }, attNote) : null),
     soon ? null : el('div', { className: 'desk-attempt' + (entry.error ? ' desk-attempt--warn' : '') }, el('span', {}, text), entry.error || !ready ? button('放回输入框', back, 'desk-link') : null))
 }
 
@@ -1107,14 +1167,22 @@ function renderComposer() {
   const quoted = ui.replyTo && ui.messages.find((message) => message.message_id === ui.replyTo)
   toggleLine('quote', Boolean(quoted), { spring: 'snap' })
   swap($('quote'), quoted ? [el('span', { className: 'desk-quote__text' }, `回复 ${nameOf(quoted.author_id)}：${stripMarkdown(quoted.body)}`), button('不引用了', () => { ui.replyTo = null; saveDraft(); renderComposer() }, 'desk-link')] : [])
+  attachments?.renderBar($('attachments'), ui.space)
+  voice?.renderBar($('voice-bar'))
   const closed = space?.state === 'archived'
+  const recording = Boolean(voice?.active())
   const called = mentioned()
   const here = called.filter((member) => !member.outside)
   const away = here.filter((member) => member.state === 'unavailable')
-  $('hint').textContent = routeText(space, ui.members.filter((member) => member.state !== 'unavailable'), here.filter((member) => member.state !== 'unavailable'), { away, outside: called.filter((member) => member.outside), quoted: quoted && memberOf(quoted.author_id) })
+  $('hint').textContent = dragHint || routeText(space, ui.members.filter((member) => member.state !== 'unavailable'), here.filter((member) => member.state !== 'unavailable'), { away, outside: called.filter((member) => member.outside), quoted: quoted && memberOf(quoted.author_id) })
   $('input').disabled = closed
   $('input').placeholder = closed ? '' : space?.kind === 'direct' ? `和 ${space.title} 说…` : ui.loaded && !ui.roster.length ? '接入成员以后，就能在这里聊' : '说点什么。想找谁，就 @ 谁'
-  $('btn-send').disabled = closed || !$('input').value.trim()
+  $('btn-plus').disabled = closed || recording
+  const canVoice = Boolean(voice?.supported())
+  $('btn-voice').classList.toggle('hidden', !canVoice)
+  $('btn-voice').disabled = closed || recording
+  const canSend = Boolean($('input').value.trim()) || Boolean(attachments?.hasReady(ui.space))
+  $('btn-send').disabled = closed || recording || Boolean(attachments?.uploading(ui.space)) || !canSend
 }
 
 // change gives or takes room at the sides. Everything keeps its size and slides to its new place on one spring.
@@ -1276,7 +1344,28 @@ $('input').addEventListener('keydown', (event) => {
 window.addEventListener('mouseup', (event) => {
   if (event.button === 3 && !dialog) { event.preventDefault(); goBack() }
 })
-registerPopupCloser(() => closeMenu(true))
+attachments = createAttachments({
+  core,
+  has,
+  say,
+  onChange: () => { renderComposer(); renderNav() },
+  onStreamRedraw: () => { if (ui.view === 'space') renderStream() },
+  getSpace: () => ui.space,
+  isClosed: () => ui.view !== 'space' || spaceOf()?.state === 'archived',
+  insertText: insertIntoInput,
+  setDragHint: (text) => { dragHint = text; renderComposer() },
+})
+voice = createVoice({
+  say,
+  onText: (text) => insertIntoInput(text),
+  onChange: () => renderComposer(),
+  getVoice: () => window.desktop?.voice,
+})
+$('btn-plus').addEventListener('click', openPlusMenu)
+$('btn-voice').addEventListener('click', () => voice.start())
+$('input').addEventListener('paste', (event) => attachments.handlePaste(event))
+attachments.bindDrop($('stage'), document.querySelector('.composer-box'))
+registerPopupCloser(() => closeLightbox() || closeMenu(true) || voice.cancel())
 function focusSearch() {
   if (dialog || $('filter').classList.contains('hidden')) return
   if (rail && !phone.matches) setRail(false)
