@@ -1,0 +1,152 @@
+import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
+import { createServer } from 'node:http'
+import { once } from 'node:events'
+import { Ledger } from './ledger.mjs'
+import { CoreError, openStorage } from './storage.mjs'
+
+const loopback = '127.0.0.1'
+const prefix = '/api/v2'
+const token = () => randomBytes(32).toString('base64url')
+const matches = (actual, expected) => {
+  const a = Buffer.from(actual ?? '')
+  const b = Buffer.from(expected)
+  return a.length === b.length && timingSafeEqual(a, b)
+}
+
+function authorize(req, keys) {
+  const h = req.headers
+  if (h.host !== loopback + ':' + keys.port || h.origin !== undefined || h.cookie !== undefined ||
+      h['sec-fetch-site'] !== undefined || req.headersDistinct.authorization?.length !== 1 ||
+      h['x-pivoom-instance'] !== keys.instance_id) throw new CoreError('unauthorized', 401)
+  const read = matches(h.authorization, 'Bearer ' + keys.read_token)
+  const write = matches(h.authorization, 'Bearer ' + keys.write_token)
+  if (!read && !write) throw new CoreError('unauthorized', 401)
+  if (!((req.method === 'GET' && read) || (req.method === 'POST' && write))) {
+    throw new CoreError('forbidden', 403)
+  }
+}
+
+async function readJSON(req) {
+  const invalid = new CoreError('invalid_input', 400)
+  if (!/^application\/json(?:;\s*charset=utf-8)?$/i.test(req.headers['content-type'] ?? '')) throw invalid
+  const chunks = []
+  let size = 0
+  for await (const chunk of req) {
+    size += chunk.length
+    if (size > 65536) throw new CoreError('too_large', 413)
+    chunks.push(chunk)
+  }
+  try {
+    return JSON.parse(new TextDecoder('utf8', { fatal: true }).decode(Buffer.concat(chunks)))
+  } catch {
+    throw invalid
+  }
+}
+
+function json(res, status, body) {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' })
+  res.end(JSON.stringify(body))
+}
+
+// Events carry invalidations, never message content. A fresh stream always starts from a reset.
+function events(instance_id) {
+  const streams = new Set()
+  let counter = 0
+  const heartbeat = setInterval(() => {
+    for (const stream of streams) if (!stream.write(': ping\n\n')) stream.destroy()
+  }, 15000)
+  heartbeat.unref()
+  function send(stream, type, data) {
+    const event_id = instance_id + '.' + (++counter)
+    const frame = JSON.stringify({ type, instance_id, event_id, ...data })
+    if (!stream.write('event: core\nid: ' + event_id + '\ndata: ' + frame + '\n\n')) stream.destroy()
+  }
+  return {
+    subscribe(res, health) {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' })
+      streams.add(res)
+      res.once('close', () => streams.delete(res))
+      send(res, 'snapshot.reset', {})
+      send(res, 'health.changed', { health })
+    },
+    changed({ space_id, revision }, reason) {
+      for (const stream of streams) send(stream, 'space.changed', { space_id, revision, reason })
+    },
+    stop(health) {
+      clearInterval(heartbeat)
+      for (const stream of streams) {
+        send(stream, 'health.changed', { health })
+        stream.end()
+      }
+    },
+  }
+}
+
+export async function openHost({ data_dir, legacy_path }) {
+  const storage = openStorage(data_dir, legacy_path)
+  const ledger = new Ledger(storage.db)
+  const keys = { instance_id: randomUUID(), read_token: token(), write_token: token() }
+  const stream = events(keys.instance_id)
+  const health = { instance_id: keys.instance_id, status: 'running', last_error: null,
+    available_native_count: 0, unread_count: 0 }
+
+  async function route(req, res) {
+    authorize(req, keys)
+    if (health.status !== 'running') throw new CoreError('draining', 503)
+    const url = req.url
+    if (req.method === 'GET') {
+      if (url === prefix + '/health') return json(res, 200, health)
+      if (url === prefix + '/events') return stream.subscribe(res, health)
+      if (url === prefix + '/spaces') return json(res, 200, ledger.list())
+      const match = /^\/api\/v2\/spaces\/([\w-]{1,100})\/snapshot$/.exec(url)
+      if (match) return json(res, 200, ledger.snapshot(match[1]))
+    } else {
+      const input = await readJSON(req)
+      if (health.status !== 'running') throw new CoreError('draining', 503)
+      if (url === prefix + '/spaces') {
+        const { space, created } = ledger.direct(input)
+        if (created) stream.changed(space, 'created')
+        return json(res, created ? 201 : 200, { space })
+      }
+      const match = /^\/api\/v2\/spaces\/([\w-]{1,100})\/(message|task)s$/.exec(url)
+      if (match) {
+        const [, id, kind] = match
+        const result = ledger.submit(id, kind, input)
+        if (!result.deduplicated) stream.changed(ledger.space(id), kind)
+        return json(res, result.deduplicated ? 200 : 201, result)
+      }
+    }
+    throw new CoreError('not_found', 404)
+  }
+
+  const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store')
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    route(req, res).catch(err => {
+      if (res.headersSent || res.destroyed) return res.destroy()
+      const safe = err instanceof CoreError ? err : new CoreError('internal_error')
+      json(res, safe.status, { error: safe.message })
+    })
+  })
+  try {
+    server.listen(0, loopback)
+    await once(server, 'listening')
+    keys.port = server.address().port
+  } catch (err) {
+    stream.stop(health)
+    storage.close()
+    throw err
+  }
+  let closing
+  return { keys, close() {
+    if (!closing) {
+      health.status = 'draining'
+      stream.stop(health)
+      closing = new Promise(resolve => {
+        const timer = setTimeout(() => server.closeAllConnections(), 1000)
+        server.close(() => { clearTimeout(timer); resolve() })
+      }).finally(() => storage.close())
+    }
+    return closing
+  } }
+}

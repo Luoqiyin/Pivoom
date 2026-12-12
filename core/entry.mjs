@@ -1,0 +1,93 @@
+// Private child entry for both Electron utilityProcess and Node fork.
+// Secrets never pass through argv, environment variables, stdout or a discovery file.
+import { randomBytes } from 'node:crypto'
+import { isAbsolute } from 'node:path'
+import { CoreError } from './storage.mjs'
+import { openHost } from './host.mjs'
+
+const port = process.parentPort
+const protocol = 1
+const challenge = randomBytes(32).toString('base64url')
+let phase = 'hello'
+let start
+let host
+let timer
+
+function post(data) {
+  if (port) port.postMessage(data)
+  else if (process.connected) process.send(data, err => { if (err) void drain() })
+}
+
+function finish(data, status) {
+  process.exitCode = status
+  if (port) {
+    // Electron's parentPort can keep the utility process alive even after
+    // the last message listener is removed. The ledger is already closed.
+    setImmediate(() => process.exit(status))
+    try { port.postMessage(data) } catch { /* parent closed before drain finished */ }
+  } else if (process.connected) {
+    process.send(data, () => { if (process.connected) process.disconnect() })
+  }
+}
+
+async function drain() {
+  if (phase === 'closing') return
+  phase = 'closing'
+  clearTimeout(timer)
+  try {
+    if (start) await (await start).close()
+    finish({ type: 'drained', instance_id: host?.keys.instance_id }, 0)
+  } catch {
+    finish({ type: 'error', code: 'shutdown_failed' }, 1)
+  }
+}
+
+function watchdog() {
+  clearTimeout(timer)
+  timer = setTimeout(drain, 60000)
+}
+
+async function receive(msg) {
+  if (phase === 'hello') {
+    phase = 'starting'
+    clearTimeout(timer)
+    try {
+      if (msg?.type !== 'init' || msg.protocol !== protocol || msg.challenge !== challenge ||
+          typeof msg.data_dir !== 'string' || !isAbsolute(msg.data_dir)) {
+        throw new CoreError('bad_handshake')
+      }
+      start = openHost(msg)
+      host = await start
+      if (phase === 'closing') return
+      phase = 'ready'
+      watchdog()
+      post({ type: 'ready', protocol, challenge, ...host.keys })
+    } catch (err) {
+      phase = 'closing'
+      finish({ type: 'error', code: err instanceof CoreError ? err.message : 'startup_failed' }, 1)
+    }
+    return
+  }
+  if (phase !== 'ready' || msg?.instance_id !== host.keys.instance_id) return
+  if (msg.type === 'drain') return drain()
+  if (msg.type === 'ping') {
+    watchdog()
+    post({ type: 'pong', instance_id: host.keys.instance_id })
+  }
+}
+
+if (!port && !process.send) {
+  process.exitCode = 1
+} else {
+  if (port) {
+    port.on('message', event => receive(event.data))
+    port.on('close', drain)
+  } else {
+    process.on('message', receive)
+    process.on('disconnect', drain)
+  }
+  process.once('SIGTERM', drain)
+  process.once('SIGINT', drain)
+  timer = setTimeout(() => receive(null), 30000)
+  post({ type: 'hello', protocol, challenge })
+}
