@@ -1,11 +1,12 @@
 // Side panels (member, space, message) and full views (inbox, settings, new room, connect).
 import { generateClientRequestId } from '../draft-store.js'
-import { act, has, memberOf, nameOf, openDirect, openMessage, openPanel, openSpace, openView, render, say, spaceOf, titleOf, ui } from './app.js'
+import { act, has, load, memberOf, nameOf, openDirect, openMessage, openPanel, openSpace, openView, render, say, spaceOf, titleOf, ui } from './app.js'
 import { avatar, button, el } from './dom.js'
 import * as motion from './motion.js'
-import { INBOX, TIERS, deliveryDetail, errorText, madeBy, platformName, memberProblem, memberState, nativeText, quotaText, timeText } from './view.js'
+import { INBOX, TIERS, deliveryDetail, errorText, madeBy, platformName, memberProblem, dayText, memberState, nativeText, platformState, quotaText, timeText } from './view.js'
 
 const core = window.desktop.core
+const some = (title, ...nodes) => (nodes.some(Boolean) ? block(title, ...nodes) : null)
 const block = (title, ...nodes) => el('section', { className: 'desk-block' }, title ? el('h3', {}, title) : null, ...nodes)
 const facts = (rows) => el('dl', { className: 'desk-facts' }, rows.filter((row) => row?.[1]).flatMap(([label, value]) => [el('dt', {}, label), el('dd', {}, value)]))
 const note = (text) => el('p', { className: 'desk-note' }, text)
@@ -32,9 +33,20 @@ function quotaRow(entry) {
 
 function nameForm(member) {
   const field = el('input', { value: member.display_name, maxLength: 20, 'aria-label': '名字', className: 'desk-field' })
-  const save = async (value) => { document.activeElement?.blur(); await act('updateMember', { member_id: member.member_id, display_name: value }) }
-  return el('form', { className: 'desk-row', onsubmit: (event) => { event.preventDefault(); save(field.value) } }, field, el('button', { type: 'submit', className: 'btn-secondary' }, '改名'),
+  const save = async (value) => { document.activeElement?.blur(); settings = null; await act('updateSettings', { names: { members: { [member.member_id]: value } } }) }
+  return el('form', { className: 'desk-row', onsubmit: (event) => { event.preventDefault(); if (field.value.trim()) save(field.value.trim()) } }, field, el('button', { type: 'submit', className: 'btn-secondary' }, '改名'),
     member.default_name && member.default_name !== member.display_name ? button('用默认名', () => save(null), 'desk-link') : null)
+}
+
+// What can be done about the connection itself. Each opens a window or a dialog of the shell.
+const SOON = 30 * 24 * 3600 * 1000
+function connection(who) {
+  if (!has('connectMember')) return null
+  const fields = { member_id: who.member_id }
+  if (!who.binding) return row(button('重新接入', () => { ui.rejoin = who; openView('connect') }, 'btn-primary'))
+  const ends = Date.parse(who.binding.expires_at) - Date.now()
+  return row(ends < SOON ? button('续一年', () => act('renewMember', fields), ends < 0 ? 'btn-primary' : 'btn-secondary') : null,
+    button('换个会话', () => join(who.platform, who.member_id), 'desk-link'), button('断开', () => act('disconnectMember', fields), 'desk-link'))
 }
 
 function member(id) {
@@ -51,8 +63,8 @@ function member(id) {
           has('updateMember') && ['ready', 'busy', 'paused'].includes(who.state) ? button(who.state === 'paused' ? '恢复' : '先别参与', () => act('updateMember', { member_id: id, paused: who.state !== 'paused' })) : null)),
       who.tier || who.native_permissions ? block('能做什么', who.tier ? tierPicker(who) : null, note(nativeText(who))) : null,
       who.quota?.length ? block('额度', who.quota.map(quotaRow)) : null,
-      binding || who.platform ? block('接入', facts([['平台', platformName(who.platform)], ['会话', binding?.title], ['用法', binding && (binding.exclusive ? '只给枢间用' : '你在平台里也在用')], ['授权到', binding?.expires_at && timeText(binding.expires_at)]]), binding && !binding.exclusive ? note('共用的会话里原来的内容，对方在这里说话时也知道。') : null) : null,
-      has('updateMember') ? block('名字', nameForm(who)) : null,
+      binding || who.platform ? block('接入', facts([['平台', platformName(who.platform)], ['会话', binding && (binding.purpose === 'existing' ? '你原来就有的' : '给枢间新开的')], ['用法', binding && (binding.exclusive ? '只给枢间用' : '你在平台里也在用')], ['授权到', binding?.expires_at && dayText(binding.expires_at)]]), binding && !binding.exclusive ? note('共用的会话里原来的内容，对方在这里说话时也知道。') : null, joining === who.platform ? note(JOINING) : connection(who)) : connection(who),
+      has('updateSettings') ? block('名字', nameForm(who)) : null,
     ],
   }
 }
@@ -89,7 +101,7 @@ function space(id) {
         closed ? null : titleForm(here)) : null,
       room && !closed ? block('提醒', el('label', { className: 'desk-check' }, el('input', { type: 'checkbox', checked: !here.quiet, data: { key: 'quiet' }, onchange: (event) => act('updateSpace', { space_id: id, quiet: !event.target.checked }) }), '有新动静时在目录里提示'), note('要你批准或决定的事不受影响，照常提醒。')) : null,
       room ? block('管理', row(closed ? change('重新打开', { action: 'reopen' }) : [change(here.pinned ? '取消置顶' : '置顶', { pinned: !here.pinned }), here.state === 'paused' ? change('恢复', { action: 'resume' }) : change('暂停', { action: 'pause' }), change('归档', { action: 'archive' })]),
-      note('暂停：成员不再在这里继续，手上正在做的用消息下面的按钮停。归档：只能看，随时可以重新打开，记录不会删。')) : null,
+      note('暂停：成员之间不再自动接着聊，你说的话照常送出。手上正在做的用消息下面的按钮停。归档：只能看，随时可以重新打开，记录不会删。')) : null,
       room ? null : note('大厅一直都在。事情多了可以开房间单独说。'),
     ],
   }
@@ -142,7 +154,9 @@ async function change(group, key, value) {
   render()
 }
 
+// What the core does not keep is left out, and a group with nothing in it as well.
 function setting(group, key, label, about, control) {
+  if (settings.settings[group]?.[key] === undefined) return null
   const value = settings.settings[group]?.[key]
   const standard = settings.defaults[group]?.[key]
   return el('div', { className: 'desk-setting' }, el('label', {}, el('span', { className: 'desk-setting__text' }, el('strong', {}, label), about ? el('span', {}, about) : null), control(value, group, key)),
@@ -187,7 +201,7 @@ export const settingsView = {
       offline ? note('核心没连上，现在不能改设置。连上后就可以。') : null,
       block('你',
         setting('names', 'human', '你的名字', '成员这样称呼你', text)),
-      block('成员自己说话',
+      some('成员自己说话',
         setting('autonomy', 'unattended_proactive_enabled', '安静时可以自己开话题', '关着时，你说话照常有人回', toggle),
         setting('autonomy', 'quiet_hours', '休息时段', '这段时间不自己开话题', quiet),
         setting('autonomy', 'idle_first_minutes', '安静多久后可以开话题', '', number(2, 120, '分钟')),
@@ -200,11 +214,11 @@ export const settingsView = {
         setting('notify', 'desktop', '桌面通知', '关掉后，要你批准或决定的事仍会在目录里提示', toggle),
         setting('notify', 'rooms', '房间里的日常讨论', '', choice({ dot: '只在目录里点一下', none: '不提示' })),
         setting('notify', 'member_rooms', '仅成员的房间也提示我', '', toggle)),
-      block('应用',
+      some('应用',
         setting('app', 'open_at_login', '开机时启动', '', toggle),
         setting('app', 'close_to_tray', '关窗口后继续在托盘运行', '关着时，关窗口就退出', toggle)),
       settings.data ? block('数据', facts([['存在', settings.data.location], ['占用', `${(settings.data.bytes / 1e6).toFixed(1)} MB`]]), note('记录都在这台电脑。')) : null,
-    ]
+    ].filter(Boolean)
     if (offline) for (const part of blocks) part?.querySelectorAll('input, select, button').forEach((field) => { field.disabled = true })
     return blocks
   },
@@ -243,24 +257,27 @@ const newRoom = {
 
 let platforms = null
 let joining = ''
+const JOINING = '先在弹出的小窗口里确认。确认后会真的发一句话试一下，最多等一分钟。'
+async function join(platform, member_id) {
+  if (joining) return
+  joining = platform
+  render()
+  const result = await core.connectMember({ platform, ...(member_id ? { member_id } : {}) })
+  joining = ''
+  platforms = null
+  if (!result.ok) { if (result.error !== 'cancelled') say(errorText(result.error)); return render() }
+  ui.rejoin = null
+  say('接上了，可以开始聊。')
+  if (ui.view === 'connect') openSpace('lobby'); else load()
+}
 const loadPlatforms = async () => { const result = await core.listPlatforms(); platforms = result.ok ? result.data.platforms : []; render() }
 
 function platformCard(entry) {
-  const state = entry.connected ? '已接入' : entry.installed ? '已安装，还没接入' : entry.problem || '没找到'
-  const join = async (session_ref) => {
-    joining = entry.platform
-    render()
-    const result = await core.connectMember({ platform: entry.platform, session_ref })
-    joining = ''
-    if (result.ok) { platforms = null; openSpace('lobby') } else { say('没有接上。没有改动你的平台，可以再试。'); render() }
-  }
+  const open = entry.installed && !entry.problem && !entry.connected
   return el('article', { className: 'desk-card' },
-    row(el('h3', {}, entry.name), el('span', { className: 'desk-item__state' }, state)),
-    entry.installed ? el('p', {}, `${entry.can_chat ? '能和你聊天' : '还不能聊天'}；${entry.can_act ? '能在电脑上做事，做什么要看你给的权限' : '现在只能聊天，不能在电脑上做事'}。`) : null,
-    entry.installed && !entry.connected ? joining === entry.platform ? note('正在接入，会真的发一句话试一下…') : [
-      row(button('新开一个会话（推荐）', () => join(null), 'btn-primary', { data: { key: 'new:' + entry.platform } }), entry.sessions.map((session) => button(`用「${session.title}」`, () => join(session.ref), 'btn-secondary', { data: { key: 'old:' + session.ref } }))),
-      note('新会话只给枢间用，最干净。用已有的会话，它里面原来的内容也会跟着进来。'),
-    ] : null)
+    row(el('h3', {}, entry.name), el('span', { className: 'desk-item__state' }, platformState(entry))),
+    entry.connected && entry.can_chat ? el('p', {}, '试过了，能和你聊天。') : null,
+    joining === entry.platform ? note(JOINING) : open ? row(button(ui.rejoin ? `用它接回 ${ui.rejoin.display_name}` : '接入', () => join(entry.platform, ui.rejoin?.member_id), 'btn-primary', { disabled: Boolean(joining), data: { key: 'new:' + entry.platform } })) : null)
 }
 
 const connect = {

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { TIERS, attemptView, coreText, deliveryDetail, deliveryRows, errorText, inboxItems, madeBy, memberProblem, memberState, pausedAttempt, quotaText, routeText, timeText, nativeText } from './view.js'
+import { TIERS, attemptView, coreText, deliveryDetail, deliveryRows, errorText, inboxItems, madeBy, memberProblem, memberState, pausedAttempt, platformState, quotaText, routeText, timeText, nativeText } from './view.js'
 
 const base = { state: 'running', control: null, amendment_state: null, checkpoint: null }
 const a = { member_id: 'a', display_name: '深白', state: 'ready' }
@@ -114,7 +114,7 @@ test('waiting, refused and unheard messages each say why', () => {
   assert.match(held('paused'), /恢复后/)
   assert.match(held('unavailable'), /连上后/)
   assert.equal(held('ready'), undefined, 'about to go out: nothing to say')
-  assert.match(rowsOf(posted('m', [{ member_id: 'a', wake: null, state: 'queued' }], ['b']))[0].text, /青竹 当时用不了/)
+  assert.match(rowsOf(posted('m', [{ member_id: 'a', wake: null, state: 'queued' }], ['b']))[0].text, /没有转给 青竹/)
   assert.match(rowsOf(posted('m', []))[0].text, /没有能看的成员/)
   assert.ok(rowsOf(posted('m', [{ member_id: 'a', wake: 'mention', state: 'blocked' }]))[0].warn)
   const silent = [{ ...base, state: 'legitimate_silence', attempt_id: 'd' }]
@@ -153,10 +153,28 @@ test('matters waiting for the user are put in words; one broken connection is to
   assert.ok(!JSON.stringify(seen.map(({ title, why }) => [title, why])).includes('platform_failed'), 'codes are not shown')
 })
 
-test('a member without a session in this room is not called ready', () => {
-  const there = { ...a, state: 'unavailable', reason: 'elsewhere' }
-  assert.equal(memberState(there), '还没连到这里')
-  assert.match(memberProblem(there), /先在大厅找对方/)
+test('someone named from outside the room is asked in and shown nothing yet', () => {
+  assert.match(routeText({ kind: 'room' }, [b], [], { outside: [a] }), /会请 深白 进来/)
+  const row = deliveryRows(posted('m', [{ member_id: 'b', wake: 'conversation', state: 'queued' }], ['a']), { attempts: [], messages: [], members: [b], nameOf, outside: ['a'] }).at(-1)
+  assert.match(row.text, /已经请 深白 进来/)
+  assert.ok(!row.warn)
+})
+
+test('connecting, quota and a missing platform each say what is the matter', () => {
+  assert.deepEqual([{ connected: true }, { installed: true }, { installed: true, problem: 'unsupported_platform' }, { installed: false, problem: 'not_installed' }].map(platformState), ['已接入', '已安装，还没接入', '还不能接入', '这台电脑上没找到'])
+  const [quota] = inboxItems([{ item_id: 'q', kind: 'problem', reason: 'quota_unavailable', space_id: 'lobby', member_id: 'a' }], nameOf)
+  assert.match(quota.title, /读不到 深白 的额度/)
+  assert.match(quota.why, /不影响聊天/)
+  assert.equal(quotaText({ window: null, used_percent: null, reason: 'timeout' }).label, '用了多少')
+  for (const code of ['member_busy', 'roundtrip_failed', 'connection_timeout', 'platform_unavailable', 'binding_conflict']) assert.notEqual(errorText(code), errorText('whatever'))
+  const told = { author_id: 'b', status: 'posted', mentioned_member_ids: [], deliveries: [{ member_id: 'a', wake: 'mention', state: 'blocked' }] }
+  assert.match(deliveryRows(told, { attempts: [], messages: [], members: [], nameOf, human: 'me' })[0].text, /房间暂停/)
+})
+
+test('a disconnected member is not called broken, and who opened a room is told', () => {
+  const there = { ...a, state: 'unavailable', reason: 'not_connected' }
+  assert.equal(memberState(there), '没有接入')
+  assert.match(memberProblem(there), /说过的话都还在/)
   assert.equal(madeBy({ created_by: 'a' }, 'me', nameOf), '深白 开的')
   assert.equal(madeBy({ created_by: 'me' }, 'me', nameOf), '你开的')
 })

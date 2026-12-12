@@ -26,6 +26,11 @@ contextBridge.exposeInMainWorld('desktop', Object.freeze({
     createRoom: call('createRoom'),
     updateSpace: call('updateSpace'),
     listInbox: call('listInbox'),
+    listPlatforms: call('listPlatforms'),
+    search: call('search'),
+    dataInfo: call('dataInfo'),
+    getSettings: call('getSettings'),
+    updateSettings: call('updateSettings'),
     openDirect: call('openDirect'),
     postMessage: call('postMessage'),
     registerTask: call('registerTask'),
@@ -35,6 +40,10 @@ contextBridge.exposeInMainWorld('desktop', Object.freeze({
     // Only opens the shell's own windows; the page can neither answer a request nor change a member's permissions.
     reviewPermissions: () => ipcRenderer.invoke('core:review-permissions'),
     askTier: (input) => ipcRenderer.invoke('core:ask-tier', input),
+    // These open a window or a dialog of the shell; nothing happens until the user confirms there.
+    connectMember: (input) => ipcRenderer.invoke('core:connect', input),
+    renewMember: (input) => ipcRenderer.invoke('core:renew', input),
+    disconnectMember: (input) => ipcRenderer.invoke('core:disconnect', input),
     getWaiting: () => ipcRenderer.invoke('core:waiting'),
     onWaiting: subscribe('core:waiting'),
   }),

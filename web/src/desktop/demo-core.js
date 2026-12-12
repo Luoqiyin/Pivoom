@@ -1,6 +1,6 @@
 // A complete stand-in for window.desktop.core, kept in memory. Spaces, rooms, paging, reading and the list of matters
-// behave as the core does; settings, names, quota and connecting still follow the approved plan only. Everything here
-// is invented.
+// behave as the core does; settings also show the parts of the approved plan the core does not have yet. Everything
+// here is invented.
 // Only web/desktop-demo.html loads it; it must not be part of the installed application.
 
 const HUMAN = 'mem_human'
@@ -17,7 +17,7 @@ const members = [
   member('mem_deepseek', 'DeepSeek', 'DSH', { state: 'unavailable', reason: 'connection_lost', quota: [{ window: 'month', used_percent: 58, observed_at: ago(40) }] }),
 ]
 const everyone = members.map((entry) => entry.member_id)
-const space = (id, kind, title, extra = {}) => ({ space_id: id, kind, title, summary: '', visibility: 'all', state: 'active', pinned: false, quiet: false, member_ids: everyone, created_by: HUMAN, source: null, revision: 1, read: null, ...extra })
+const space = (id, kind, title, extra = {}) => ({ space_id: id, kind, title, summary: '', visibility: 'all', state: 'active', paused_by: null, pinned: false, quiet: false, member_ids: everyone, created_by: HUMAN, source: null, revision: 1, read: null, ...extra })
 const spaces = [
   space('lobby', 'lobby', '大厅'),
   space('room_trip', 'room', '周末去哪玩', { pinned: true, summary: '挑个地方，把路线和花费列出来', member_ids: ['mem_claude', 'mem_gemini'], created_by: 'mem_claude' }),
@@ -54,7 +54,7 @@ let inbox = [
   { item_id: 'i1', kind: 'approval', reason: 'permission_requested', space_id: 'room_notes', member_id: 'mem_gpt', attempt_id: null, message_id: null, created_at: ago(3) },
   { item_id: 'i2', kind: 'problem', reason: 'connection_lost', space_id: 'lobby', member_id: 'mem_deepseek', attempt_id: null, message_id: null, created_at: ago(12) },
 ]
-const defaults = { autonomy: { unattended_proactive_enabled: false, quiet_hours: null, hard_cap_percent: 90, budget_mode: 'pace', budget_floor_percent: 5, stale_minutes: 15, idle_first_minutes: 10, idle_max_minutes: 240 }, notify: { desktop: true, rooms: 'dot', member_rooms: false }, names: { human: '我' }, app: { open_at_login: false, close_to_tray: true } }
+const defaults = { autonomy: { unattended_proactive_enabled: false, quiet_hours: null, hard_cap_percent: 90, budget_mode: 'pace', budget_floor_percent: 5, stale_minutes: 15, idle_first_minutes: 10, idle_max_minutes: 240 }, notify: { desktop: true, rooms: 'dot', member_rooms: false }, names: { human: '我', members: {} }, app: { open_at_login: false, close_to_tray: true } }
 const settings = copy(defaults)
 
 const listeners = { state: new Set(), event: new Set(), waiting: new Set() }
@@ -196,35 +196,51 @@ const core = {
     if (here.state === 'archived' && action !== 'reopen') return fail('space_archived')
     if (action === 'invite') here.member_ids = [...new Set([...here.member_ids, member_id])]
     else if (action === 'leave') here.member_ids = here.member_ids.filter((id) => id !== member_id)
-    else Object.assign(here, action ? { state: { pause: 'paused', archive: 'archived' }[action] || 'active' } : fields)
+    else Object.assign(here, action ? { state: { pause: 'paused', archive: 'archived' }[action] || 'active', paused_by: action === 'pause' ? HUMAN : null } : fields)
     changed(space_id)
     return ok({ space: describe(here) })
   },
-  updateMember: async ({ member_id, display_name, paused }) => {
-    const who = find(members, 'member_id', member_id)
-    if (display_name !== undefined) {
-      const wanted = display_name?.trim() || who.default_name
+  updateMember: async ({ member_id, paused }) => {
+    find(members, 'member_id', member_id).state = paused ? 'paused' : 'ready'
+    return ok()
+  },
+  search: async ({ q }) => ok({ messages: messages.filter((message) => message.body.toLowerCase().includes(q.toLowerCase())).reverse().slice(0, 30) }),
+  getSettings: async () => ok({ settings, defaults }),
+  updateSettings: async (change) => {
+    if (failNext) { failNext = false; return fail('core_unavailable') }
+    for (const [member_id, name] of Object.entries(change.names?.members || {})) {
+      const who = find(members, 'member_id', member_id)
+      const wanted = name || who.default_name
       if (wanted.length > 20 || wanted.includes('@')) return fail('invalid_name')
       if ([settings.names.human, ...members.filter((entry) => entry !== who).map((entry) => entry.display_name)].some((name) => name.toLowerCase() === wanted.toLowerCase())) return fail('duplicate_name')
       who.display_name = wanted
       spaces.filter((entry) => entry.kind === 'direct' && entry.member_ids[0] === member_id).forEach((entry) => { entry.title = wanted })
     }
-    if (paused !== undefined) who.state = paused ? 'paused' : 'ready'
-    return ok()
-  },
-  getSettings: async () => ok({ settings, defaults }),
-  updateSettings: async (change) => {
-    if (failNext) { failNext = false; return fail('core_unavailable') }
-    for (const [group, fields] of Object.entries(change)) for (const [key, value] of Object.entries(fields)) settings[group][key] = value === null ? defaults[group][key] : value
+    for (const [group, fields] of Object.entries(change)) for (const [key, value] of Object.entries(fields)) if (key !== 'members') settings[group][key] = value === null ? defaults[group][key] : value
     return ok({ settings, defaults })
   },
   listPlatforms: async () => ok({ platforms: [
-    { platform: 'claude', name: 'Claude 桌面版', installed: true, connected: true, can_chat: true, can_act: true, sessions: [] },
-    { platform: 'codex', name: 'Codex', installed: true, connected: true, can_chat: true, can_act: true, sessions: [] },
-    { platform: 'other', name: '另一个助手', installed: true, connected: false, can_chat: true, can_act: false, sessions: [{ ref: 's1', title: '昨天的草稿', last_used: ago(900) }] },
-    { platform: 'missing', name: '没装的平台', installed: false, connected: false, can_chat: false, can_act: false, sessions: [], problem: '这台电脑上没找到' },
+    { platform: 'codex', name: 'Codex', installed: true, connected: true, can_chat: true, can_act: false, sessions: [], problem: null },
+    { platform: 'other', name: '另一个助手', installed: true, connected: false, can_chat: false, can_act: false, sessions: [], problem: null },
+    { platform: 'later', name: '以后的平台', installed: true, connected: false, can_chat: false, can_act: false, sessions: [], problem: 'unsupported_platform' },
+    { platform: 'missing', name: '没装的平台', installed: false, connected: false, can_chat: false, can_act: false, sessions: [], problem: 'not_installed' },
   ] }),
-  connectMember: async () => new Promise((resolve) => setTimeout(() => resolve(fail('demo_only')), 1200)),
+  connectMember: async ({ member_id }) => {
+    await new Promise((resolve) => setTimeout(resolve, 1200))
+    const who = member_id && find(members, 'member_id', member_id)
+    if (!who) return fail('roundtrip_failed')
+    Object.assign(who, { state: 'ready', reason: null, tier: 'limited', binding: { title: '枢间专用会话', exclusive: true, expires_at: ago(-365 * 1440) } })
+    changed()
+    return ok({ member_id })
+  },
+  renewMember: async ({ member_id }) => { find(members, 'member_id', member_id).binding.expires_at = ago(-365 * 1440); changed(); return ok() },
+  disconnectMember: async ({ member_id }) => {
+    const who = find(members, 'member_id', member_id)
+    if (!confirm(`示例：断开 ${who.display_name}，正式版会弹系统确认框。确定吗？`)) return fail('cancelled')
+    Object.assign(who, { state: 'unavailable', reason: 'not_connected', tier: null, binding: null, quota: [] })
+    changed()
+    return ok()
+  },
   dataInfo: async () => ok({ location: '（示例）本机用户目录', bytes: 18_400_000 }),
 }
 

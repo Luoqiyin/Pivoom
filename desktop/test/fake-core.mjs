@@ -54,7 +54,8 @@ const server = http.createServer((req, res) => {
   }
   // Says back what it was asked, so the checks see what the shell really sends.
   if (path.startsWith('/spaces/lobby/snapshot?')) return reply(200, { asked: path })
-  if (path === '/rooms' || /^\/spaces\/room\/\w+$/.test(path)) {
+  if (/^\/(search\?|storage|platforms)/.test(path) || (path === '/settings' && req.method === 'GET')) return reply(200, { asked: path })
+  if (path === '/rooms' || path === '/settings' || /^\/spaces\/room\/\w+$/.test(path)) {
     let raw = ''
     req.on('data', (chunk) => { raw += chunk })
     req.on('end', () => reply(200, { asked: path, body: JSON.parse(raw) }))
@@ -80,6 +81,10 @@ listen((message) => {
     if (message.action === 'amend') send({ type: 'permission.request', instance_id, challenge: 'c-1', attempt_id: message.attempt_id, member_id: 'mem_fake', space_id: 'lobby', binding_rev: 1, policy_rev: 1, tool: 'execute', title: message.text, impact: '-', secret: 'must-not-pass' })
   }
   if (message.type === 'permission.decide') send({ type: 'command.result', instance_id, command_id: message.command_id, ok: message.challenge === 'c-1' && message.attempt_id === 'a-1', result: { allow: message.allow } })
+  if (/^member\.|^platform\./.test(message.type)) {
+    const { type, instance_id: at, command_id, ...fields } = message
+    send({ type: 'command.result', instance_id, command_id, ok: true, result: { state: type, member_id: 'mem_new', display_name: JSON.stringify(fields), sessions: [], session_ref: 'must-not-pass' } })
+  }
   if (message.type === 'permission.mode') send({ type: 'command.result', instance_id, command_id: message.command_id, ok: true, result: { tier: message.tier } })
   if (message.type === 'ping' && mode !== 'mute') send({ type: 'pong', instance_id: message.instance_id })
   if (message.type === 'drain' && mode !== 'hang_drain') {

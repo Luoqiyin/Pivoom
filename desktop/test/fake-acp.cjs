@@ -29,7 +29,10 @@ async function prompt({ id, params: { sessionId, prompt: [{ text }] } }) {
     return send({ id, result: { stopReason: 'end_turn' } })
   }
   const attempt = JSON.parse(text.split('\n').find((line) => line.startsWith('{"attempt"'))).attempt
-  const user = JSON.parse(text.split('\n').at(-1).replace('用户正文 ', '')).messages.filter((message) => message.wake).map((message) => message.text).join(' / ')
+  const said = JSON.parse(text.split('\n').at(-1).replace('用户正文 ', ''))
+  // The one sentence a connection is tried with: the answer is its last word.
+  if (typeof said === 'string') { say(sessionId, attempt, said.split(' ').at(-1)); return send({ id, result: { stopReason: 'end_turn' } }) }
+  const user = said.messages.filter((message) => message.wake).map((message) => message.text).join(' / ')
   if (user.includes('慢')) { turn = { id, attempt }; return }
   if (user.includes('断')) return send({ id, error: { code: -32000, message: 'synthetic' } })
   if (user.includes('超长')) return send({ id, result: { stopReason: 'max_tokens' } })
@@ -48,6 +51,8 @@ lines.on('line', (line) => {
   const message = JSON.parse(line)
   if (!message.method) { waiting.get(message.id)?.(message.result.outcome); return }
   if (message.method === 'initialize') send({ id: message.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } })
+  else if (message.method === 'session/new') send({ id: message.id, result: { sessionId: 'synthetic-' + process.pid + '-' + message.id } })
+  else if (message.method === 'session/list') send({ id: message.id, result: { sessions: [{ sessionId: 'synthetic-old', cwd: process.cwd(), title: '读书<b>笔记</b>', updatedAt: '2026-12-01T08:00:00Z' }] } })
   else if (message.method === 'session/load') send({ id: message.id, result: {} })
   else if (message.method === 'session/prompt') prompt(message)
   else if (message.method === 'session/cancel' && turn) { send({ id: turn.id, result: { stopReason: 'cancelled' } }); turn = null }

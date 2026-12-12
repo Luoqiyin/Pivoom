@@ -5,7 +5,7 @@
 const fs = require('node:fs')
 const path = require('node:path')
 
-module.exports = async function memberSteps({ win, approval, outDir }) {
+module.exports = async function memberSteps({ win, approval, connecting, dialog, outDir }) {
   const run = (target, code) => target.webContents.executeJavaScript(code)
   const until = async (target, code, what) => {
     for (let i = 0; i < 100; i += 1) {
@@ -137,6 +137,7 @@ module.exports = async function memberSteps({ win, approval, outDir }) {
   report.roomMembers = await run(win, `document.getElementById('space-subtitle').textContent`)
   await type('房间里的第一句')
   await seen('房间里的第一句')
+  await until(page, `[...document.querySelectorAll('.msg-row--agent')].filter((n) => n.textContent.includes('收到：房间里的第一句')).length === 2`, 'both answered from sessions of their own for this room')
   if (!await run(win, `document.getElementById('panel').textContent.includes('来历')`)) await run(win, `document.getElementById('panel-toggle').click()`)
   await until(page, `document.getElementById('panel').textContent.includes('来历')`, 'room panel')
   await click('置顶')
@@ -164,5 +165,71 @@ module.exports = async function memberSteps({ win, approval, outDir }) {
   await until(page, `!${key('s:lobby')}.querySelector('.desk-badge')`, 'read')
   await new Promise((resolve) => setTimeout(resolve, 900))
   report.unreadAfter = await run(win, `window.desktop.core.health().then((r) => r.data.unread_count)`)
+
+  // Found by its words, and shown where it was said.
+  await run(win, `(() => { const f = document.getElementById('filter'); f.value = '房间里的第一句'; f.dispatchEvent(new Event('input')) })()`)
+  await until(page, `Boolean(document.querySelector('[data-key^="h:"]'))`, 'found')
+  await run(win, `document.querySelector('[data-key^="h:"]').click()`)
+  await until(page, `document.getElementById('space-title').textContent === '试一间' && Boolean(document.querySelector('.desk-flash'))`, 'shown where it was said')
+  await run(win, `(() => { const f = document.getElementById('filter'); f.value = ''; f.dispatchEvent(new Event('input')) })()`)
+  report.search = 'found and opened in its room'
+
+  // Settings really kept by the core.
+  await run(win, `window.desktop.core.updateSettings({ names: { human: '小主', members: { mem_qz: '阿青' } } })`)
+  await stateOf('阿青', '可以聊')
+  report.names = await run(win, `window.desktop.core.updateSettings({ names: { human: '阿青' } }).then((r) => r.error)`)
+  await run(win, `window.desktop.core.updateSettings({ names: { members: { mem_qz: null } } })`)
+  await stateOf('青竹', '可以聊')
+  await run(win, key('settings') + '.click()')
+  await until(page, `document.getElementById('dialog-body').textContent.includes('占用')`, 'settings')
+  await new Promise((resolve) => setTimeout(resolve, 500))
+  report.settings = await run(win, `[...document.querySelectorAll('#dialog-body strong')].map((n) => n.textContent)`)
+  await shot(win, 'member-settings.png')
+  await run(win, `document.getElementById('dialog-close').click()`)
+  if (!process.env.PIVOOM_PLATFORMS) return report
+
+  // A new member, from the page's button to its first answer. The program behind it is synthetic.
+  await click('接入')
+  await until(page, `Boolean(${key('new:agy')}) || document.getElementById('view').textContent.includes('已接入')`, 'platforms listed')
+  await shot(win, 'member-platforms.png')
+  const join = (member) => run(win, `void (window.joined = window.desktop.core.connectMember({ platform: 'agy'${member ? ', member_id: ' + JSON.stringify(member) : ''} }))`)
+  const result = () => run(win, 'window.joined')
+  await join()
+  await until(connecting, `Boolean(document.querySelectorAll('input[type=radio]')[1])`, 'sessions listed')
+  report.sessionTitle = await run(connecting(), `document.querySelector('#sessions .choice span').firstChild.textContent`)
+  report.pageSeesTitle = await run(win, `window.desktop.core.listPlatforms().then((r) => JSON.stringify(r).includes('读书'))`)
+  await run(connecting(), `document.querySelectorAll('input[type=radio]')[1].click()`)
+  await shot(connecting(), 'connect.png')
+  await run(connecting(), `document.getElementById('no').click()`)
+  report.refused = (await result()).error
+  await join()
+  await until(connecting, `!document.getElementById('looking').textContent.includes('正在看')`, 'window again')
+  await run(connecting(), `document.getElementById('yes').click()`)
+  const made = await result()
+  if (!made.ok) throw new Error('not connected: ' + made.error)
+  const name = made.data.display_name
+  await stateOf(name, '可以聊')
+  report.connected = name
+  await run(win, key('s:lobby') + '.click()')
+  await type(`@${name} 新来的你好`)
+  await until(page, `[...document.querySelectorAll('.msg-row--agent')].some((n) => n.querySelector('.author-name').textContent === ${JSON.stringify(name)} && n.textContent.includes('新来的你好'))`, 'answered by the new member')
+  // Renewed and disconnected: the native question is answered here in place of a person.
+  const ask = dialog.showMessageBox
+  const asked = []
+  dialog.showMessageBox = async (_window, options) => { asked.push(options.message); return { response: 1 } }
+  const id = JSON.stringify(made.data.member_id)
+  report.renewed = (await run(win, `window.desktop.core.renewMember({ member_id: ${id} })`)).ok
+  await run(win, `document.querySelector('[data-key="m:' + ${id} + '"]').click()`)
+  await until(page, `document.getElementById('panel').textContent.includes('换个会话')`, 'what can be done about the connection')
+  await shot(win, 'member-connected.png')
+  await click('断开')
+  await stateOf(name, '没有接入')
+  dialog.showMessageBox = ask
+  report.asked = asked
+  await join(made.data.member_id)
+  await until(connecting, `document.getElementById('title').textContent.includes('接上')`, 'the same member again')
+  await run(connecting(), `document.getElementById('yes').click()`)
+  report.rejoined = (await result()).ok
+  await stateOf(name, '可以聊')
   return report
 }

@@ -16,15 +16,17 @@ export function coreText({ status, error } = {}) {
 }
 
 const MEMBER = { loading: '连接中', ready: '可以聊', busy: '正在忙', paused: '已叫停', unknown: '待确认', unavailable: '连不上' }
-export const memberState = (binding) => (binding ? (binding.reason === 'expired' ? '授权到期' : binding.reason === 'elsewhere' ? '还没连到这里' : MEMBER[binding.state] || '状态不明') : '还没接入')
+const REASON = { expired: '授权到期', not_connected: '没有接入', platform_unavailable: '没找到平台' }
+export const memberState = (binding) => (binding ? REASON[binding.reason] || MEMBER[binding.state] || '状态不明' : '没有接入')
 
 const UNAVAILABLE = {
-  expired: (name) => `${name} 的接入授权到期了，要重新授权才能接着聊`,
+  expired: (name) => `${name} 的接入授权到期了，续上以后接着聊，之前聊的都还在`,
   invalid_binding: (name) => `${name} 的接入设置不对，要重新选会话`,
   binding_conflict: (name) => `${name} 换了会话或授权，但之前还有一件事没弄清结果。先处理那一条，再重新打开枢间`,
   load_failed: (name) => `没能打开 ${name} 的会话。确认平台能用，再重新打开枢间`,
   native_permission_mismatch: (name) => `${name} 那边实际的权限和你选的档位对不上，先不给派活。重新打开枢间会再核对一次`,
-  elsewhere: (name) => `${name} 还没连到这个房间，先在大厅找对方`,
+  not_connected: (name) => `${name} 没有接入，收不到消息。说过的话都还在`,
+  platform_unavailable: (name) => `这台电脑上没找到 ${name} 用的平台。装好以后重新打开枢间`,
   connection_lost: (name) => `和 ${name} 的连接断了。重新打开枢间会再连`,
 }
 
@@ -77,11 +79,11 @@ export function memberProblem(member) {
 const names = (list) => list.map((member) => member.display_name).join('、')
 
 // One line under the input: who will see this message. The core decides; the page only explains the approved rule.
-export function routeText(space, members, mentioned, { away = [], quoted = null } = {}) {
+export function routeText(space, members, mentioned, { away = [], outside = [], quoted = null } = {}) {
   if (!space) return ''
   if (space.state === 'archived') return '这个房间已归档，只能看。重新打开后才能说话。'
   if (space.kind === 'direct') return members.length ? `只有 ${names(members)} 能看到` : ''
-  const missed = away.length ? `${names(away)} 现在连不上` : ''
+  const missed = [away.length ? `${names(away)} 现在连不上` : '', outside.length ? `会请 ${names(outside)} 进来，对方进来以后才看得到` : ''].filter(Boolean).join('。')
   if (!members.length) return missed || '这里还没有能说话的成员，消息会先留在这里'
   if (mentioned.length) return `请 ${names(mentioned)} 看全文${mentioned.length < members.length ? '，其他成员只收到一行摘要' : ''}${missed && '。' + missed}`
   if (missed) return missed
@@ -105,7 +107,7 @@ const PASSED = (name) => `${name} 看过了，没有接`
 
 // Rows shown under a message: only members this message woke (wake). Others just find it in their inbox,
 // which stays in the detail page. messages and members are those of the same space.
-export function deliveryRows(message, { attempts, messages, members, nameOf, offline = false }) {
+export function deliveryRows(message, { attempts, messages, members, nameOf, human, outside = [], offline = false }) {
   if (message.status !== 'posted') return []
   const rows = []
   // Members in the same situation share one line, and whoever has read it still says so: a hint never just disappears.
@@ -145,11 +147,12 @@ export function deliveryRows(message, { attempts, messages, members, nameOf, off
     } else if (state === 'queued') {
       const held = HELD[members.find((item) => item.member_id === member_id)?.state]
       if (held) join(held, name)
-    } else if (state === 'blocked') rows.push({ text: `没有转给 ${name}：对方换过会话或授权，这条不再适用。需要的话再说一次。`, warn: true, actions: [] })
+    } else if (state === 'blocked' && message.author_id && human && message.author_id !== human) rows.push({ text: `没有转给 ${name}：当时房间暂停了，或者对方换过会话`, actions: [] })
+    else if (state === 'blocked') rows.push({ text: `没有转给 ${name}：对方换过会话或授权，这条不再适用。需要的话再说一次。`, warn: true, actions: [] })
   }
   for (const row of rows) if (row.words) { row.text = row.words(lines.get(row.words).join('、')); delete row.words }
   for (const id of message.mentioned_member_ids) {
-    if (!message.deliveries.some((entry) => entry.member_id === id)) rows.push({ text: `${nameOf(id)} 当时用不了，这条没有转过去`, warn: true, actions: [] })
+    if (!message.deliveries.some((entry) => entry.member_id === id)) rows.push(outside.includes(id) ? { text: `已经请 ${nameOf(id)} 进来，对方进来以后才看得到`, actions: [] } : { text: `这条没有转给 ${nameOf(id)}：对方当时用不了，或者还没进来`, warn: true, actions: [] })
   }
   if (!message.deliveries.length && !message.mentioned_member_ids.length) rows.push({ text: '当时没有能看的成员，这条留在这里', actions: [] })
   return rows
@@ -189,7 +192,7 @@ export function nativeText({ platform, native_permissions: native, tier_pending:
 
 const WINDOW = { fiveHours: '5 小时', week: '本周', month: '本月' }
 export function quotaText(entry) {
-  const label = WINDOW[entry.window] || entry.window
+  const label = WINDOW[entry.window] || entry.window || '用了多少'
   if (!Number.isFinite(entry.used_percent)) return { label, value: '没读到', percent: null, at: '' }
   return { label, value: `已用 ${Math.round(entry.used_percent)}%`, percent: Math.min(100, Math.max(0, entry.used_percent)), at: entry.observed_at ? `${timeText(entry.observed_at)} 读到` : '' }
 }
@@ -203,12 +206,16 @@ export function inboxItems(items, nameOf) {
     const name = nameOf(item.member_id)
     if (item.kind === 'approval') return [{ ...item, title: `${name} 有一项操作要你批准`, why: '你不回应，它就不会执行。', actions: ['review'] }]
     if (item.kind === 'decision') return [{ ...item, title: `不确定 ${name} 有没有做完`, why: '先到对应的平台窗口看一眼，别急着重发。看过之后，在那条消息下面选「看过了，不等了」。', actions: ['open'] }]
+    if (item.reason === 'quota_unavailable') return [{ ...item, space_id: null, title: `读不到 ${name} 的额度`, why: '不影响聊天。用了多少，可以到对应的平台里看。', actions: ['member'] }]
     const key = item.member_id + ' ' + item.reason
     if (item.kind !== 'problem' || told.has(key)) return []
     told.add(key)
     return [{ ...item, item_id: 'problem ' + key, space_id: null, title: `${name} 现在用不了`, why: memberProblem({ display_name: name, state: 'unavailable', reason: item.reason }), actions: ['member'] }]
   })
 }
+
+const FOUND = { not_installed: '这台电脑上没找到', discovery_failed: '装了，但没能打开', unsupported_platform: '还不能接入' }
+export const platformState = (entry) => (entry.connected ? '已接入' : FOUND[entry.problem] || (entry.installed ? '已安装，还没接入' : '这台电脑上没找到'))
 
 // Who opened a room, in words.
 export const madeBy = (space, human, nameOf) => (space.created_by === human ? '你开的' : `${nameOf(space.created_by)} 开的`)
@@ -222,6 +229,18 @@ const ERRORS = {
   duplicate_name: '这个名字已经有人用了，换一个。',
   revision_conflict: '刚刚有人先改过了，请看最新的样子再改。',
   not_found: '找不到了，可能刚刚有变化。',
+  platform_unavailable: '没找到这个平台的程序。装好以后重新打开枢间。',
+  unsupported_platform: '这个平台还不能接入。',
+  discovery_failed: '没能打开这个平台，先确认它自己能用。',
+  invalid_ref: '刚才的列表过期了，再来一次。',
+  member_busy: '对方手上还有事，等做完或了结以后再来。',
+  binding_conflict: '这个会话已经接在枢间里了，或者刚刚有变化。看一眼最新状态再试。',
+  connection_failed: '没有接上，什么都没改。确认平台能用，再试一次。',
+  connection_lost: '接到一半断了，什么都没改。可以再试一次。',
+  connection_timeout: '等了一分钟没有回音，什么都没改。确认平台能用，再试一次。',
+  roundtrip_failed: '平台打开了，但试的那句话没有答对，没有接上。可以再试一次。',
+  native_permission_mismatch: '平台实际的权限比「受限」宽，没有接上。',
+  not_connected: '对方现在没有接入。',
   invalid_name: '名字要 1 到 20 个字，不能有 @。',
 }
 // Nothing came back, so the request may have landed. Retrying a message reuses its id and is safe.
@@ -233,6 +252,11 @@ export function errorText(code) {
 
 // The attempt a paused member should be resumed from.
 export const pausedAttempt = (attempts) => attempts.find((item) => item.control) || null
+
+export function dayText(iso) {
+  const at = new Date(iso)
+  return Number.isNaN(at.getTime()) ? '' : `${at.getFullYear()}年${at.getMonth() + 1}月${at.getDate()}日`
+}
 
 export function timeText(iso, now = new Date()) {
   const at = new Date(iso)

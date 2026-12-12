@@ -25,7 +25,7 @@ export const ui = {
   // older: where the next page further up starts; null when the first message is here.
   spaces: [], roster: [], members: [], messages: [], older: null, attempts: [], inbox: [],
   space: 'lobby', view: 'space', panel: null, loaded: false,
-  waiting: 0, hint: '', replyTo: null, amend: null, follow: true, filter: '', open: unfolded(), source: null,
+  waiting: 0, hint: '', replyTo: null, amend: null, follow: true, filter: '', open: unfolded(), source: null, rejoin: null,
 }
 const outbox = new Outbox(window.localStorage)
 const order = new Order(window.localStorage)
@@ -39,8 +39,8 @@ const phone = matchMedia('(max-width: 720px)')
 
 export const has = (name) => typeof core[name] === 'function'
 export const spaceOf = (id = ui.space) => ui.spaces.find((entry) => entry.space_id === id)
-// As the member is here; without a session here, as in the lobby.
-export const memberOf = (id) => ui.members.find((entry) => entry.member_id === id && entry.reason !== 'elsewhere') || ui.roster.find((entry) => entry.member_id === id)
+// As the member is here; someone who is not here, as in the lobby.
+export const memberOf = (id) => ui.members.find((entry) => entry.member_id === id) || ui.roster.find((entry) => entry.member_id === id)
 export const nameOf = (id) => (id === ui.human.member_id ? ui.human.display_name : memberOf(id)?.display_name || '成员')
 export const titleOf = (space) => (!space || space.kind === 'lobby' ? '大厅' : space.title)
 const drafts = () => new LocalDraftStore('v2:' + ui.space)
@@ -55,7 +55,7 @@ export async function load() {
   if (mine !== generation) return
   if (list.ok) {
     ui.spaces = list.data.spaces
-    ui.human = list.data.human || ui.human
+    ui.human = list.data.human || list.data.members.find((member) => member.member_id === ui.human.member_id) || ui.human
     // The list carries the names; how everyone is doing comes from the lobby, where all of them are.
     const there = (lobby || native).ok ? (lobby || native).data.members : ui.roster
     ui.roster = list.data.members.filter((member) => member.member_id !== ui.human.member_id)
@@ -72,16 +72,18 @@ export async function load() {
     // Of one piece with these messages, unlike the list.
     ui.spaces = ui.spaces.map((entry) => (entry.space_id === here.space_id ? here : entry))
     if (away && ui.view === 'space' && here.first_unread_message_id && !await reach(here.first_unread_message_id, false) && ui.space === space) Object.assign(ui, { messages, older: before })
-    if (target) await reach(target, false)
+    if (target) await reach(target, false, PAGES * 2)
     if (mine !== generation) return
     tally()
   }
   if (native.ok) {
     ui.attempts = native.data.attempts
-    const here = native.data.members.map((member) => ({ ...ui.roster.find((entry) => entry.member_id === member.member_id), ...member, at: space }))
-    // Members of a room the core has not connected to it yet.
-    const others = spaceOf()?.kind === 'room' ? ui.roster.filter((member) => spaceOf().member_ids.includes(member.member_id) && !here.some((entry) => entry.member_id === member.member_id)) : []
-    ui.members = [...here, ...others.map((member) => ({ ...member, state: 'unavailable', reason: 'elsewhere' }))]
+    ui.members = native.data.members.map((member) => {
+      const known = ui.roster.find((entry) => entry.member_id === member.member_id)
+      // A session of its own for this space starts with the first message; until then only the one in the lobby exists.
+      const borrowed = member.deferred && known ? { binding: known.binding, native_permissions: known.native_permissions } : {}
+      return { ...known, ...member, ...borrowed, at: space }
+    })
   }
   ui.waiting = waiting
   if (inbox.ok) ui.inbox = inboxItems(inbox.data.items, nameOf)
@@ -94,7 +96,7 @@ export async function load() {
 // ---- older messages ----
 
 const LONG = 600
-const PAGES = 5 // how far back one click goes by itself: a thousand messages
+const PAGES = 5 // how far back one click goes by itself: a thousand messages. Twice that for one message asked for
 const loaded = (id) => ui.messages.some((message) => message.message_id === id)
 let target = null // the message to show once its space has been loaded
 
@@ -110,8 +112,8 @@ async function fetchEarlier(draw) {
   if (draw && ui.view === 'space') renderStream()
   return true
 }
-async function reach(id, draw) {
-  for (let i = 0; i < PAGES && id && !loaded(id); i += 1) if (!await earlier(draw)) break
+async function reach(id, draw, pages = PAGES) {
+  for (let i = 0; i < pages && id && !loaded(id); i += 1) if (!await earlier(draw)) break
   return loaded(id)
 }
 
@@ -177,7 +179,11 @@ function tally() {
 export function openSpace(id) {
   saveDraft()
   if (motion.offset('stream').y) motion.to('stream', $('rows'), {}, { shift: { y: -motion.offset('stream').y } })
-  if (ui.space !== id) Object.assign(ui, { messages: [], older: null, members: [], attempts: [], loaded: false, panel: null })
+  if (ui.space !== id) {
+    // Who is there is known already, so a name typed at once still reaches its owner.
+    const ids = spaceOf(id)?.member_ids || []
+    Object.assign(ui, { messages: [], older: null, members: ui.roster.filter((member) => ids.includes(member.member_id)), attempts: [], loaded: false, panel: null })
+  }
   if (ui.space !== id || ui.view !== 'space') { away = true; landing = line = null }
   Object.assign(ui, { view: 'space', space: id, follow: true, hint: '', amend: null })
   closeNav()
@@ -266,9 +272,12 @@ function saveDraft() {
   drafts().save({ text: $('input').value, pendingClientRequestId: requestId, replyTo: ui.replyTo ? { message_id: ui.replyTo } : null })
 }
 
+// In a room, someone who is not in it can be named too: the core asks them in and shows them nothing until they join.
+const outsiders = () => (spaceOf()?.kind === 'room' && spaceOf().state !== 'archived' ? ui.roster.filter((member) => !ui.members.some((entry) => entry.member_id === member.member_id)) : [])
 function mentioned() {
-  const ids = extractMentionedIds($('input').value, [...ui.members, ...(ui.members.length > 1 ? [ALL] : [])])
-  return ids.includes(ALL.member_id) ? ui.members : ui.members.filter((member) => ids.includes(member.member_id))
+  const outside = outsiders()
+  const ids = extractMentionedIds($('input').value, [...ui.members, ...outside, ...(ui.members.length > 1 ? [ALL] : [])])
+  return [...(ids.includes(ALL.member_id) ? ui.members : ui.members.filter((member) => ids.includes(member.member_id))), ...outside.filter((member) => ids.includes(member.member_id)).map((member) => ({ ...member, outside: true }))]
 }
 
 function send() {
@@ -320,7 +329,7 @@ function updatePicker() {
   const input = $('input')
   const before = input.value.slice(0, input.selectionStart)
   const typed = before.match(/@([^@\s]{0,20})$/)?.[1]
-  const pool = ui.members.length > 1 && spaceOf()?.kind !== 'direct' ? [...ui.members, ALL] : ui.members
+  const pool = [...ui.members, ...(ui.members.length > 1 && spaceOf()?.kind !== 'direct' ? [ALL] : []), ...outsiders().map((member) => ({ ...member, outside: true }))]
   const options = typed === undefined ? [] : pool.filter((member) => member.display_name.toLowerCase().startsWith(typed.toLowerCase()))
   // A finished name needs no list any more.
   const done = options.length === 1 && options[0].display_name === typed
@@ -336,7 +345,7 @@ function renderPicker() {
     id: 'pick-' + index, role: 'option', className: 'desk-picker__item',
     onmousemove: () => markPick(index),
     onmousedown: (event) => { event.preventDefault(); pick(index) },
-  }, avatar(member), el('span', { className: 'desk-item__name' }, member.display_name), member === ALL ? null : el('span', { className: 'desk-item__state' }, memberState(member)))))
+  }, avatar(member), el('span', { className: 'desk-item__name' }, member.display_name), member === ALL ? null : el('span', { className: 'desk-item__state' }, member.outside ? '不在这里，会请对方进来' : memberState(member)))))
   markPick(picker.at)
 }
 
@@ -439,6 +448,21 @@ const sorter = sortable($('nav'), {
   commit: (name, ids) => { order.set(name, shown[name], ids); renderNav() },
 })
 
+// What was said, next to the names that match: asked a moment after the last key.
+let found = { text: '', messages: [] }
+let asking = null
+function lookFor() {
+  clearTimeout(asking)
+  const text = ui.filter
+  if (!has('search') || text.length < 2) return
+  asking = setTimeout(async () => {
+    const result = await core.search({ q: text })
+    if (!result.ok || text !== ui.filter) return
+    found = { text, messages: result.data.messages }
+    renderNav()
+  }, MOTION.delay.slowVisible)
+}
+
 let badges = null
 function renderNav() {
   // What happens meanwhile is drawn when the dragged entry has been let go.
@@ -460,17 +484,19 @@ function renderNav() {
     ['rooms', section('rooms', '房间', rows(shared), { action: button('新建', () => { ui.source = null; openView('newRoom') }, 'desk-link', { 'aria-label': '新建房间' }) }), shared],
     ['inner', section('inner', '仅成员', rows(inner), { closed: true }), inner],
     ['direct', section('direct', '私聊', rows(direct)), direct],
-    ['members', section('members', '成员', rows(crew), { action: has('connectMember') && button('接入', () => openView('connect'), 'desk-link', { 'aria-label': '接入成员' }), empty: el('p', { className: 'desk-note' }, '还没有成员') }), crew],
+    ['members', section('members', '成员', rows(crew), { action: has('connectMember') && button('接入', () => { ui.rejoin = null; openView('connect') }, 'desk-link', { 'aria-label': '接入成员' }), empty: el('p', { className: 'desk-note' }, '还没有成员') }), crew],
     ['archived', section('archived', '已归档', rows(closed), { closed: true }), closed],
   ].filter(([, nodes]) => nodes.length)
   const placed = order.sort('groups', groups, ([name]) => name)
   shown.groups = placed.map(([name]) => name)
-  $('filter').classList.toggle('hidden', !ui.spaces.some((space) => space.kind === 'room'))
+  $('filter').classList.toggle('hidden', !has('search') && !ui.spaces.some((space) => space.kind === 'room'))
+  const said = found.text && found.text === ui.filter ? found.messages.map((message) => item({ label: message.body, lead: mark('“'), state: titleOf(spaceOf(message.space_id)), key: 'h:' + message.message_id, onclick: () => openMessage(message.space_id, message.message_id) })) : null
   swap($('nav'), [
     el('ul', { className: 'desk-list' },
       item({ main: true, label: '待我处理', lead: mark('!'), badge: ui.inbox.length, current: ui.view === 'inbox', key: 'inbox', onclick: () => openView('inbox') }),
       ui.spaces.filter((space) => space.kind === 'lobby').map((space) => spaceItem(space, mark('#')))),
     ...placed.map(([name, nodes, entries]) => group(name, nodes, entries)),
+    said && el('div', { className: 'desk-group' }, section('found', '说过的话', said, { action: el('span'), empty: el('p', { className: 'desk-note' }, '没有找到') })),
   ])
   renderPick()
   const marked = new Map([...$('nav').querySelectorAll('.desk-badge')].map((node) => [node.dataset.motion, node]))
@@ -530,7 +556,7 @@ function spaceNotices(space) {
       notices.push(notice(member.member_id, `你叫停了 ${member.display_name}。恢复后才接新消息。停下的那件事不会自动重做，恢复后可以点它下面的「接着做」。`, resume && button('恢复', resume)))
     } else if (memberProblem(member) && space?.kind === 'direct') notices.push(notice(member.member_id, memberProblem(member)))
   }
-  if (space?.state === 'paused') notices.push(notice('space', '房间已暂停：成员不会在这里继续。你说的话先排着，恢复后他们才看到。', change('恢复房间', 'resume')))
+  if (space?.state === 'paused') notices.push(notice('space', `${space.paused_by && space.paused_by !== ui.human.member_id ? `${nameOf(space.paused_by)} 暂停了这个房间` : '房间已暂停'}：你说的话照常送出，成员之间不再自动接着聊。`, change('恢复房间', 'resume')))
   if (space?.state === 'archived') notices.push(notice('space', '房间已归档，内容都还在，只能看。', change('重新打开', 'reopen')))
   return notices
 }
@@ -596,7 +622,7 @@ function bodyNodes(message) {
 
 let flash = null
 async function jump(messageId) {
-  if (!await reach(messageId)) return say('那条消息太早了，没有直接找到。往上翻可以看到。')
+  if (!await reach(messageId, false, PAGES * 2)) return say('那条消息太早了，没有直接找到。往上翻可以看到。')
   flash = { id: messageId, at: performance.now() }
   renderStream()
   $('stream').querySelector(`[data-message="${CSS.escape(messageId)}"]`)?.scrollIntoView({ block: 'center' })
@@ -624,7 +650,7 @@ function messageRow(message) {
       quoted ? el('button', { type: 'button', className: 'msg-quote', data: { key: 'q:' + message.message_id }, onclick: () => jump(quoted.message_id) }, el('span', { className: 'msg-quote__author' }, nameOf(quoted.author_id)), el('span', { className: 'msg-quote__text' }, quoted.body)) : null,
       further ? el('button', { type: 'button', className: 'msg-quote', data: { key: 'q:' + message.message_id }, onclick: () => jump(message.reply_to_message_id) }, el('span', { className: 'msg-quote__text' }, '引用了更早的一条，点这里去看')) : null,
       el('p', { className: 'msg-body' }, bodyNodes(message))),
-    deliveryRows(message, { ...ui, nameOf, offline: ui.link !== 'ready' }).map(progress),
+    deliveryRows(message, { ...ui, nameOf, human: ui.human.member_id, outside: outsiders().map((member) => member.member_id), offline: ui.link !== 'ready' }).map(progress),
     opened.length ? el('div', { className: 'desk-attempt' }, el('span', {}, '从这里开了房间'), opened.map((room) => button(titleOf(room), () => openSpace(room.space_id), 'desk-link', { data: { key: `o:${message.message_id}:${room.space_id}` } }))) : null,
     el('div', { className: 'desk-tools' },
       spaceOf()?.state === 'archived' ? null : button('引用', () => { ui.replyTo = message.message_id; saveDraft(); renderComposer(); $('input').focus() }, 'desk-link', { data: { key: 'r:' + message.message_id } }),
@@ -746,8 +772,9 @@ function renderComposer() {
   swap($('quote'), quoted ? [el('span', { className: 'desk-quote__text' }, `回复 ${nameOf(quoted.author_id)}：${quoted.body}`), button('不引用了', () => { ui.replyTo = null; saveDraft(); renderComposer() }, 'desk-link')] : [])
   const closed = space?.state === 'archived'
   const called = mentioned()
-  const away = called.filter((member) => member.state === 'unavailable')
-  $('hint').textContent = routeText(space, ui.members.filter((member) => member.state !== 'unavailable'), called.filter((member) => member.state !== 'unavailable'), { away, quoted: quoted && memberOf(quoted.author_id) })
+  const here = called.filter((member) => !member.outside)
+  const away = here.filter((member) => member.state === 'unavailable')
+  $('hint').textContent = routeText(space, ui.members.filter((member) => member.state !== 'unavailable'), here.filter((member) => member.state !== 'unavailable'), { away, outside: called.filter((member) => member.outside), quoted: quoted && memberOf(quoted.author_id) })
   $('input').disabled = closed
   $('input').placeholder = closed ? '' : space?.kind === 'direct' ? `和 ${space.title} 说…` : '说点什么。想找谁，就 @ 谁'
   $('btn-send').disabled = closed || !$('input').value.trim()
@@ -877,7 +904,7 @@ $('stream').addEventListener('scroll', () => {
   if (!ui.follow && $('stream').scrollTop < EDGE) earlier()
 })
 new ResizeObserver(() => { if (ui.follow) pin() }).observe($('stream'))
-$('filter').addEventListener('input', (event) => { ui.filter = event.target.value.trim(); renderNav() })
+$('filter').addEventListener('input', (event) => { ui.filter = event.target.value.trim(); renderNav(); lookFor() })
 $('dialog-close').addEventListener('click', () => setDialog(false))
 $('veil').addEventListener('click', () => setDialog(false))
 $('menu').addEventListener('click', () => { setNav(true); $('nav').querySelector('[aria-current]')?.focus({ preventScroll: true }) })

@@ -17,6 +17,7 @@ const DEFAULTS = {
   drainTimeout: 10000,
   requestTimeout: 15000,
   commandTimeout: 15000,
+  connectTimeout: 120000,
   eventRetry: 1000,
   eventIdle: 90000,
   restartWindow: 60000,
@@ -58,6 +59,9 @@ function names(value, field) {
 }
 
 const inSpace = (input, tail) => `/spaces/${encodeURIComponent(opaque(input.space_id, 'space_id'))}/${tail}`
+// Platforms are looked up one program at a time, each with its own limit in the core.
+const SLOW = 45000
+const PLATFORM = /^[a-z][a-z0-9_-]{0,30}$/
 const MOVES = new Set(['invite', 'join', 'leave', 'pause', 'resume', 'archive', 'reopen'])
 
 // The whole surface the page can reach. Each builder copies known fields only.
@@ -96,6 +100,27 @@ const CALLS = {
     return { method: 'POST', path: inSpace(input, 'edit'), body }
   },
   listInbox: () => ({ method: 'GET', path: '/attention' }),
+  listPlatforms: () => ({ method: 'GET', path: '/platforms', wait: SLOW }),
+  search: (input) => ({ method: 'GET', path: `/search?limit=30&q=${encodeURIComponent(text(input.q, 200, 'q'))}` }),
+  dataInfo: () => ({ method: 'GET', path: '/storage' }),
+  getSettings: () => ({ method: 'GET', path: '/settings' }),
+  // Only what is changed. null goes back to the default.
+  updateSettings: (input) => {
+    const body = {}
+    const put = (group, key, value) => { (body[group] ??= {})[key] = value }
+    if (input.names) {
+      if (input.names.human !== undefined) put('names', 'human', input.names.human === null ? null : text(input.names.human, 100, 'human'))
+      if (input.names.members != null) put('names', 'members', Object.fromEntries(Object.entries(input.names.members).map(([id, name]) => [opaque(id, 'member_id'), name === null ? null : text(name, 100, 'name')])))
+    }
+    for (const key of ['desktop', 'rooms', 'member_rooms']) {
+      const value = input.notify ? input.notify[key] : undefined
+      if (value === undefined) continue
+      check(value === null || typeof value === (key === 'rooms' ? 'string' : 'boolean'), key)
+      put('notify', key, value)
+    }
+    check(Object.keys(body).length > 0, 'settings')
+    return { method: 'POST', path: '/settings', body }
+  },
   openDirect: (input) => ({ method: 'POST', path: '/spaces', body: { peer_id: opaque(input.peer_id, 'peer_id') } }),
   // Posts to the space. Who is woken is the core's decision, from the mentions and its own rules.
   postMessage: (input) => {
@@ -114,6 +139,7 @@ const CALLS = {
 
 // Immediate controls the page may ask for. Approvals are deliberately absent: they go through
 // decide() and setTier(), which only the main process calls for its own trusted windows.
+// So are connecting, renewing and disconnecting a member: connect(), renew() and disconnect().
 const ACTIONS = new Set(['stop_now', 'stop_checkpoint', 'amend', 'resume', 'settle'])
 
 function controlFields(input) {
@@ -153,10 +179,10 @@ class CoreHost extends EventEmitter {
   #commands = new Map()
   #permissions = new Map()
 
-  // bindings() returns the sessions the user explicitly selected.
-  constructor({ spawn, dataDir, legacyPath, bindings, ...options }) {
+  // bindings() returns sessions named in a file, for checks only. platformPaths() says where the platforms are now.
+  constructor({ spawn, dataDir, legacyPath, bindings, platformPaths, ...options }) {
     super()
-    this.#options = { ...DEFAULTS, ...options, spawn, dataDir, legacyPath, bindings }
+    this.#options = { ...DEFAULTS, ...options, spawn, dataDir, legacyPath, bindings, platformPaths }
   }
 
   get state() {
@@ -202,6 +228,7 @@ class CoreHost extends EventEmitter {
       const init = { type: 'init', protocol: PROTOCOL, challenge: message.challenge, data_dir: o.dataDir }
       if (o.legacyPath) init.legacy_path = o.legacyPath
       if (o.bindings) init.bindings = o.bindings()
+      if (o.platformPaths) init.platform_paths = o.platformPaths()
       session.child.send(init)
     } else if (message.type === 'ready' && !session.ready) {
       const valid = message.protocol === PROTOCOL && session.challenge && message.challenge === session.challenge &&
@@ -225,7 +252,7 @@ class CoreHost extends EventEmitter {
     if (message.type === 'command.result') {
       const settle = this.#commands.get(message.command_id)
       if (!settle) return
-      if (message.ok === true) settle({ ok: true, data: pick(Object(message.result), ['state', 'earliest', 'allow', 'tier']) })
+      if (message.ok === true) settle({ ok: true, data: pick(Object(message.result), ['state', 'earliest', 'allow', 'tier', 'member_id', 'display_name', 'sessions']) })
       else settle({ ok: false, error: CODE.test(message.error) ? message.error : 'control_failed' })
     } else if (message.type === 'permission.request') {
       const request = pick(message, PERMISSION)
@@ -242,7 +269,7 @@ class CoreHost extends EventEmitter {
     return [...this.#permissions.values()].map((request) => ({ ...request }))
   }
 
-  #command(fields) {
+  #command(fields, wait = this.#options.commandTimeout) {
     const session = this.#session
     if (!session || !session.ready || this.#draining) return Promise.resolve({ ok: false, error: 'core_unavailable' })
     const command_id = randomUUID()
@@ -253,7 +280,7 @@ class CoreHost extends EventEmitter {
         resolve(result)
       }
       // No answer is not a refusal: the caller must re-read the state instead of assuming either way.
-      const timer = setTimeout(() => settle({ ok: false, error: 'command_unconfirmed' }), this.#options.commandTimeout)
+      const timer = setTimeout(() => settle({ ok: false, error: 'command_unconfirmed' }), wait)
       this.#commands.set(command_id, settle)
       session.child.send({ ...fields, instance_id: session.instance, command_id })
     })
@@ -281,6 +308,27 @@ class CoreHost extends EventEmitter {
   setTier({ space_id, member_id, binding_rev, policy_rev }, tier) {
     if (!TIERS.includes(tier)) return Promise.resolve({ ok: false, error: 'invalid_input' })
     return this.#command({ type: 'permission.mode', space_id, member_id, binding_rev, policy_rev, tier })
+  }
+
+  // Main process only. Real titles, for the shell's own window and nowhere else.
+  platformSessions(platform) {
+    if (!PLATFORM.test(platform)) return Promise.resolve({ ok: false, error: 'invalid_input' })
+    return this.#command({ type: 'platform.sessions', platform }, SLOW)
+  }
+
+  // Main process only, after the user confirmed in the shell's own window. The core starts the platform, says one
+  // sentence and waits for the answer. Never repeated by itself: a lost answer may still have connected.
+  connect({ platform, ref = null, expires_at, member_id, binding_rev }) {
+    if (!PLATFORM.test(platform)) return Promise.resolve({ ok: false, error: 'invalid_input' })
+    return this.#command({ type: 'member.connect', platform, expires_at, purpose: ref ? 'existing' : 'chat', ...(ref ? { ref, exclusive: true } : {}), ...(member_id ? { member_id, binding_rev } : {}) }, this.#options.connectTimeout)
+  }
+
+  renew({ member_id, binding_rev, expires_at }) {
+    return this.#command({ type: 'member.renew', member_id, binding_rev, expires_at }, this.#options.connectTimeout)
+  }
+
+  disconnect({ member_id, binding_rev }) {
+    return this.#command({ type: 'member.disconnect', member_id, binding_rev })
   }
 
   #keepAlive(session) {
@@ -367,7 +415,7 @@ class CoreHost extends EventEmitter {
     return session === this.#session ? result : { ok: false, status: 0, error: 'core_restarted' }
   }
 
-  #request(session, { method, path, body }) {
+  #request(session, { method, path, body, wait }) {
     return new Promise((resolve) => {
       const fail = (error, status = 0) => resolve({ ok: false, status, error })
       const payload = body ? Buffer.from(JSON.stringify(body)) : null
@@ -388,7 +436,7 @@ class CoreHost extends EventEmitter {
           fail(data && CODE.test(data.error) ? data.error : 'core_error', res.statusCode)
         })
       })
-      req.setTimeout(this.#options.requestTimeout, () => { fail('timeout'); req.destroy() })
+      req.setTimeout(wait || this.#options.requestTimeout, () => { fail('timeout'); req.destroy() })
       req.on('error', () => fail('core_unreachable'))
       req.end(payload || undefined)
     })

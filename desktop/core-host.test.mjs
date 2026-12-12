@@ -108,6 +108,34 @@ test('rooms, reading and older messages reach the core as it expects them, with 
   assert.deepEqual(await sent('updateSpace', { space_id: 'room', action: 'pause' }), ['/spaces/room/pause', {}])
 })
 
+test('settings, search and platforms go out with known fields only', async (t) => {
+  const { host } = setup(t)
+  host.start()
+  await ready(host)
+  const sent = async (name, input) => { const { data } = await host.call(name, input); return data.body ? [data.asked, data.body] : data.asked }
+  assert.equal(await sent('search', { q: ' 花费&limit=9 ', limit: 999 }), '/search?limit=30&q=' + encodeURIComponent('花费&limit=9'))
+  assert.deepEqual([await sent('getSettings'), await sent('dataInfo'), await sent('listPlatforms')], ['/settings', '/storage', '/platforms'])
+  assert.deepEqual(await sent('updateSettings', { names: { human: ' 我自己 ', members: { a: '小青', b: null }, secret: 1 }, notify: { desktop: false, rooms: null, other: 1 }, autonomy: { x: 1 } }),
+    ['/settings', { names: { human: '我自己', members: { a: '小青', b: null } }, notify: { desktop: false, rooms: null } }])
+  for (const input of [{}, { autonomy: { x: 1 } }, { notify: { desktop: 'yes' } }, { names: { members: { '../x': 'a' } } }, { names: { human: ' ' } }]) assert.equal((await host.call('updateSettings', input)).error, 'invalid_input')
+  assert.equal((await host.call('search', { q: '' })).error, 'invalid_input')
+})
+
+test('connecting is out of the reach of the page, and says exactly what was confirmed', async (t) => {
+  const { host } = setup(t)
+  assert.ok(!CALL_NAMES.some((name) => /connect|renew|sessions/i.test(name)))
+  assert.equal((await host.connect({ platform: 'codex', expires_at: 'x' })).error, 'core_unavailable')
+  host.start()
+  await ready(host)
+  const fields = async (result) => { const { data } = await result; assert.ok(!JSON.stringify(data).includes('must-not-pass')); return [data.state, JSON.parse(data.display_name)] }
+  assert.deepEqual(await fields(host.connect({ platform: 'codex', expires_at: 'x' })), ['member.connect', { platform: 'codex', expires_at: 'x', purpose: 'chat' }])
+  assert.deepEqual(await fields(host.connect({ platform: 'agy', ref: 'r', expires_at: 'x', member_id: 'm', binding_rev: 2 })), ['member.connect', { platform: 'agy', expires_at: 'x', purpose: 'existing', ref: 'r', exclusive: true, member_id: 'm', binding_rev: 2 }])
+  assert.deepEqual(await fields(host.renew({ member_id: 'm', binding_rev: 2, expires_at: 'x', tier: 'full' })), ['member.renew', { member_id: 'm', binding_rev: 2, expires_at: 'x' }])
+  assert.deepEqual(await fields(host.disconnect({ member_id: 'm', binding_rev: 2 })), ['member.disconnect', { member_id: 'm', binding_rev: 2 }])
+  assert.deepEqual(await fields(host.platformSessions('codex')), ['platform.sessions', { platform: 'codex' }])
+  assert.equal((await host.platformSessions('../x')).error, 'invalid_input')
+})
+
 test('a crashing core is restarted three times, then stays stopped until a manual retry', async (t) => {
   const { host, seen } = setup(t, 'crash')
   host.start()

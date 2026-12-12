@@ -1,21 +1,23 @@
 // Desktop shell prototype (P0).
 // Loads the existing web/ UI over a private app:// scheme, keeps running in the tray when the
 // window is closed, owns the local core process and proxies a fixed set of calls to it.
-// PIVOOM_BINDINGS (unpackaged runs only) is a JSON file listing the test sessions to bind; the
-// in-app picker comes later.
+// PIVOOM_BINDINGS (unpackaged runs only) is a JSON file listing the test sessions to bind.
+// PIVOOM_PLATFORMS (unpackaged runs only) is JSON naming the programs to use in place of the real platforms.
 // PIVOOM_CORE_ENTRY (unpackaged runs only) points at another core entry, e.g. test/fake-core.mjs.
 // SHELL_SELFTEST=1 loads the UI, captures a screenshot, runs the core check, writes a report and quits.
 'use strict'
 
-const { app, BrowserWindow, dialog, ipcMain, Tray, Menu, nativeImage, nativeTheme, protocol, net, shell, utilityProcess } = require('electron')
+const { app, BrowserWindow, dialog, ipcMain, Tray, Menu, Notification, nativeImage, nativeTheme, protocol, net, shell, utilityProcess } = require('electron')
 const path = require('node:path')
 const fs = require('node:fs')
 const { pathToFileURL } = require('node:url')
 const { CoreHost, TIERS } = require('./core-host.cjs')
 const { readBindings } = require('./binding.cjs')
+const { platformPaths } = require('./platform-paths.cjs')
 
 const UI_ROOT = path.resolve(__dirname, '..', 'web')
 const APPROVAL_ROOT = path.join(__dirname, 'approval')
+const CONNECT_ROOT = path.join(__dirname, 'connect')
 const SELFTEST = process.env.SHELL_SELFTEST === '1'
 // Developer mode shows the UI's engineering switches (mock / lab modes). Off in normal use.
 const DEV_MODE = process.env.SHELL_DEV === '1'
@@ -30,6 +32,7 @@ let win = null
 let tray = null
 let core = null
 let approvalWin = null
+let connectWin = null
 let drained = false
 let quitting = false
 const report = { consoleErrors: [], loadFailures: [] }
@@ -58,7 +61,7 @@ const CSP = [
 
 function serveUi(request) {
   const url = new URL(request.url)
-  const root = { ui: UI_ROOT, approval: APPROVAL_ROOT }[url.host]
+  const root = { ui: UI_ROOT, approval: APPROVAL_ROOT, connect: CONNECT_ROOT }[url.host]
   if (!root) return new Response('not found', { status: 404 })
   const rel = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname)
   const file = path.resolve(root, '.' + rel)
@@ -289,6 +292,85 @@ async function askTier(input) {
   return response === 1 ? core.setTier(member, input.tier) : { ok: false, error: 'cancelled' }
 }
 
+// ---- connecting a member ----
+
+const YEAR = 365 * 24 * 3600 * 1000
+const until = () => new Date(Date.now() + YEAR).toISOString()
+const PLATFORM_NAMES = { codex: 'Codex', agy: 'Antigravity' }
+let joining = null // { platform, member, sessions, done }
+
+// A member's one registration lives in the lobby, whatever space the page shows.
+async function registered(member_id) {
+  const result = await core.call('native', { space_id: 'lobby' })
+  return (result.ok && result.data.members.find((entry) => entry.member_id === member_id)) || null
+}
+
+// The page can only ask. Which session is used, and that anything is started at all, is decided in this window.
+async function askConnect(input) {
+  const platform = input && input.platform
+  if (!PLATFORM_NAMES[platform]) return { ok: false, error: 'unsupported_platform' }
+  if (connectWin) { connectWin.show(); connectWin.focus(); return { ok: false, error: 'cancelled' } }
+  const member = input.member_id ? await registered(input.member_id) : null
+  if (input.member_id && !member) return { ok: false, error: 'not_found' }
+  return new Promise((resolve) => {
+    const mine = { platform, member, sessions: null, done: false }
+    const finish = (result) => { if (!mine.done) { mine.done = true; resolve(result) } }
+    joining = mine
+    connectWin = new BrowserWindow({
+      width: 520,
+      height: 560,
+      minWidth: 400,
+      minHeight: 420,
+      parent: win || undefined,
+      show: !SELFTEST,
+      minimizable: false,
+      maximizable: false,
+      fullscreenable: false,
+      title: '接入成员 · 枢间',
+      icon: path.join(ICON_DIR, 'app-icon-256.png'),
+      webPreferences: { preload: path.join(__dirname, 'connect-preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false },
+    })
+    connectWin.removeMenu()
+    connectWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    connectWin.webContents.on('will-navigate', (event) => event.preventDefault())
+    connectWin.on('closed', () => {
+      connectWin = null
+      if (joining === mine) joining = null
+      if (!mine.chosen) finish({ ok: false, error: 'cancelled' })
+    })
+    mine.choose = async (ref) => {
+      if (mine.chosen) return
+      mine.chosen = true
+      if (connectWin) connectWin.close()
+      finish(await core.connect({ platform, ref, expires_at: until(), ...(member ? { member_id: member.member_id, binding_rev: member.binding_rev } : {}) }))
+    }
+    connectWin.loadURL('app://connect/index.html')
+  })
+}
+
+function fromConnect(event) {
+  const frame = event.senderFrame
+  return Boolean(connectWin && frame && event.sender === connectWin.webContents && frame === connectWin.webContents.mainFrame && frame.url.startsWith('app://connect/'))
+}
+
+async function confirm(message, detail, yes) {
+  const { response } = await dialog.showMessageBox(win, { type: 'question', title: '枢间', message, detail, buttons: ['取消', yes], defaultId: 0, cancelId: 0, noLink: true })
+  return response === 1
+}
+
+async function askRenew(input) {
+  const member = await registered(input && input.member_id)
+  if (!member || !member.binding) return { ok: false, error: 'not_connected' }
+  if (!await confirm(`让 ${member.display_name} 继续用原来的会话？`, '再有效一年。会话、之前聊的和权限都不变。随时可以断开。', '续一年')) return { ok: false, error: 'cancelled' }
+  return core.renew({ member_id: member.member_id, binding_rev: member.binding_rev, expires_at: until() })
+}
+
+async function askDisconnect(input) {
+  const member = await registered(input && input.member_id)
+  if (!member || !member.binding) return { ok: false, error: 'not_connected' }
+  if (!await confirm(`断开 ${member.display_name}？`, '对方不再收到这里的消息。说过的话都留着，平台里的会话也不动。\n\n以后可以再接回来，但会从一个新会话开始。', '断开')) return { ok: false, error: 'cancelled' }
+  return core.disconnect({ member_id: member.member_id, binding_rev: member.binding_rev })
+}
 
 // Runs the core-side check in Electron's own Node (utilityProcess).
 function runCoreCheck() {
@@ -312,14 +394,34 @@ function refreshTray() {
 // Lobby and direct messages not read yet. Asked for a moment after something changed: what arrives on an open page is
 // read at once and needs no mark.
 let unread = 0
+let decisions = new Set()
+let shownNote = null
+async function notifyUser(body) {
+  if (SELFTEST || !win || win.isFocused() || !Notification.isSupported()) return
+  const result = await core.call('getSettings')
+  if (!result.ok || result.data.settings.notify.desktop === false) return
+  if (shownNote) shownNote.close()
+  shownNote = new Notification({ title: '枢间', body, icon: path.join(ICON_DIR, 'app-icon-256.png') })
+  shownNote.on('click', showWindow)
+  shownNote.show()
+}
 let counting = null
 function countUnread() {
   counting ??= setTimeout(async () => {
     counting = null
     const health = await core.call('health')
-    if (!health.ok || health.data.unread_count === unread) return
+    if (!health.ok) return
+    const more = health.data.unread_count > unread
+    const changed = health.data.unread_count !== unread
     unread = health.data.unread_count
-    refreshTray()
+    if (changed) refreshTray()
+    const inbox = await core.call('listInbox')
+    const open = inbox.ok ? inbox.data.items.filter((item) => item.kind === 'decision').map((item) => item.item_id) : [...decisions]
+    const asked = open.some((id) => !decisions.has(id))
+    decisions = new Set(open)
+    // Approvals open their own window. Nothing that was said is put on the screen of a computer left alone.
+    if (asked) notifyUser('有一件事要你决定')
+    else if (more) notifyUser(`有 ${unread} 条没读的消息`)
   }, 1500)
 }
 
@@ -347,7 +449,7 @@ function fromOurPage(event) {
 function startCore() {
   const dataDir = SELFTEST ? path.join(OUT_DIR, 'selftest-core') : path.join(app.getPath('userData'), 'core-v2')
   const bindingFile = app.isPackaged ? null : process.env.PIVOOM_BINDINGS
-  core = new CoreHost({ spawn: spawnCore, dataDir, bindings: () => readBindings(bindingFile) })
+  core = new CoreHost({ spawn: spawnCore, dataDir, bindings: () => readBindings(bindingFile), platformPaths: () => (!app.isPackaged && process.env.PIVOOM_PLATFORMS ? JSON.parse(process.env.PIVOOM_PLATFORMS) : platformPaths()) })
   core.on('permissions', onPermissions)
   core.on('state', (state) => {
     refreshTray()
@@ -364,6 +466,20 @@ function startCore() {
   ipcMain.handle('core:waiting', (event) => (fromOurPage(event) ? core.permissions.length : 0))
   ipcMain.handle('core:review-permissions', (event) => { if (fromOurPage(event)) showApproval() })
   ipcMain.handle('core:ask-tier', (event, input) => (fromOurPage(event) ? askTier(input) : { ok: false, error: 'forbidden' }))
+  for (const [channel, ask] of [['core:connect', askConnect], ['core:renew', askRenew], ['core:disconnect', askDisconnect]]) {
+    ipcMain.handle(channel, (event, input) => (fromOurPage(event) ? ask(input) : { ok: false, error: 'forbidden' }))
+  }
+  ipcMain.handle('connect:about', (event) => (fromConnect(event) && joining ? { name: PLATFORM_NAMES[joining.platform], member: joining.member ? String(joining.member.display_name) : null, until: until() } : null))
+  ipcMain.handle('connect:sessions', async (event) => {
+    if (!fromConnect(event) || !joining) return { ok: false, error: 'forbidden' }
+    const result = await core.platformSessions(joining.platform)
+    return result.ok ? { ok: true, sessions: result.data.sessions } : result
+  })
+  ipcMain.handle('connect:answer', (event, yes, ref) => {
+    if (!fromConnect(event) || !joining) return
+    if (yes) joining.choose(typeof ref === 'string' ? ref : null)
+    else connectWin.close()
+  })
   ipcMain.handle('permission:list', (event) => (fromApproval(event) ? permissionList() : []))
   ipcMain.handle('permission:decide', (event, challenge, allow) => (fromApproval(event) ? core.decide(challenge, allow) : { ok: false, error: 'forbidden' }))
   ipcMain.handle('core:state', (event) => (fromOurPage(event) ? core.state : null))
@@ -397,7 +513,7 @@ async function selftest() {
   report.core = core.state
   // Goes through the real preload and IPC; with test/fake-core.mjs the core behind it is synthetic.
   report.coreBridge = await win.webContents.executeJavaScript("(async () => { const c = window.desktop.core; const spaces = await c.listSpaces(); const bad = await c.snapshot({ space_id: '../health' }); const saved = await c.postMessage({ space_id: 'lobby', client_request_id: 'selftest-1', body: 'selftest' }); const snap = await c.snapshot({ space_id: 'lobby' }); let direct = 'reached'; try { await fetch('http://127.0.0.1:9/') } catch { direct = 'blocked' } return { state: await c.getState(), spaces: spaces.ok ? spaces.data.spaces.length : spaces.error, badInput: bad.error, saved: saved.ok ? (saved.data.deduplicated ? 'deduplicated' : 'created') : saved.error, savedCount: snap.ok ? snap.data.messages.filter((m) => m.client_request_id === 'selftest-1').length : snap.error, api: Object.keys(c), directFetch: direct } })()")
-  if (process.env.PIVOOM_BINDINGS) report.member = await require('./test/member-steps.cjs')({ win, approval: () => approvalWin, outDir: OUT_DIR })
+  if (process.env.PIVOOM_BINDINGS) report.member = await require('./test/member-steps.cjs')({ win, approval: () => approvalWin, connecting: () => connectWin, dialog, outDir: OUT_DIR })
   // Working set of all app processes (KB), as reported by Electron.
   const metrics = app.getAppMetrics()
   report.memory = {
