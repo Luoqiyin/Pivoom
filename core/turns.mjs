@@ -10,7 +10,7 @@ const sameSession = b => digest(JSON.stringify([b.domain, b.session_ref]))
 const runtimeHash = b => digest(JSON.stringify([b.executable, b.cwd]))
 
 export function validateBinding(b) {
-  if (!b || !validId(b.member_id) || b.member_id === operator || !validId(b.space_id) ||
+  if (!b || b.platform !== 'agy' || !validId(b.member_id) || b.member_id === operator || !validId(b.space_id) ||
       typeof b.display_name !== 'string' || !b.display_name.trim() || b.display_name.length > 40 ||
       !['chat','work','existing'].includes(b.purpose) || !['cli','desktop'].includes(b.domain) ||
       !positive(b.binding_rev) || !positive(b.policy_rev) || !validId(b.session_ref) ||
@@ -41,11 +41,16 @@ export class Turns {
     const db = this.db
     atomic(db, () => {
       const space = this.ledger.space(b.space_id, true)
-      const prior = db.prepare('SELECT * FROM native_bindings ORDER BY rowid DESC LIMIT 1').get()
+      const prior = db.prepare(`SELECT * FROM native_bindings WHERE space_id=? AND member_id=?
+        ORDER BY binding_rev DESC LIMIT 1`).get(b.space_id, b.member_id)
+      if (db.prepare(`SELECT 1 FROM native_bindings WHERE session_hash=? AND platform=?
+        AND (space_id<>? OR member_id<>?)`).get(sameSession(b), b.platform, b.space_id, b.member_id)) {
+        throw new CoreError('binding_conflict')
+      }
       const replacing = prior && b.binding_rev > prior.binding_rev
       if (prior) {
         const policyChanged = b.policy_rev > prior.policy_rev
-        const different = prior.session_hash !== sameSession(b) ||
+        const different = prior.platform !== b.platform || prior.session_hash !== sameSession(b) ||
           (prior.runtime_hash && prior.runtime_hash !== runtimeHash(b)) ||
           prior.purpose !== b.purpose || prior.display_name !== b.display_name
         if (prior.space_id !== b.space_id || prior.member_id !== b.member_id ||
@@ -56,13 +61,13 @@ export class Turns {
         }
         if (replacing || policyChanged) {
           // A new grant cannot authorize recovery of an action from a different context.
-          if (db.prepare("SELECT 1 FROM native_turns WHERE state IN ('submitted','running','unknown_outcome')").get()) {
+          if (this.pending()) {
             throw new CoreError('binding_conflict')
           }
-          db.prepare('UPDATE native_bindings SET highest=0 WHERE space_id=? AND member_id=? AND binding_rev=?')
+          db.prepare("UPDATE native_bindings SET tier='limited' WHERE space_id=? AND member_id=? AND binding_rev=?")
             .run(b.space_id, b.member_id, prior.binding_rev)
           record(db, b.space_id, 'permission.invalidated', b.member_id, {
-            binding_rev: prior.binding_rev, policy_rev: prior.policy_rev, was_highest: !!prior.highest,
+            binding_rev: prior.binding_rev, policy_rev: prior.policy_rev, previous_tier: prior.tier,
           })
         }
         if (!replacing) db.prepare(`UPDATE native_bindings SET policy_rev=?,expires_at=?,runtime_hash=?
@@ -76,9 +81,9 @@ export class Turns {
         db.prepare('INSERT OR IGNORE INTO grants(space_id,member_id,can_read,can_write) VALUES(?,?,1,0)')
           .run(b.space_id, b.member_id)
         db.prepare(`INSERT INTO native_bindings(space_id,member_id,binding_rev,policy_rev,session_hash,
-          purpose,display_name,expires_at,paused_by,runtime_hash) VALUES(?,?,?,?,?,?,?,?,?,?)`).run(b.space_id,
+          purpose,display_name,expires_at,paused_by,runtime_hash,platform) VALUES(?,?,?,?,?,?,?,?,?,?,?)`).run(b.space_id,
           b.member_id, b.binding_rev, b.policy_rev, sameSession(b), b.purpose, b.display_name, b.expires_at,
-          prior?.paused_by ?? null, runtimeHash(b))
+          prior?.paused_by ?? null, runtimeHash(b), b.platform)
         record(db, b.space_id, 'binding.selected', b.member_id,
           { binding_rev: b.binding_rev, policy_rev: b.policy_rev, purpose: b.purpose })
       }
@@ -102,7 +107,8 @@ export class Turns {
   }
 
   pending() {
-    return this.db.prepare("SELECT * FROM native_turns WHERE state='unknown_outcome' ORDER BY rowid DESC LIMIT 1").get()
+    return this.db.prepare(`SELECT * FROM native_turns WHERE state='unknown_outcome' AND space_id=? AND member_id=?
+      ORDER BY rowid DESC LIMIT 1`).get(this.binding.space_id, this.binding.member_id)
   }
 
   view(space) {
@@ -128,6 +134,33 @@ export class Turns {
       this.db.prepare('INSERT INTO readers VALUES(?,?,?)').run(space, key, id)
     }
     if (quote) this.db.prepare('INSERT INTO sources VALUES(?,?,?)').run(space, key, quote)
+  }
+
+  claim(rows) {
+    const b = this.check()
+    if (b.paused_by || this.pending()) return
+    const key = randomUUID()
+    const focus = rows.find(r => r.mode !== 'summary')
+    const inputs = rows.map(r => r.message_id)
+    const prompt = project(this.binding, key, {
+      members: this.ledger.dispatch.roster(b.space_id),
+      messages: rows.map(r => ({
+        message_id: r.message_id, author: r.author_name, mode: r.mode,
+        text: r.mode === 'full' ? r.body : r.body.replace(/\s+/gu, ' ').slice(0, 100),
+      })),
+    })
+    this.db.prepare(`INSERT INTO native_turns(attempt_id,action_id,client_request_id,space_id,member_id,
+      binding_rev,message_id,created_at,state,prompt_hash,inputs) VALUES(?,?,?,?,?,?,?,?,'submitted',?,?)`)
+      .run(key, randomUUID(), focus.client_request_id ?? focus.message_id, b.space_id, b.member_id,
+        b.binding_rev, focus.message_id, now(), digest(prompt), JSON.stringify(inputs))
+    for (const id of inputs) {
+      const result = this.db.prepare(`UPDATE deliveries SET state='claimed',attempt_id=?
+        WHERE space_id=? AND message_id=? AND member_id=? AND state='queued'`).run(key,b.space_id,id,b.member_id)
+      if (result.changes !== 1) throw new CoreError('claim_conflict')
+    }
+    record(this.db,b.space_id,'turn.submitted',key,{ inputs, member_id:b.member_id, projection_hash:digest(prompt) })
+    this.bump()
+    return { prompt, attempt: this.get(key) }
   }
 
   register(space, data, status) {
@@ -196,8 +229,8 @@ export class Turns {
   pause(id, control) {
     atomic(this.db, () => {
       const b = control === 'stop_now' ? this.binding : this.check()
-      this.db.prepare('UPDATE native_bindings SET paused_by=? WHERE space_id=? AND binding_rev=?')
-        .run(control ? operator : null, b.space_id, b.binding_rev)
+      this.db.prepare('UPDATE native_bindings SET paused_by=? WHERE space_id=? AND member_id=? AND binding_rev=?')
+        .run(control ? operator : null, b.space_id, b.member_id, b.binding_rev)
       this.db.prepare('UPDATE native_turns SET control=? WHERE attempt_id=?').run(control, id)
       record(this.db, b.space_id, control ?? 'resumed', id)
       this.bump()
@@ -210,9 +243,12 @@ export class Turns {
       const turn = this.get(id)
       if (turn.reply_message_id || !['submitted','running','unknown_outcome','withheld'].includes(turn.state)) return
       this.check()
-      for (const reader of [operator, b.member_id]) {
-        if (!this.db.prepare('SELECT 1 FROM readers WHERE space_id=? AND message_id=? AND member_id=?')
-          .get(b.space_id, turn.message_id, reader)) throw deny()
+      const inputs = JSON.parse(turn.inputs)
+      for (const input of inputs.length ? inputs : [turn.message_id]) {
+        for (const reader of [operator, b.member_id]) {
+          if (!this.db.prepare('SELECT 1 FROM readers WHERE space_id=? AND message_id=? AND member_id=?')
+            .get(b.space_id, input, reader)) throw deny()
+        }
       }
       const stop = turn.control === 'stop_checkpoint'
       if (turn.control === 'stop_now' || (turn.mixed && source !== 'group_tool')) throw deny()
@@ -224,6 +260,11 @@ export class Turns {
       if (result.kind === 'reply') {
         reply = randomUUID()
         this.writeMessage(reply, null, b.member_id, b.display_name, result.reply, turn.message_id)
+        if (inputs.length) {
+          for (const input of inputs) this.db.prepare('INSERT OR IGNORE INTO sources VALUES(?,?,?)')
+            .run(b.space_id, reply, input)
+          this.ledger.dispatch.reply(b.space_id, reply, b.member_id, result, inputs, id)
+        }
       }
       const checkpoint = result.checkpoint
       if (checkpoint) this.db.prepare('INSERT INTO candidates VALUES(?,?,?,?,?)')

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { AcpClient } from './acp.mjs'
+import { tiers, decide } from './permissions.mjs'
 import { Turns } from './turns.mjs'
 import { cleanText, publicReply, Replay, TurnStream } from './projection.mjs'
 import { atomic, CoreError, digest, record, validId } from './storage.mjs'
@@ -22,7 +23,7 @@ export class NativeSession {
   #failure
 
   constructor(ledger, config, changed, notify, factory = (b, callbacks) => new AcpClient(b, callbacks)) {
-    this.binding = Object.freeze({ ...config })
+    this.binding = Object.freeze({ platform: 'agy', ...config })
     this.turns = new Turns(ledger, this.binding)
     this.turns.recoverInterrupted()
     try { this.turns.install() }
@@ -79,36 +80,39 @@ export class NativeSession {
   }
 
   #status() {
-    const unavailable = reason => ({ state: 'unavailable', reason, highest: false })
+    const unavailable = reason => ({ state: 'unavailable', reason, tier: null })
     if (this.#installError) return unavailable(this.#installError)
     if (Date.parse(this.binding.expires_at) <= Date.now()) return unavailable('expired')
     let current
     try { current = this.turns.check() } catch { return unavailable('invalid_binding') }
-    if (this.#phase === 'unavailable') return unavailable(this.#failure ?? 'connection_lost')
+    if (this.#phase === 'unavailable') return { ...unavailable(this.#failure ?? 'connection_lost'), tier: current.tier }
     const state = this.#active ? 'busy' : this.#phase === 'ready' && current.paused_by ? 'paused' : this.#phase
-    return { state, reason: null, highest: !!current.highest }
+    return { state, reason: null, tier: current.tier }
   }
 
   get status() { return this.#status().state }
 
-  view(space) {
+  member(space) {
     const { member_id, display_name, space_id, purpose, binding_rev, policy_rev } = this.binding
-    const attempts = this.turns.view(space)
-    const binding = space_id !== space ? null : {
+    return space_id !== space ? null : {
+      platform: this.binding.platform, permission_scope: 'platform_requests_only',
       member_id, display_name, space_id, purpose, binding_rev, policy_rev, ...this.#status(),
       steer: this.#client?.steer ? 'DOCUMENTED' : 'UNKNOWN',
       cancel: this.#cancel, tools: null,
     }
-    return { binding, attempts }
+  }
+
+  dispatch({ attempt, prompt }) {
+    this.#active = new TurnStream(attempt)
+    this.changed()
+    void this.#run(this.#active, prompt)
   }
 
   submit(space, input) {
     if (this.#installError) throw new CoreError('not_ready', 409)
     const { prompt, ...response } = this.turns.register(space, input, this.status)
     if (prompt) {
-      this.#active = new TurnStream(this.turns.get(response.attempt.attempt_id))
-      this.changed()
-      void this.#run(this.#active, prompt)
+      this.dispatch({ attempt: this.turns.get(response.attempt.attempt_id), prompt })
     }
     return response
   }
@@ -251,18 +255,21 @@ export class NativeSession {
     if (this.turns.get(id).control === 'stop_now') return null
     const allow = options.find(o => o.kind === 'allow_once')?.optionId
     const reject = options.find(o => o.kind === 'reject_once')?.optionId
-    if (!allow || !toolCall?.toolCallId) return null
-    if (b.highest) {
-      record(this.turns.db, b.space_id, 'permission.highest', id, {
+    if (!toolCall?.toolCallId) return null
+    const decision = decide(b.tier, this.binding.cwd, toolCall)
+    if (decision !== 'ask') {
+      record(this.turns.db, b.space_id, 'permission.automatic', id, {
+        tier: b.tier, decision,
         member_id: b.member_id, binding_rev: b.binding_rev, policy_rev: b.policy_rev,
         tool: toolCall.kind ?? 'unknown', call_hash: digest(String(toolCall.toolCallId)),
       })
-      return allow
+      return decision === 'allow' ? allow ?? null : reject ?? null
     }
+    if (!allow) return reject ?? null
     const challenge = randomUUID()
     const label = s => cleanText(s, 300) ? s : '平台未提供可安全展示的说明'
     return new Promise(resolve => {
-      this.#permissions.set(challenge, { id, allow, reject, resolve: value => {
+      this.#permissions.set(challenge, { tier:b.tier, id, allow, reject, resolve: value => {
         this.#permissions.delete(challenge)
         resolve(value)
         this.notify({ type: 'permission.closed', challenge })
@@ -305,25 +312,26 @@ export class NativeSession {
     const immediate = msg.type === 'control' && (msg.action ?? 'stop_now') === 'stop_now'
     const b = immediate ? this.binding : this.turns.check()
     if (msg.type === 'permission.mode') {
-      if (typeof msg.highest !== 'boolean' || msg.member_id !== b.member_id ||
+      if (!tiers.includes(msg.tier) || msg.member_id !== b.member_id ||
           msg.binding_rev !== b.binding_rev || msg.policy_rev !== b.policy_rev) throw forbidden()
       atomic(this.turns.db, () => {
-        this.turns.db.prepare(`UPDATE native_bindings SET highest=?
+        this.turns.db.prepare(`UPDATE native_bindings SET tier=?
           WHERE space_id=? AND member_id=? AND binding_rev=? AND policy_rev=?`)
-          .run(Number(msg.highest), b.space_id, b.member_id, b.binding_rev, b.policy_rev)
+          .run(msg.tier, b.space_id, b.member_id, b.binding_rev, b.policy_rev)
         record(this.turns.db, b.space_id, 'permission.mode', b.member_id, {
-          highest: msg.highest, binding_rev: b.binding_rev, policy_rev: b.policy_rev,
+          tier: msg.tier, binding_rev: b.binding_rev, policy_rev: b.policy_rev,
         })
         this.turns.bump()
       })
+      this.#clearPermissions()
       this.changed()
-      return { highest: msg.highest }
+      return { tier: msg.tier }
     }
     const id = msg.attempt_id
     if (!validId(id)) throw forbidden()
     if (msg.type === 'permission.decide') {
       const pending = this.#permissions.get(msg.challenge)
-      if (!pending || pending.id !== id || typeof msg.allow !== 'boolean' ||
+      if (!pending || pending.tier !== b.tier || pending.id !== id || typeof msg.allow !== 'boolean' ||
           this.turns.get(id).control === 'stop_now') throw forbidden()
       record(this.turns.db, b.space_id, 'permission.decided', id, { allow: msg.allow })
       pending.resolve(msg.allow ? pending.allow : pending.reject ?? null)

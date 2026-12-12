@@ -1,0 +1,206 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { mkdtempSync, mkdirSync, rmSync, symlinkSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { openHost } from './host.mjs'
+import { decide } from './permissions.mjs'
+
+async function until(check) {
+  for (let i=0;i<150;i++) {
+    if (await check()) return
+    await sleep(15)
+  }
+  assert.fail('dispatch did not converge')
+}
+
+async function fixture(t) {
+  const root = mkdtempSync(join(tmpdir(),'pivoom-dispatch-'))
+  const bindings = ['a','b'].map(member_id => ({
+    member_id, space_id:'lobby', display_name:member_id, domain:'cli', purpose:'chat', exclusive:true,
+    binding_rev:1, policy_rev:1, session_ref:'fake-'+member_id, cwd:root, executable:join(root,'not-used'),
+    expires_at:new Date(Date.now()+600000).toISOString(),
+  }))
+  const calls = []
+  const notices = []
+  const factory = (binding, cb) => ({
+    async load() {},
+    prompt(text) {
+      const attempt = JSON.parse(text.split('\n').find(x=>x.startsWith('{"attempt"'))).attempt
+      const input = JSON.parse(text.split('\n').at(-1).slice('用户正文 '.length))
+      return new Promise(resolve => calls.push({ binding, cb, input, attempt,
+        finish(reply='',mentions=[]) {
+          cb.update({sessionUpdate:'agent_message_chunk',content:{type:'text',text:JSON.stringify({
+            attempt, kind:reply?'reply':'silence', reply, mentioned_member_ids:mentions,
+          })}})
+          resolve({stopReason:'end_turn'})
+        },
+      }))
+    },
+    cancel() {}, async close() {},
+  })
+  let host
+  const start = async () => {
+    host = await openHost({data_dir:root,bindings},{factory,timing:{quiet:80,limit:200},notify:n=>notices.push(n)})
+  }
+  await start()
+  t.after(async()=>{ await host.close(); rmSync(root,{recursive:true,force:true,maxRetries:3}) })
+  const req = async (path,body) => {
+    const k = host.keys
+    const response = await fetch('http://127.0.0.1:'+k.port+'/api/v2/spaces'+path,{
+      method:body?'POST':'GET', body:body && JSON.stringify(body),headers:{
+        authorization:'Bearer '+(body?k.write_token:k.read_token),'x-pivoom-instance':k.instance_id,
+        'content-type':'application/json',
+      },
+    })
+    const result = await response.json()
+    assert.ok(response.ok,JSON.stringify(result))
+    return result
+  }
+  const send = (body, mentioned_member_ids=[], client_request_id=randomUUID(), space='lobby') =>
+    req('/'+space+'/messages',{body,mentioned_member_ids,client_request_id})
+  const command = msg => host.command({instance_id:host.keys.instance_id,command_id:randomUUID(),...msg})
+  return { calls,req,send,bindings,notices,command,view:()=>req('/lobby/native'),
+    snapshot:async()=> (await req('/lobby/snapshot')).messages,
+    restart:async()=>{await host.close(); await start()} }
+}
+
+test('one mention, coalescing, delayed summary and simultaneous mentions are per recipient',async t=>{
+  const f = await fixture(t)
+  assert.equal((await f.view()).members.length,2)
+  const first = await f.send('长'.repeat(120)+'末尾',['a'],'one')
+  assert.equal(first.message.status,'posted')
+  assert.deepEqual(first.message.deliveries.map(d=>d.mode),['full','summary'])
+  await f.send('第二条',['a'])
+  await until(()=>f.calls.length===1)
+  const a = f.calls[0]
+  assert.equal(a.input.messages.length,2)
+  assert.equal(a.input.messages[0].text.length,122)
+  const msgs = await f.snapshot()
+  assert.equal(msgs[0].deliveries[0].attempt_id,a.attempt)
+  assert.equal(msgs[1].deliveries[0].attempt_id,a.attempt)
+  assert.equal(msgs[0].deliveries[1].attempt_id,null)
+  a.finish('初步答复')
+  await until(async()=> (await f.snapshot()).length===3)
+  await f.send('共同输入',['a','b'])
+  await until(()=>f.calls.length===3)
+  const b = f.calls.find(c=>c.binding.member_id==='b')
+  assert.deepEqual(b.input.messages.map(m=>m.mode),['summary','summary','summary','full'])
+  assert.ok(!b.input.messages[0].text.includes('末尾'))
+  f.calls[1].finish('大家好')
+  f.calls[2].finish('你好')
+  await until(async()=> (await f.snapshot()).length===6)
+  assert.equal((await f.snapshot())[3].deliveries.filter(d=>d.state==='replied').length,2)
+})
+
+test('duty rotates after a batch, explicitly named peer can respond but cannot create an echo',async t=>{
+  const f = await fixture(t)
+  await f.send('请看')
+  await f.send('补充')
+  await until(()=>f.calls.length===1)
+  assert.deepEqual(f.calls[0].input.messages.map(m=>m.mode),['duty','duty'])
+  f.calls[0].finish()
+  await until(async()=> (await f.view()).members.every(m=>m.state==='ready'))
+  await f.send('下一组')
+  await until(()=>f.calls.length===2)
+  assert.equal(f.calls[1].binding.member_id,'b')
+  f.calls[1].finish('请 a 处理',['a'])
+  await until(()=>f.calls.length===3)
+  assert.equal(f.calls[2].binding.member_id,'a')
+  f.calls[2].finish('请 b 看',['b'])
+  await until(async()=> (await f.snapshot()).length===5)
+  await sleep(130)
+  assert.equal(f.calls.length,3)
+  assert.equal((await f.snapshot()).at(-1).deliveries[0].mode,'summary')
+})
+
+test('busy delivery persists across restart, unknown is never retried, settlement drains the queue',async t=>{
+  const f = await fixture(t)
+  await f.send('正在忙',['a'])
+  await until(()=>f.calls.length===1)
+  await f.send('稍后处理',['a'],'queued')
+  assert.ok((await f.send('稍后处理',['a'],'queued')).deduplicated)
+  await f.restart()
+  await sleep(130)
+  assert.equal(f.calls.length,1)
+  assert.equal((await f.snapshot())[1].deliveries[0].state,'queued')
+  await f.command({type:'control',action:'settle',attempt_id:f.calls[0].attempt})
+  await until(()=>f.calls.length===2)
+  assert.equal(f.calls[1].input.messages[0].text,'稍后处理')
+  f.calls[1].finish()
+  await until(async()=> (await f.view()).members[0].state==='ready')
+  await f.restart()
+  await sleep(120)
+  assert.equal(f.calls.length,2)
+})
+
+test('private space requires separate binding and changed policy blocks old queued material',async t=>{
+  const f = await fixture(t)
+  const {space} = await f.req('',{peer_id:'a'})
+  f.bindings.push({...f.bindings[0],space_id:space.space_id,session_ref:'separate'})
+  await f.restart()
+  await f.send('私人消息',[],randomUUID(),space.space_id)
+  await until(()=>f.calls.length===1)
+  assert.equal(f.calls[0].binding.session_ref,'separate')
+  assert.equal(f.calls[0].input.messages[0].mode,'full')
+  f.calls[0].finish('私人答复')
+  await until(async()=> (await f.req('/'+space.space_id+'/snapshot')).messages.length===2)
+  assert.equal((await f.snapshot()).length,0)
+  await f.send('旧授权',['a'])
+  f.bindings[0].policy_rev++
+  await f.restart()
+  await until(async()=> (await f.snapshot())[0].deliveries[0].state==='blocked')
+  assert.equal(f.calls.length,1)
+})
+
+test('tier changes are member scoped, observe refuses, limited asks and full logs auto approval',async t=>{
+  const f = await fixture(t)
+  const mode = tier=>f.command({type:'permission.mode',space_id:'lobby',member_id:'a',binding_rev:1,policy_rev:1,tier})
+  await mode('observe')
+  assert.deepEqual((await f.view()).members.map(m=>m.tier),['observe','limited'])
+  await f.send('请检查',['a'])
+  await until(()=>f.calls.length===1)
+  const ask = kind => f.calls[0].cb.permission({toolCall:{toolCallId:'test',kind},
+    options:[{kind:'allow_once',optionId:'y'},{kind:'reject_once',optionId:'n'}]})
+  assert.equal(await ask('read'),'y')
+  assert.equal(await ask('execute'),'n')
+  assert.equal(f.notices.length,0)
+  await mode('limited')
+  const pending = ask('execute')
+  assert.equal(f.notices.at(-1).type,'permission.request')
+  await mode('full')
+  assert.equal(await pending,null)
+  assert.equal(await ask('execute'),'y')
+})
+
+test('trusted edits require all paths to resolve within the working folder',t=>{
+  const root = mkdtempSync(join(tmpdir(),'pivoom-trust-'))
+  t.after(()=>rmSync(root,{recursive:true,force:true,maxRetries:3}))
+  const cwd = join(root,'work')
+  mkdirSync(cwd)
+  symlinkSync(root,join(cwd,'link'),'junction')
+  const inspect = (kind,...paths)=>decide('trusted',cwd,{kind,locations:paths.map(path=>({path}))})
+  assert.equal(inspect('edit','new.txt'),'allow')
+  assert.equal(inspect('create',join(cwd,'new.txt')),'allow')
+  for(const kind of ['move','delete','execute','fetch','unknown']) assert.equal(inspect(kind,'new.txt'),'ask')
+  for(const path of ['../outside','link/outside',join(root,'outside'),'missing/file']) {
+    assert.equal(inspect('edit','ok',path),'ask')
+  }
+  assert.equal(inspect('edit'),'ask')
+})
+test('busy member drains queued work automatically and a free peer takes duty',async t=>{
+  const f = await fixture(t)
+  await f.send('正在处理',['a'])
+  await until(()=>f.calls.length===1)
+  await f.send('排队',['a'])
+  await f.send('谁来看看')
+  await until(()=>f.calls.length===2)
+  assert.equal(f.calls[1].binding.member_id,'b')
+  assert.equal(f.calls[1].input.messages.at(-1).mode,'duty')
+  f.calls[0].finish()
+  await until(()=>f.calls.length===3)
+  assert.equal(f.calls[2].binding.member_id,'a')
+  assert.equal(f.calls[2].input.messages[0].text,'排队')
+})
