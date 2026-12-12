@@ -19,7 +19,7 @@ module.exports = async function memberSteps({ win, approval, outDir }) {
   // Give the compositor a moment: a hidden or just-changed window captures an older frame.
   const shot = async (window, name) => { await new Promise((resolve) => setTimeout(resolve, 400)); fs.writeFileSync(path.join(outDir, name), (await window.webContents.capturePage()).toPNG()) }
   const type = (text) => run(win, `(() => { const i = document.getElementById('input'); i.value = ${JSON.stringify(text)}; i.dispatchEvent(new Event('input')); document.getElementById('btn-send').click() })()`)
-  const click = (label) => until(page, `(() => { const b = [...document.querySelectorAll('button')].find((n) => n.textContent === ${JSON.stringify(label)} && !n.disabled); b && b.click(); return Boolean(b) })()`, label)
+  const click = (label) => until(page, `(() => { const b = [...document.querySelectorAll('button')].find((n) => n.textContent === ${JSON.stringify(label)} && !n.disabled && !n.closest('[inert]')); b && b.click(); return Boolean(b) })()`, label)
   const last = (text) => until(page, `[...document.querySelectorAll('.msg-row')].at(-1)?.textContent.includes(${JSON.stringify(text)})`, text)
   const stateOf = (name, state) => until(page, `[...document.querySelectorAll('#nav .desk-item')].some((n) => n.textContent.includes(${JSON.stringify(name)}) && n.textContent.includes(${JSON.stringify(state)}))`, name + ' ' + state)
   const free = () => stateOf('青竹', '可以聊')
@@ -33,7 +33,7 @@ module.exports = async function memberSteps({ win, approval, outDir }) {
   await type('@青竹 你好 <b>青竹</b>')
   await last('收到：@青竹 你好 <b>青竹</b>')
   report.reply = 'shown as plain text'
-  report.atBottom = await run(win, `(() => { const s = document.getElementById('stream'); return s.scrollHeight - s.scrollTop - s.clientHeight < 2 })()`)
+  report.atBottom = await run(win, `(() => { const s = document.getElementById('stream'); return document.getElementById('rows').offsetHeight - s.scrollTop - s.clientHeight < 2 })()`)
 
   await free()
   await type('@青竹 @白芷 一起看看')
@@ -58,7 +58,7 @@ module.exports = async function memberSteps({ win, approval, outDir }) {
   await type('@青竹 插一句')
   await last('这条排着')
   await new Promise((resolve) => setTimeout(resolve, 300))
-  report.staysAtNewest = await run(win, `(() => { const s = document.getElementById('stream'); return s.scrollHeight - s.scrollTop - s.clientHeight < 2 })()`)
+  report.staysAtNewest = await run(win, `(() => { const s = document.getElementById('stream'); return document.getElementById('rows').offsetHeight - s.scrollTop - s.clientHeight < 2 })()`)
   await shot(win, 'member-busy.png')
   await click('立刻停')
   await seen('已停下')

@@ -54,6 +54,7 @@ const changed = (space_id) => tell('event', { type: 'space.changed', space_id })
 const waiting = () => inbox.filter((item) => item.kind === 'approval').length
 const find = (list, key, id) => list.find((entry) => entry[key] === id)
 let state = { status: 'ready' }
+let failNext = false
 
 const REPLY = ['收到，我先看一遍再给你结论。', '我觉得可以，有一点要留意：先把范围定小，做完一块看一块。', '明白。做好了我放在这里，你看完再说要不要改。']
 
@@ -178,6 +179,7 @@ const core = {
   },
   getSettings: async () => ok({ settings, defaults }),
   updateSettings: async (change) => {
+    if (failNext) { failNext = false; return fail('core_unavailable') }
     for (const [group, fields] of Object.entries(change)) for (const [key, value] of Object.entries(fields)) settings[group][key] = value === null ? defaults[group][key] : value
     return ok({ settings, defaults })
   },
@@ -198,4 +200,14 @@ if (query.has('down')) {
   state = { status: 'connecting' }
   setTimeout(() => { state = { status: 'ready' }; tell('state', state) }, 6000)
 }
-window.desktop = { shell: 'demo', core }
+// Levers for test/motion-check.cjs: what the core would otherwise bring about by itself.
+const demo = {
+  redraw: () => changed(),
+  link: (status) => { state = { status }; tell('state', state) },
+  arrive: (space_id, count) => { for (let i = 0; i < count; i += 1) messages.push(say(space_id, 'mem_claude', `第 ${demo.count += 1} 条，示例内容。`, 0)); changed(space_id) },
+  ask: (title) => { inbox.push({ item_id: next('i'), kind: 'decision', space_id: 'lobby', title, why: '示例。', actions: ['open'], created_at: ago(0) }); changed() },
+  done: (id) => { inbox = inbox.filter((item) => item.item_id !== id); changed() },
+  failNext: () => { failNext = true },
+  count: 0,
+}
+window.desktop = { shell: 'demo', core, demo }

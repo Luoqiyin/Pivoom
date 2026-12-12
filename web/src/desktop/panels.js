@@ -1,6 +1,7 @@
 // Side panels (member, space, message) and full views (inbox, settings, new room, connect).
 import { act, has, memberOf, nameOf, openDirect, openPanel, openSpace, openView, render, say, spaceOf, titleOf, ui } from './app.js'
 import { avatar, button, el } from './dom.js'
+import * as motion from './motion.js'
 import { INBOX, TIERS, deliveryDetail, errorText, platformName, memberProblem, memberState, nativeText, quotaText, timeText } from './view.js'
 
 const core = window.desktop.core
@@ -105,12 +106,13 @@ const INBOX_ACTION = {
 const inbox = {
   title: '待我处理',
   subtitle: '要你批准、决定或看一眼的事都在这里',
-  draw: () => (ui.inbox.length ? ui.inbox.map((item) => el('article', { className: 'desk-card' },
+  draw: () => (ui.inbox.length ? ui.inbox.map((item) => el('article', { className: 'desk-card', data: { motion: 'inbox:' + item.item_id } },
     row(el('span', { className: 'desk-kind desk-kind--' + item.kind }, INBOX[item.kind] || '提醒'), item.space_id ? el('button', { type: 'button', className: 'desk-link', data: { key: 'in:' + item.item_id }, onclick: () => openSpace(item.space_id) }, titleOf(spaceOf(item.space_id))) : null, el('span', { className: 'desk-item__state' }, item.created_at ? timeText(item.created_at) : '')),
     el('h3', {}, item.title), el('p', {}, item.why), row((item.actions || []).map((action) => INBOX_ACTION[action]?.(item))))) : [el('p', { className: 'desk-empty' }, '现在没有要你处理的事。')]),
 }
 
 let settings = null
+let unsaved = null // the setting whose last change did not go through
 const loadSettings = async () => {
   const [result, data] = await Promise.all([core.getSettings(), has('dataInfo') ? core.dataInfo() : null])
   settings = result.ok ? { ...result.data, data: data?.ok ? data.data : null } : { error: errorText(result.error) }
@@ -119,7 +121,7 @@ const loadSettings = async () => {
 async function change(group, key, value) {
   const result = await core.updateSettings({ [group]: { [key]: value } })
   if (result.ok) settings = { ...settings, ...result.data }
-  else say(errorText(result.error))
+  unsaved = result.ok ? null : { key, text: `没有保存成功，已改回原来的设置。${errorText(result.error)}` }
   render()
 }
 
@@ -127,9 +129,22 @@ function setting(group, key, label, about, control) {
   const value = settings.settings[group]?.[key]
   const standard = settings.defaults[group]?.[key]
   return el('div', { className: 'desk-setting' }, el('label', {}, el('span', { className: 'desk-setting__text' }, el('strong', {}, label), about ? el('span', {}, about) : null), control(value, group, key)),
+    unsaved?.key === key ? el('p', { className: 'desk-problem', role: 'alert' }, unsaved.text) : null,
     JSON.stringify(value) === JSON.stringify(standard) ? null : button('恢复默认', () => change(group, key, null), 'desk-link', { data: { key: 'reset:' + key } }))
 }
-const toggle = (value, group, key) => el('input', { type: 'checkbox', checked: value, data: { key }, onchange: (event) => change(group, key, event.target.checked) })
+// The knob slides when the value is not what was last drawn: after a click, or back again when saving failed.
+const knobs = new Map()
+function toggle(value, group, key) {
+  const id = 'switch:' + key
+  const knob = el('span', { data: { motion: id } })
+  const slide = (on) => {
+    if (knobs.has(id) && knobs.get(id) !== on) motion.to(id, knob, {}, { shift: { x: on ? -18 : 18 }, spring: 'snap' })
+    knobs.set(id, on)
+  }
+  slide(value)
+  const onchange = (event) => { slide(event.target.checked); change(group, key, event.target.checked) }
+  return el('span', { className: 'desk-switch' }, el('input', { type: 'checkbox', role: 'switch', checked: value, data: { key }, onchange }), knob)
+}
 const number = (min, max, unit) => (value, group, key) => {
   const save = (event) => { const wanted = Number(event.target.value); event.target.blur(); if (Number.isInteger(wanted) && wanted >= min && wanted <= max) change(group, key, wanted); else { say(`要填 ${min} 到 ${max} 的整数`); render() } }
   return el('span', { className: 'desk-number' }, el('input', { type: 'number', min, max, value, className: 'desk-field', onchange: save }), unit)
@@ -151,7 +166,9 @@ const settingsView = {
   draw: () => {
     if (!settings) { loadSettings(); return [note('正在读取…')] }
     if (settings.error) return [note(settings.error), button('再试一次', loadSettings)]
-    return [
+    const offline = ui.core.status !== 'ready'
+    const blocks = [
+      offline ? note('核心没连上，现在不能改设置。连上后就可以。') : null,
       block('你',
         setting('names', 'human', '你的名字', '成员这样称呼你', text)),
       block('成员自己说话',
@@ -172,6 +189,8 @@ const settingsView = {
         setting('app', 'close_to_tray', '关窗口后继续在托盘运行', '关着时，关窗口就退出', toggle)),
       settings.data ? block('数据', facts([['存在', settings.data.location], ['占用', `${(settings.data.bytes / 1e6).toFixed(1)} MB`]]), note('记录都在这台电脑。')) : null,
     ]
+    if (offline) for (const part of blocks) part?.querySelectorAll('input, select, button').forEach((field) => { field.disabled = true })
+    return blocks
   },
 }
 

@@ -98,7 +98,7 @@ const HELD = {
 
 // Rows shown under a message: only members this message woke (wake). Others just find it in their inbox,
 // which stays in the detail page. messages and members are those of the same space.
-export function deliveryRows(message, { attempts, messages, members, nameOf }) {
+export function deliveryRows(message, { attempts, messages, members, nameOf, offline = false }) {
   if (message.status !== 'posted') return []
   const rows = []
   for (const { member_id, mode, wake, state, attempt_id } of message.deliveries) {
@@ -116,6 +116,9 @@ export function deliveryRows(message, { attempts, messages, members, nameOf }) {
       }
       if (newest !== message) {
         if (ACTIVE.has(attempt.state)) rows.push({ text: `${name} 会和下面那条一起看`, actions: [] })
+      } else if (offline && ACTIVE.has(attempt.state)) {
+        // Away from the core nobody knows whether this is still going on.
+        rows.push({ text: `${name} 现在的进展，要等核心恢复后才知道`, actions: [] })
       } else if (attempt.state === 'legitimate_silence' && !ADDRESSED.has(wake)) {
         if (mode === 'duty') rows.push({ text: `${name} 看过了，没有接`, actions: [] })
       } else {

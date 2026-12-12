@@ -54,4 +54,10 @@
 
   --shadow-xs: 0 1px 2px rgba(29, 32, 36, 0.04);
   --shadow-sm: 0 4px 16px rgba(29, 32, 36, 0.06);
+
+  /* 动效：数值以 src/desktop/motion-tokens.js 为准，测试会核对 */
+  --motion-instant: 90ms;
+  --motion-brand: 650ms;
+  --motion-highlight: 1400ms;
+  --ease-enter: cubic-bezier(0.22, 1, 0.36, 1);
 }

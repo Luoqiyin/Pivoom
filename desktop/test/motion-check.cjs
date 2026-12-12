@@ -1,0 +1,122 @@
+// Plays every motion of the page in a real Electron window, with the invented data of desktop-demo.html, while the
+// regions are being rebuilt as they are in use. Clicks come from this script, not from a person.
+// Usage: electron desktop/test/motion-check.cjs [--calm]   (--calm: the system asks for reduced motion)
+const { app, BrowserWindow } = require('electron')
+const fs = require('node:fs')
+const http = require('node:http')
+const path = require('node:path')
+
+const calm = process.argv.includes('--calm')
+const WEB = path.join(__dirname, '..', '..', 'web')
+const OUT = path.join(__dirname, '..', 'out')
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml' }
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion') // the window sits off screen
+if (calm) app.commandLine.appendSwitch('force-prefers-reduced-motion')
+app.setPath('userData', fs.mkdtempSync(path.join(app.getPath('temp'), 'pivoom-motion-')))
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+const PAGE = `
+const $ = (id) => document.getElementById(id)
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+const demo = window.desktop.demo
+// One reading per frame while work runs and for ms after it.
+async function record(read, ms, work) {
+  const seen = []
+  let on = true
+  const frame = () => { seen.push([performance.now(), read()]); if (on) requestAnimationFrame(frame) }
+  requestAnimationFrame(frame)
+  await wait(50)
+  await work()
+  await wait(ms)
+  on = false
+  const steps = seen.slice(1).map(([, value], i) => value - seen[i][1])
+  const gaps = seen.slice(1).map(([at], i) => at - seen[i][0]).sort((a, b) => a - b)
+  return { frames: gaps.length, gapMedian: +gaps[gaps.length >> 1].toFixed(1), gap95: +gaps[Math.floor(gaps.length * 0.95)].toFixed(1), biggestStep: +Math.max(...steps.map(Math.abs)).toFixed(1), up: steps.filter((step) => step > 0.5).length, down: steps.filter((step) => step < -0.5).length, first: +seen[0][1].toFixed(1), last: +seen.at(-1)[1].toFixed(1) }
+}
+const noise = (fn) => async () => { const timer = setInterval(() => demo.redraw(), 80); try { await fn() } finally { setTimeout(() => clearInterval(timer), 500) } }
+const idle = () => document.getAnimations().length
+const send = (text) => { $('input').value = text; $('input').dispatchEvent(new Event('input')); $('btn-send').click() }
+const key = (name) => [...document.querySelectorAll('[data-key]')].find((node) => node.dataset.key === name)
+const button = (label) => [...document.querySelectorAll('button')].find((node) => node.textContent === label && !node.closest('[inert]'))
+const rowAt = (text) => [...document.querySelectorAll('.msg-row')].find((node) => node.textContent.includes(text))
+const topOf = (text) => rowAt(text).getBoundingClientRect().top
+const pickOff = () => { const now = document.querySelector('.desk-item--main[aria-current]'); return Math.abs($('pick').getBoundingClientRect().top - now.getBoundingClientRect().top) }
+`
+
+app.whenReady().then(async () => {
+  const server = http.createServer((req, res) => {
+    const file = path.join(WEB, decodeURIComponent(new URL(req.url, 'http://x').pathname))
+    if (!file.startsWith(WEB) || !fs.existsSync(file)) { res.writeHead(404).end(); return }
+    res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream' }).end(fs.readFileSync(file))
+  })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const url = `http://127.0.0.1:${server.address().port}/desktop-demo.html`
+  const win = new BrowserWindow({ width: 1280, height: 820, useContentSize: true, x: -4000, y: 0, show: false, webPreferences: { backgroundThrottling: false, sandbox: true } })
+  win.showInactive()
+  const report = { calm, electron: process.versions.electron, errors: [], steps: {} }
+  win.webContents.on('console-message', (details) => { if (['error', 'warning'].includes(details.level) && !/Electron Security Warning|favicon/.test(details.message)) report.errors.push(details.message) })
+  const run = (code) => win.webContents.executeJavaScript(`(async () => { ${PAGE}\n${code} })()`, true)
+  const step = async (name, code) => { try { report.steps[name] = await run(code) } catch (error) { report.errors.push(`${name}: ${error.message}`) } }
+  const shot = async (name) => { const image = await win.webContents.capturePage(); fs.writeFileSync(path.join(OUT, `motion-${calm ? 'calm-' : ''}${name}.png`), image.toPNG()) }
+  fs.mkdirSync(OUT, { recursive: true })
+
+  await win.loadURL(url)
+  await wait(300)
+  await step('start', `const early = document.querySelector('.space-mark').className; await wait(900); return { early, later: document.querySelector('.space-mark').className, idle: idle(), visible: document.visibilityState }`)
+  await step('many at once', `demo.arrive('lobby', 14); await wait(40); const rows = idle(); await wait(700); return { movingRightAfter: rows, idle: idle(), atBottom: $('rows').offsetHeight - $('stream').clientHeight - $('stream').scrollTop }`)
+  await step('six sent fast', `return { ...(await record(() => topOf('第 14 条'), 1200, noise(async () => { for (let i = 0; i < 6; i += 1) { send('连发 ' + i); await wait(90) } }))), idle: idle(), atBottom: $('rows').offsetHeight - $('stream').clientHeight - $('stream').scrollTop }`)
+  await wait(6500)
+  await step('one sent', `return record(() => topOf('连发 5'), 500, noise(async () => send('就一条')))`)
+  await wait(6500)
+  await step('reading older messages', `$('stream').scrollTop = 200; await wait(80); const seen = await record(() => topOf('第 3 条'), 500, noise(async () => { demo.arrive('lobby', 2); await wait(120); demo.arrive('lobby', 1) })); return { ...seen, jump: $('jump').textContent, shown: !$('jump').classList.contains('hidden') }`)
+  await step('to the newest', `$('jump').click(); await wait(300); return { atBottom: $('rows').offsetHeight - $('stream').clientHeight - $('stream').scrollTop, hidden: $('jump').classList.contains('hidden'), idle: idle() }`)
+  await shot('lobby')
+  await step('selection', `const order = ['s:room_trip', 's:room_notes', 'inbox', 's:lobby', 's:direct_claude', 's:room_trip', 'inbox', 's:room_notes']; const seen = await record(() => $('pick').getBoundingClientRect().top, 600, noise(async () => { for (const each of order) { key(each).click(); await wait(110) } })); return { ...seen, off: pickOff(), idle: idle() }`)
+  await step('settings and back', `key('settings').click(); await wait(60); const there = { hidden: $('pick').classList.contains('hidden'), moving: idle() }; key('s:lobby').click(); await wait(30); const back = { offAtOnce: pickOff(), moving: idle() }; await wait(500); return { there, back }`)
+  await step('panel opens', `key('m:mem_claude').focus(); const seen = await record(() => { const box = $('rows').getBoundingClientRect(); return box.left + box.width / 2 }, 700, noise(async () => key('m:mem_claude').click())); return { ...seen, panelLeft: $('panel').getBoundingClientRect().left, focus: document.activeElement.id, idle: idle(), gaps: $('rows').offsetHeight - $('stream').clientHeight - $('stream').scrollTop }`)
+  await shot('panel')
+  await step('another member', `key('m:mem_gpt').click(); await wait(20); const left = $('panel').getBoundingClientRect().left; await wait(400); return { left, title: $('panel-title').textContent, idle: idle() }`)
+  await step('panel closes', `document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await wait(20); const inert = $('panel').inert; await wait(700); return { inert, hidden: $('panel').classList.contains('hidden'), focus: document.activeElement.dataset.key, style: $('panel').getAttribute('style'), idle: idle() }`)
+  await step('panel turned back eight times', `return { ...(await record(() => ($('panel').classList.contains('hidden') ? innerWidth : $('panel').getBoundingClientRect().left), 800, noise(async () => { for (let i = 0; i < 8; i += 1) { key('m:mem_claude').click(); await wait(110) } }))), hidden: $('panel').classList.contains('hidden'), idle: idle() }`)
+  await step('flash', `const quote = [...document.querySelectorAll('.msg-quote')][0]; if (!quote) return 'no quote'; quote.click(); await wait(600); demo.redraw(); await wait(60); const lit = document.querySelectorAll('.desk-flash').length; const at = document.getAnimations()[0]?.currentTime; await wait(1100); return { lit, at: Math.round(at), idle: idle() }`)
+  await step('dropout of 200 ms', `demo.link('connecting'); const words = $('core-status').textContent; const names = new Set(); for (let i = 0; i < 5; i += 1) { names.add(document.querySelector('.space-mark').className); await wait(40) } demo.link('ready'); for (let i = 0; i < 12; i += 1) { names.add(document.querySelector('.space-mark').className); await wait(40) } return { words, after: $('core-status').textContent, door: [...names], banners: document.querySelectorAll('#notices .notice-card').length }`)
+  await step('sent while away', `$('stream').scrollTop = 1e6; await wait(50); demo.link('connecting'); send('断线时说的'); await wait(1200); return { door: document.querySelector('.space-mark').className, banner: $('notices').textContent, last: document.querySelector('.msg-row:last-child').textContent, replying: document.querySelector('#rows').textContent.includes('正在'), moving: idle() }`)
+  await shot('away')
+  await step('long outage', `await wait(6200); return { door: document.querySelector('.space-mark').className, moving: idle() }`)
+  await step('back', `demo.link('ready'); await wait(100); const door = document.querySelector('.space-mark').className; await wait(900); return { door, later: document.querySelector('.space-mark').className, banners: document.querySelectorAll('.notice-card').length, waiting: document.querySelectorAll('.desk-pending').length }`)
+  await step('core stopped', `demo.link('stopped'); await wait(700); const out = { door: document.querySelector('.space-mark').className, moving: idle(), banner: $('notices').textContent }; demo.link('ready'); await wait(900); return out`)
+  await step('inbox', `key('inbox').click(); await wait(200); demo.ask('新来的一项'); await wait(30); const entering = idle(); await wait(500); const order = [...document.querySelectorAll('#view .desk-card h3')].map((node) => node.textContent); demo.done('i1'); await wait(60); const mid = { ghosts: document.querySelectorAll('[inert][aria-hidden]').length, guarded: $('view').style.pointerEvents }; await wait(600); return { entering, order, mid, after: { cards: document.querySelectorAll('#view .desk-card').length, ghosts: document.querySelectorAll('[inert][aria-hidden]').length, guarded: $('view').style.pointerEvents, idle: idle() } }`)
+  await step('news on another page', `demo.arrive('direct_claude', 1); key('s:lobby').click(); await wait(300); key('inbox').click(); await wait(400); demo.arrive('lobby', 1); await wait(60); const first = idle(); demo.arrive('lobby', 1); await wait(700); const then = idle(); return { first, then }`)
+  await step('switch', `key('settings').click(); await wait(300); const box = () => key('desktop'); const left = () => box().nextElementSibling.getBoundingClientRect().left - box().getBoundingClientRect().left; const on = left(); const seen = await record(left, 500, async () => box().click()); demo.failNext(); box().click(); await wait(500); return { on, seen, after: left(), checked: box().checked, words: document.querySelector('.desk-problem')?.textContent, idle: idle() }`)
+  await shot('settings')
+  await step('settings while away', `demo.link('connecting'); await wait(600); const closed = key('desktop').disabled; demo.link('ready'); await wait(900); return { closed, open: !key('desktop').disabled }`)
+  win.setContentSize(900, 760)
+  await wait(400)
+  await step('narrow panel', `key('s:lobby').click(); await wait(300); const column = $('rows').getBoundingClientRect().left; key('m:mem_claude').click(); await wait(60); const moved = $('rows').getBoundingClientRect().left - column; await wait(600); const open = { shade: getComputedStyle($('shade')).display, opacity: getComputedStyle($('shade')).opacity, left: $('panel').getBoundingClientRect().left }; $('shade').click(); await wait(700); return { moved, open, shade: getComputedStyle($('shade')).display, panel: $('panel').classList.contains('hidden') }`)
+  await step('narrow panel picture', `key('m:mem_claude').click(); await wait(700); return 'open'`)
+  await shot('narrow')
+  win.setContentSize(600, 760)
+  await wait(400)
+  await step('drawer', `$('menu').click(); await wait(20); const start = $('nav-column').getBoundingClientRect().left; await wait(700); const open = { left: $('nav-column').getBoundingClientRect().left, panelGone: $('panel').classList.contains('hidden'), focus: document.activeElement.dataset.key, off: pickOff(), shade: getComputedStyle($('shade')).opacity }; return { start, open }`)
+  await shot('drawer')
+  await step('drawer closes', `document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await wait(700); return { gone: getComputedStyle($('nav-column')).display, focus: document.activeElement.id, shade: getComputedStyle($('shade')).display, idle: idle() }`)
+  win.setContentSize(1280, 820)
+  await wait(400)
+  await step('wide again', `return { nav: getComputedStyle($('nav-column')).display, left: $('nav-column').getBoundingClientRect().left, inert: $('nav-column').inert, off: pickOff() }`)
+  // What has to hold whatever the numbers are.
+  const seen = report.steps
+  const must = (name, holds) => { if (!holds) report.errors.push('failed: ' + name) }
+  const look = (value, at = '') => { for (const [key, entry] of Object.entries(value || {})) if (key === 'idle') must(`${at} nothing left running`, entry === 0); else if (entry && typeof entry === 'object') look(entry, `${at} ${key}`) }
+  look(seen)
+  for (const name of ['many at once', 'six sent fast', 'to the newest']) must(name + ' at the bottom', Math.abs(seen[name]?.atBottom) < 2)
+  must('older messages stay put', seen['reading older messages']?.biggestStep === 0 && seen['reading older messages'].shown)
+  must('old messages only rise', seen['six sent fast']?.up === 0 && seen['one sent']?.up === 0)
+  if (!calm) for (const name of ['six sent fast', 'one sent', 'selection', 'panel opens', 'panel turned back eight times']) must(name + ' without a jump', seen[name]?.biggestStep < 40)
+  must('a short dropout shows nothing', seen['dropout of 200 ms']?.door.length === 1)
+  must('the door stops breathing', seen['long outage']?.door.includes('is-ajar') && seen['long outage'].moving === 0)
+  must('a failed switch goes back and says so', seen.switch?.checked === false && seen.switch.after === 2 && Boolean(seen.switch.words))
+  fs.writeFileSync(path.join(OUT, `motion${calm ? '-calm' : ''}.json`), JSON.stringify(report, null, 2))
+  console.log(JSON.stringify(report, null, 1))
+  server.close()
+  app.exit(report.errors.length ? 1 : 0)
+})

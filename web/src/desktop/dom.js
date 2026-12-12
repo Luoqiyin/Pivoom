@@ -1,4 +1,6 @@
 // Small DOM helpers. Text always goes in as text nodes, never as markup.
+import { reattach } from './motion.js'
+
 export const $ = (id) => document.getElementById(id)
 
 export function el(tag, props = {}, ...children) {
@@ -28,6 +30,7 @@ export function swap(region, nodes, { keepText = false } = {}) {
   const index = key ? same().indexOf(active) : -1
   const selection = index >= 0 && typing(active) && [active.selectionStart, active.selectionEnd]
   region.replaceChildren(...nodes.flat().filter(Boolean))
+  reattach(region)
   if (index < 0) return
   const node = same()[index]
   node?.focus({ preventScroll: true })

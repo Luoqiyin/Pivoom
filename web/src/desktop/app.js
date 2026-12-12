@@ -3,6 +3,8 @@
 import { LocalDraftStore, generateClientRequestId } from '../draft-store.js'
 import { extractMentionedIds } from '../mentions.js'
 import { $, avatar, button, el, swap } from './dom.js'
+import * as motion from './motion.js'
+import { MOTION } from './motion-tokens.js'
 import { Outbox } from './outbox.js'
 import { panels, views } from './panels.js'
 import { UNSURE, coreText, deliveryRows, errorText, memberProblem, memberState, pausedAttempt, routeText, timeText } from './view.js'
@@ -11,7 +13,8 @@ const core = window.desktop.core
 const ALL = { member_id: '*', display_name: '所有人' }
 
 export const ui = {
-  core: { status: 'connecting' },
+  // core: what the shell says right now. link: the same, but a short dropout never reaches it (door, banner).
+  core: { status: 'connecting' }, link: 'ready',
   human: { member_id: 'mem_jia', display_name: '我' },
   spaces: [], roster: [], members: [], messages: [], attempts: [], inbox: [],
   space: 'lobby', view: 'space', panel: null, loaded: false,
@@ -21,6 +24,10 @@ const outbox = new Outbox(window.localStorage)
 let requestId = null
 let generation = 0
 let picker = null
+let quiet = false // the next drawing catches up after a dropout and does not move
+const justSent = new Set()
+const overlay = matchMedia('(max-width: 1020px)')
+const phone = matchMedia('(max-width: 720px)')
 
 export const has = (name) => typeof core[name] === 'function'
 export const spaceOf = (id = ui.space) => ui.spaces.find((entry) => entry.space_id === id)
@@ -44,7 +51,9 @@ export async function load() {
   }
   if (snapshot.ok) {
     const known = new Set(ui.messages.map((message) => message.message_id))
-    if (ui.loaded && !ui.follow) ui.fresh += snapshot.data.messages.filter((message) => !known.has(message.message_id)).length
+    const added = ui.loaded ? snapshot.data.messages.filter((message) => !known.has(message.message_id)) : []
+    if (!ui.follow) ui.fresh += added.length
+    if (ui.view !== 'space' && added.some((message) => message.author_id !== ui.human.member_id)) knock()
     ui.messages = snapshot.data.messages
     ui.loaded = true
   }
@@ -56,6 +65,7 @@ export async function load() {
   ui.waiting = waiting
   ui.inbox = inbox?.ok ? inbox.data.items : localInbox()
   render()
+  quiet = false
   const here = spaceOf()
   if (ui.view === 'space' && has('markRead') && (here?.unread || here?.dot) && ui.follow) {
     Object.assign(here, { unread: 0, dot: false })
@@ -72,6 +82,7 @@ function localInbox() {
 
 export function openSpace(id) {
   saveDraft()
+  motion.stop('stream')
   if (ui.space !== id) Object.assign(ui, { messages: [], members: [], attempts: [], loaded: false, panel: null })
   Object.assign(ui, { view: 'space', space: id, follow: true, fresh: 0, hint: '', amend: null })
   closeNav()
@@ -89,11 +100,13 @@ export function openView(view) {
   load()
 }
 
+let opener = null
 export function openPanel(kind, id) {
+  if (!$('panel').contains(document.activeElement)) opener = document.activeElement?.dataset.key
   ui.panel = ui.panel?.kind === kind && ui.panel.id === id ? null : { kind, id }
   closeNav()
   render()
-  if (ui.panel) $('panel-close').focus()
+  if (ui.panel) $('panel-close').focus({ preventScroll: true })
 }
 
 export async function openDirect(memberId) {
@@ -103,10 +116,18 @@ export async function openDirect(memberId) {
 }
 
 export function say(text) {
-  $('toast').textContent = text
-  $('toast').classList.remove('hidden')
-  clearTimeout(say.timer)
-  say.timer = setTimeout(() => $('toast').classList.add('hidden'), 6000)
+  const toast = $('toast')
+  toast.textContent = text
+  if (toast.classList.contains('hidden')) motion.reveal('toast', toast, true, { y: MOTION.distance.nudge, fade: true, spring: 'settle' })
+  hideToast(6000)
+}
+let toastTimer = null
+function hideToast(after) {
+  clearTimeout(toastTimer)
+  toastTimer = setTimeout(() => {
+    motion.ghost($('toast'), $('toast').getBoundingClientRect(), document.body)
+    $('toast').classList.add('hidden')
+  }, after)
 }
 
 // Runs one core call, reports a refusal in words, and reloads.
@@ -117,7 +138,15 @@ export async function act(name, input) {
   return result
 }
 
-const closeNav = () => document.body.classList.remove('nav-open')
+const navOpen = () => phone.matches && !$('nav-column').classList.contains('is-away') && !$('nav-column').inert
+function setNav(open) {
+  if (!phone.matches || open === navOpen()) return
+  if (open && ui.panel) closePanel()
+  motion.reveal('nav', $('nav-column'), open, { x: () => -$('nav-column').offsetWidth, away: 'is-away' })
+  placePick()
+  renderShade()
+}
+const closeNav = () => setNav(false)
 
 // ---- composing ----
 
@@ -139,7 +168,13 @@ function mentioned() {
 function send() {
   const body = $('input').value
   if (!body.trim() || spaceOf()?.state === 'archived') return
-  outbox.add({ space_id: ui.space, client_request_id: requestId || generateClientRequestId(), body, mentioned_member_ids: mentioned().map((member) => member.member_id), reply_to_message_id: ui.replyTo })
+  const id = requestId || generateClientRequestId()
+  justSent.add(id)
+  setTimeout(() => {
+    justSent.delete(id)
+    if (ui.view === 'space' && outbox.items.some((entry) => entry.client_request_id === id)) renderStream()
+  }, MOTION.delay.slowVisible)
+  outbox.add({ space_id: ui.space, client_request_id: id, body, mentioned_member_ids: mentioned().map((member) => member.member_id), reply_to_message_id: ui.replyTo })
   $('input').value = ''
   requestId = null
   Object.assign(ui, { replyTo: null, follow: true })
@@ -207,19 +242,22 @@ function pick(index) {
 
 // ---- drawing ----
 
-const atBottom = () => { const stream = $('stream'); return stream.scrollHeight - stream.scrollTop - stream.clientHeight < 48 }
+// Measured on the content's own height: a running motion stretches scrollHeight.
+const newest = () => Math.max(0, $('rows').offsetHeight - $('stream').clientHeight)
+const atBottom = () => newest() - $('stream').scrollTop < 48
+const pin = () => { $('stream').scrollTop = newest() }
 const mark = (text) => el('span', { className: 'desk-mark', 'aria-hidden': 'true' }, text)
 
-function item({ label, lead, state, badge, dot, current, onclick, key }) {
-  return el('li', {}, el('button', { type: 'button', className: 'desk-item' + (badge ? ' desk-item--strong' : ''), onclick, data: { key }, 'aria-current': current ? 'true' : null },
+function item({ label, lead, state, badge, dot, current, onclick, key, main }) {
+  return el('li', {}, el('button', { type: 'button', className: 'desk-item' + (badge ? ' desk-item--strong' : '') + (main ? ' desk-item--main' : ''), onclick, data: { key }, 'aria-current': current ? 'true' : null },
     lead,
     el('span', { className: 'desk-item__name' }, label),
     state ? el('span', { className: 'desk-item__state' }, state) : null,
     dot ? el('span', { className: 'desk-dot', role: 'img', 'aria-label': '有新动静' }) : null,
-    badge ? el('span', { className: 'desk-badge', 'aria-label': `${badge} 条` }, String(badge)) : null))
+    badge ? el('span', { className: 'desk-badge', data: { motion: 'badge:' + key }, 'aria-label': `${badge} 条` }, String(badge)) : null))
 }
 
-const spaceItem = (space, lead) => item({ label: titleOf(space), lead, state: space.state === 'paused' ? '已暂停' : '', badge: space.unread, dot: !space.quiet && space.dot, current: ui.view === 'space' && space.space_id === ui.space, key: 's:' + space.space_id, onclick: () => openSpace(space.space_id) })
+const spaceItem = (space, lead) => item({ main: true, label: titleOf(space), lead, state: space.state === 'paused' ? '已暂停' : '', badge: space.unread, dot: !space.quiet && space.dot, current: ui.view === 'space' && space.space_id === ui.space, key: 's:' + space.space_id, onclick: () => openSpace(space.space_id) })
 
 const section = (title, rows, action) => (rows.length || action ? [el('div', { className: 'desk-nav__head' }, el('h2', { className: 'desk-nav__title' }, title), action), el('ul', { className: 'desk-list' }, rows)] : [])
 
@@ -232,6 +270,21 @@ function fold(key, title, rows) {
   ]
 }
 
+// The block under the chosen entry. It slides only when someone chose another one; when the list itself changes it
+// is simply there.
+let picked = null
+function renderPick() {
+  const node = $('nav').querySelector('.desk-item--main[aria-current="true"]')
+  const now = node && { key: node.dataset.key, top: node.offsetTop }
+  $('pick').classList.toggle('hidden', !node)
+  if (now) Object.assign($('pick').style, { top: now.top + 'px', height: node.offsetHeight + 'px' })
+  if (now && picked && now.key !== picked.key) motion.to('pick', $('pick'), {}, { shift: { y: picked.top - now.top }, spring: 'snap' })
+  else if (now?.top !== picked?.top) motion.stop('pick')
+  picked = now
+}
+function placePick() { picked = null; motion.stop('pick'); renderPick() }
+
+let badges = null
 function renderNav() {
   const match = (space) => !ui.filter || titleOf(space).toLowerCase().includes(ui.filter.toLowerCase())
   const rooms = ui.spaces.filter((space) => space.kind === 'room' && match(space))
@@ -241,7 +294,7 @@ function renderNav() {
   $('filter').classList.toggle('hidden', !ui.spaces.some((space) => space.kind === 'room'))
   swap($('nav'), [
     el('ul', { className: 'desk-list' },
-      item({ label: '待我处理', lead: mark('!'), badge: ui.inbox.length, current: ui.view === 'inbox', key: 'inbox', onclick: () => openView('inbox') }),
+      item({ main: true, label: '待我处理', lead: mark('!'), badge: ui.inbox.length, current: ui.view === 'inbox', key: 'inbox', onclick: () => openView('inbox') }),
       ui.spaces.filter((space) => space.kind === 'lobby').map((space) => spaceItem(space, mark('#')))),
     ...section('房间', shared.map((space) => spaceItem(space, mark(space.pinned ? '★' : '#'))), has('createRoom') && button('新建', () => openView('newRoom'), 'desk-link', { 'aria-label': '新建房间' })),
     ...fold('inner', '仅成员', open.filter((space) => space.visibility === 'members').map((space) => spaceItem(space, mark('#')))),
@@ -250,29 +303,65 @@ function renderNav() {
     people.length ? null : el('p', { className: 'desk-note' }, '还没有成员'),
     ...fold('archived', '已归档', rooms.filter((space) => space.state === 'archived').map((space) => spaceItem(space, mark('#')))),
   ])
+  renderPick()
+  const marked = new Map([...$('nav').querySelectorAll('.desk-badge')].map((node) => [node.dataset.motion, node]))
+  if (badges) for (const [key, node] of marked) if (!badges.has(key)) motion.to(key, node, {}, { from: { o: 0 }, spring: 'snap' })
+  badges = new Set(marked.keys())
   swap($('nav-foot'), has('getSettings') ? [el('ul', { className: 'desk-list' }, item({ label: '设置', lead: mark('⚙'), current: ui.view === 'settings', key: 'settings', onclick: () => openView('settings') }))] : [])
-  $('core-status').textContent = coreText(ui.core)
+  $('core-status').textContent = ui.loaded && ui.core.status === 'connecting' ? '正在重新连上本机核心…' : coreText(ui.core)
   $('menu').textContent = ui.inbox.length ? `目录 · ${ui.inbox.length}` : '目录'
-  document.querySelector('.space-mark').classList.toggle('is-connecting', ui.core.status === 'connecting')
 }
 
-const notice = (text, action) => el('div', { className: 'notice-card notice-card--warn' }, el('span', {}, text), el('div', { className: 'notice-card__actions' }, action ? [action] : []))
+// ---- connection ----
+
+const door = document.querySelector('.space-mark')
+const pose = (name) => { for (const each of ['is-opening', 'is-connecting', 'is-ajar', 'is-shut']) door.classList.toggle(each, each === name) }
+const settleDoor = () => { if (door.matches('.is-connecting')) pose('is-ajar'); else if (door.matches('.is-opening')) pose('') }
+if (motion.reduced()) settleDoor()
+door.addEventListener('animationend', settleDoor)
+document.addEventListener('visibilitychange', () => { if (document.hidden) settleDoor() })
+
+// Someone spoke while another page is open.
+let knocked = -Infinity
+function knock() {
+  if (ui.link !== 'ready' || performance.now() - knocked < MOTION.delay.swingEvery) return
+  knocked = performance.now()
+  motion.swing(door.querySelector('.door-leaf'))
+}
+
+// Words change at once; the door and the banner wait, so a short dropout shows nothing.
+let linkTimer = null
+function setCore(state, first = false) {
+  if (ui.core.status !== 'ready' && state.status === 'ready') quiet = true
+  ui.core = state
+  clearTimeout(linkTimer)
+  if (state.status === ui.link) return
+  const show = () => {
+    ui.link = state.status
+    pose(ui.link === 'ready' ? (motion.reduced() ? '' : 'is-opening') : ui.link === 'stopped' ? 'is-shut' : motion.reduced() || document.hidden ? 'is-ajar' : 'is-connecting')
+  }
+  if (state.status === 'ready') show()
+  else linkTimer = setTimeout(() => { show(); render() }, MOTION.delay.slowVisible + (first ? MOTION.duration.brand : 0))
+}
+
+const notice = (key, text, action) => el('div', { className: 'notice-card notice-card--warn', data: { motion: 'notice:' + key } }, el('span', {}, text), el('div', { className: 'notice-card__actions' }, action ? [action] : []))
 
 function spaceNotices(space) {
   const change = (label, state) => has('updateSpace') && button(label, () => act('updateSpace', { space_id: space.space_id, state }))
-  const notices = ui.waiting ? [notice(`有 ${ui.waiting} 个操作等你批准。你不回应，它就不会执行。`, button('去处理', () => core.reviewPermissions()))] : []
+  const notices = ui.waiting ? [notice('approval', `有 ${ui.waiting} 个操作等你批准。你不回应，它就不会执行。`, button('去处理', () => core.reviewPermissions()))] : []
   for (const member of ui.members) {
     if (member.state === 'paused') {
       const paused = pausedAttempt(ui.attempts.filter((entry) => entry.member_id === member.member_id))
       const resume = paused ? () => control(paused.attempt_id, 'resume') : has('updateMember') && (() => act('updateMember', { member_id: member.member_id, paused: false }))
-      notices.push(notice(`你叫停了 ${member.display_name}。恢复后才接新消息，停下的那件事不会自动重做。`, resume && button('恢复', resume)))
-    } else if (memberProblem(member) && space?.kind === 'direct') notices.push(notice(memberProblem(member)))
+      notices.push(notice(member.member_id, `你叫停了 ${member.display_name}。恢复后才接新消息，停下的那件事不会自动重做。`, resume && button('恢复', resume)))
+    } else if (memberProblem(member) && space?.kind === 'direct') notices.push(notice(member.member_id, memberProblem(member)))
   }
-  if (space?.state === 'paused') notices.push(notice('房间已暂停：成员不会自己在这里继续，你说话照常有人看。', change('恢复房间', 'active')))
-  if (space?.state === 'archived') notices.push(notice('房间已归档，内容都还在，只能看。', change('重新打开', 'active')))
+  if (space?.state === 'paused') notices.push(notice('space', '房间已暂停：成员不会自己在这里继续，你说话照常有人看。', change('恢复房间', 'active')))
+  if (space?.state === 'archived') notices.push(notice('space', '房间已归档，内容都还在，只能看。', change('重新打开', 'active')))
   return notices
 }
 
+let noticesFor = null
 function renderTop() {
   const space = spaceOf()
   const view = views[ui.view]
@@ -281,8 +370,10 @@ function renderTop() {
   $('space-title').textContent = view ? view.title : direct ? `和 ${space.title} 私聊` : titleOf(space)
   $('space-subtitle').textContent = view ? view.subtitle : direct ? (only ? memberState(only) : '') : [space?.summary, ui.members.length ? `${ui.members.length} 位成员` : '还没有成员'].filter(Boolean).join(' · ')
   swap($('top-actions'), view || !space ? [] : direct ? [only && button('成员详情', () => openPanel('member', only.member_id))] : [button('详情', () => openPanel('space', space.space_id))])
-  const down = ui.core.status === 'stopped' ? [notice(coreText(ui.core))] : ui.core.status === 'connecting' && ui.loaded ? [notice('本机核心正在重新连上。现在说的话会先排着，连上后自动送出。')] : []
-  swap($('notices'), [...down, ...(view ? [] : spaceNotices(space))])
+  const down = ui.link === 'stopped' ? [notice('core', coreText(ui.core))] : ui.link === 'connecting' && ui.loaded ? [notice('core', '本机核心正在重新连上。现在说的话会先排着，连上后自动送出。')] : []
+  const where = `${ui.view} ${ui.space} ${ui.loaded}`
+  motion.list($('notices'), $('stage'), () => swap($('notices'), [...down, ...(view ? [] : spaceNotices(space))]), { y: -MOTION.distance.nudge, quiet: where !== noticesFor })
+  noticesFor = where
 }
 
 const ACTION = { stop_now: '立刻停', stop_checkpoint: '做到检查点再停', amend: '改要求', settle: '看过了，不等了' }
@@ -312,11 +403,16 @@ function bodyNodes(message) {
   })
 }
 
+let flash = null
 function jump(messageId) {
-  const target = $('stream').querySelector(`[data-message="${CSS.escape(messageId)}"]`)
-  target?.scrollIntoView({ block: 'center' })
-  target?.firstElementChild.classList.add('msg-card--flash')
+  flash = { id: messageId, at: performance.now() }
+  renderStream()
+  $('stream').querySelector(`[data-message="${CSS.escape(messageId)}"]`)?.scrollIntoView({ block: 'center' })
+  ui.follow = atBottom()
 }
+
+// The same id before and after the core has confirmed the message, so nothing enters twice.
+const rowKey = (message) => (message.author_id === ui.human.member_id && message.client_request_id) || message.message_id
 
 function messageRow(message) {
   const mine = message.author_id === ui.human.member_id
@@ -324,14 +420,16 @@ function messageRow(message) {
   // An answer right under its question needs no quote.
   const quoted = message.reply_to_message_id && ui.messages.slice(0, mine ? at : at - 1).find((entry) => entry.message_id === message.reply_to_message_id)
   const author = memberOf(message.author_id) || { member_id: message.author_id, display_name: message.author_name || '成员' }
-  return el('article', { className: 'msg-row ' + (mine ? 'msg-row--human' : 'msg-row--agent'), data: { message: message.message_id } },
-    el('div', { className: 'msg-card ' + (mine ? 'msg-card--human' : 'msg-card--agent') },
+  const since = flash?.id === message.message_id ? performance.now() - flash.at : Infinity
+  const lit = since < MOTION.duration.highlight
+  return el('article', { className: 'msg-row ' + (mine ? 'msg-row--human' : 'msg-row--agent'), data: { message: message.message_id, motion: rowKey(message) } },
+    el('div', { className: 'msg-card ' + (mine ? 'msg-card--human' : 'msg-card--agent') + (lit ? ' desk-flash' : ''), style: lit ? `--since: ${-Math.round(since)}ms` : null },
       el('div', { className: 'msg-header' },
         el('span', { className: 'msg-author' }, mine ? null : avatar(author), el('span', { className: 'author-name' }, mine ? ui.human.display_name : author.display_name)),
         el('span', { className: 'msg-meta-right' }, timeText(message.created_at))),
       quoted ? el('button', { type: 'button', className: 'msg-quote', data: { key: 'q:' + message.message_id }, onclick: () => jump(quoted.message_id) }, el('span', { className: 'msg-quote__author' }, nameOf(quoted.author_id)), el('span', { className: 'msg-quote__text' }, quoted.body)) : null,
       el('p', { className: 'msg-body' }, bodyNodes(message))),
-    deliveryRows(message, { ...ui, nameOf }).map(progress),
+    deliveryRows(message, { ...ui, nameOf, offline: ui.link !== 'ready' }).map(progress),
     el('div', { className: 'desk-tools' },
       spaceOf()?.state === 'archived' ? null : button('引用', () => { ui.replyTo = message.message_id; saveDraft(); renderComposer(); $('input').focus() }, 'desk-link', { data: { key: 'r:' + message.message_id } }),
       button('依据', () => openPanel('message', message.message_id), 'desk-link', { data: { key: 'e:' + message.message_id } })))
@@ -347,9 +445,11 @@ function pendingRow(entry) {
     $('input').focus()
   }
   const text = entry.error ? `没有送出。${errorText(entry.error)}` : ready ? '正在送出…' : '还没送出，核心恢复后自动送'
-  return el('article', { className: 'msg-row msg-row--human' },
+  // Most messages arrive at once; a line that comes and goes would only flicker.
+  const soon = ready && !entry.error && justSent.has(entry.client_request_id)
+  return el('article', { className: 'msg-row msg-row--human', data: { motion: entry.client_request_id } },
     el('div', { className: 'msg-card msg-card--human desk-pending' }, el('p', { className: 'msg-body' }, entry.body)),
-    el('div', { className: 'desk-attempt' + (entry.error ? ' desk-attempt--warn' : '') }, el('span', {}, text), entry.error || !ready ? button('放回输入框', back, 'desk-link') : null))
+    soon ? null : el('div', { className: 'desk-attempt' + (entry.error ? ' desk-attempt--warn' : '') }, el('span', {}, text), entry.error || !ready ? button('放回输入框', back, 'desk-link') : null))
 }
 
 function emptyRow() {
@@ -358,27 +458,54 @@ function emptyRow() {
   return el('div', { className: 'desk-empty' }, el('p', {}, '这里是大厅，你和成员都在这里说话。先接入一位成员，就能聊起来。'), has('connectMember') ? button('接入成员', () => openView('connect'), 'btn-primary') : null)
 }
 
+let drawn = null // the space on screen; its first drawing never moves
+const met = new Set()
+
+// At the newest message the column rises to make room; while reading further up nothing on screen moves.
 function renderStream() {
   const stream = $('stream')
-  const stay = ui.follow
   const top = stream.scrollTop
+  const still = quiet || !ui.loaded || drawn !== ui.space
+  drawn = ui.loaded ? ui.space : null
   const waiting = outbox.items.filter((entry) => entry.space_id === ui.space && !ui.messages.some((message) => message.client_request_id === entry.client_request_id))
   const rows = [...ui.messages.map(messageRow), ...waiting.map(pendingRow)]
-  swap(stream, rows.length ? rows : [emptyRow()], { keepText: true })
-  stream.scrollTop = stay ? stream.scrollHeight : top
-  if (stay) ui.fresh = 0
+  const places = new Map(rows.map((row) => [row.dataset.motion, row]))
+  const kept = [...$('rows').children].filter((row) => places.has(row.dataset.motion))
+  const anchor = ui.follow ? kept.at(-1) : kept.find((row) => row.offsetTop + row.offsetHeight > top)
+  const before = anchor && anchor.offsetTop - top
+  const now = anchor && places.get(anchor.dataset.motion)
+  swap($('rows'), rows.length ? rows : [emptyRow()], { keepText: true })
+  if (ui.follow) pin()
+  else stream.scrollTop = now ? now.offsetTop - before : top
+  const added = rows.filter((row) => !met.has(row.dataset.motion))
+  added.forEach((row) => met.add(row.dataset.motion))
+  if (ui.follow && !still) {
+    const shift = now ? before - (now.offsetTop - stream.scrollTop) : 0
+    const moves = Math.abs(shift) > 1.5
+    const risen = motion.offset('stream').y
+    if (moves) motion.to('stream', $('rows'), {}, { shift: { y: Math.min(MOTION.distance.maxShift, risen + shift) - risen } })
+    // Many at once only rise together.
+    if (added.length < 4) for (const row of added) motion.to(row.dataset.motion, row, {}, { from: { y: moves ? 0 : MOTION.distance.nudge, o: 0 } })
+  }
+  if (ui.follow) ui.fresh = 0
   renderJump()
 }
 
+// A line that stays in the page: appears with a fade, goes at once.
+function toggleLine(id, open, options) {
+  const node = $(id)
+  if (!open) { motion.stop(id); node.classList.add('hidden') } else if (node.classList.contains('hidden')) motion.reveal(id, node, true, { fade: true, ...options })
+}
+
 function renderJump() {
-  $('jump').classList.toggle('hidden', !ui.fresh)
-  $('jump').textContent = `有 ${ui.fresh} 条新消息`
+  if (ui.fresh) $('jump').textContent = `有 ${ui.fresh} 条新消息`
+  toggleLine('jump', ui.fresh > 0, { y: MOTION.distance.nudge, spring: 'settle' })
 }
 
 function renderComposer() {
   const space = spaceOf()
   const quoted = ui.replyTo && ui.messages.find((message) => message.message_id === ui.replyTo)
-  $('quote').classList.toggle('hidden', !quoted)
+  toggleLine('quote', Boolean(quoted), { spring: 'snap' })
   swap($('quote'), quoted ? [el('span', { className: 'desk-quote__text' }, `回复 ${nameOf(quoted.author_id)}：${quoted.body}`), button('不引用了', () => { ui.replyTo = null; saveDraft(); renderComposer() }, 'desk-link')] : [])
   const closed = space?.state === 'archived'
   const called = mentioned()
@@ -389,34 +516,83 @@ function renderComposer() {
   $('btn-send').disabled = closed || !$('input').value.trim()
 }
 
+let panelShown = null
+
+// The layout changes once, then everything slides there from where it was.
+function renderPanel() {
+  const panel = ui.panel && panels[ui.panel.kind](ui.panel.id)
+  const was = panelShown
+  panelShown = panel ? `${ui.panel.kind}:${ui.panel.id}` : null
+  if (panel) {
+    $('panel-title').textContent = panel.title
+    swap($('panel-body'), panel.nodes)
+    if (was && was !== panelShown) { $('panel-body').scrollTop = 0; motion.to('panel-body', $('panel-body'), {}, { from: { o: 0.2 }, spring: 'snap' }) }
+  }
+  if (Boolean(was) === Boolean(panel)) return
+  const stage = $('stage')
+  const stream = $('stream')
+  const edges = () => [stage.offsetLeft + stage.offsetWidth / 2, stage.offsetLeft + stage.offsetWidth]
+  const before = edges()
+  const reading = !ui.follow && [...$('rows').children].find((row) => row.offsetTop + row.offsetHeight > stream.scrollTop)
+  const height = reading && reading.offsetTop - stream.scrollTop
+  $('desk').classList.toggle('with-panel', Boolean(panel))
+  if (reading) stream.scrollTop = reading.offsetTop - height
+  else pin()
+  const [middle, right] = edges().map((edge, i) => before[i] - edge)
+  if (middle) {
+    for (const [key, node] of views[ui.view] ? [['view', $('view')]] : [['stream', $('rows')], ['composer', $('composer')]]) motion.to(key, node, {}, { shift: { x: middle }, spring: 'space' })
+    motion.to('top-actions', $('top-actions'), {}, { shift: { x: right }, spring: 'space' })
+  }
+  motion.reveal('panel', $('panel'), Boolean(panel), { x: () => $('panel').offsetWidth })
+  renderShade()
+}
+
+let shaded = false
+function renderShade() {
+  const wanted = navOpen() || (overlay.matches && Boolean(panelShown))
+  if (wanted !== shaded) motion.reveal('shade', $('shade'), wanted, { fade: true })
+  shaded = wanted
+}
+
+let viewShown = null
 export function render() {
   const view = views[ui.view]
   $('view').classList.toggle('hidden', !view)
   $('talk').classList.toggle('hidden', Boolean(view))
   renderNav()
   renderTop()
-  if (view) swap($('view'), view.draw())
+  renderPanel()
+  if (view) { drawn = null; motion.list($('view'), $('stage'), () => swap($('view'), view.draw()), { quiet: viewShown !== ui.view, guard: true }) }
   else { renderStream(); renderComposer() }
-  const panel = ui.panel && panels[ui.panel.kind](ui.panel.id)
-  $('panel').classList.toggle('hidden', !panel)
-  if (panel) { $('panel-title').textContent = panel.title; swap($('panel-body'), panel.nodes) }
+  viewShown = ui.view
 }
 
 // ---- wiring ----
 
-function closePanel() { ui.panel = null; render() }
+function closePanel() {
+  ui.panel = null
+  render()
+  const back = [...document.querySelectorAll('[data-key]')].find((node) => node.dataset.key === opener && !node.closest('[inert]'))
+  ;(back || (views[ui.view] ? $('nav').querySelector('[aria-current]') : $('input')))?.focus({ preventScroll: true })
+}
 
 $('btn-send').addEventListener('click', send)
-$('jump').addEventListener('click', () => { ui.follow = true; $('stream').scrollTop = $('stream').scrollHeight })
+$('jump').addEventListener('click', () => { ui.follow = true; pin() })
 // follow stays true while the reader is at the newest message; notices and the input growing must not break it.
 $('stream').addEventListener('scroll', () => {
   ui.follow = atBottom()
   if (ui.follow && ui.fresh) { ui.fresh = 0; renderJump(); load() }
 })
-new ResizeObserver(() => { if (ui.follow) $('stream').scrollTop = $('stream').scrollHeight }).observe($('stream'))
+new ResizeObserver(() => { if (ui.follow) pin() }).observe($('stream'))
 $('filter').addEventListener('input', (event) => { ui.filter = event.target.value.trim(); renderNav() })
 $('panel-close').addEventListener('click', closePanel)
-$('menu').addEventListener('click', () => document.body.classList.toggle('nav-open'))
+$('menu').addEventListener('click', () => { setNav(true); $('nav').querySelector('[aria-current]')?.focus({ preventScroll: true }) })
+$('shade').addEventListener('click', () => (navOpen() ? closeNav() : closePanel()))
+$('toast').addEventListener('mouseenter', () => clearTimeout(toastTimer))
+$('toast').addEventListener('mouseleave', () => hideToast(3000))
+// A new window width changes the layout, not a choice: the drawer is put away and nothing slides.
+phone.addEventListener('change', () => { motion.stop('nav'); $('nav-column').classList.add('is-away'); $('nav-column').inert = false; placePick(); renderShade() })
+overlay.addEventListener('change', renderShade)
 $('input').addEventListener('input', () => { edited(); updatePicker() })
 $('input').addEventListener('click', updatePicker)
 $('input').addEventListener('blur', () => { picker = null; renderPicker() })
@@ -435,14 +611,14 @@ $('input').addEventListener('keydown', (event) => {
 })
 document.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape' || event.isComposing) return
-  if (document.body.classList.contains('nav-open')) closeNav()
+  if (navOpen()) { closeNav(); $('menu').focus() }
   else if (ui.panel) closePanel()
 })
 
-core.onState((state) => { ui.core = state; render(); if (state.status === 'ready') { load(); flush() } })
+core.onState((state) => { setCore(state); render(); if (state.status === 'ready') { load(); flush() } })
 core.onEvent((event) => { if (event.type !== 'draining') load() })
 core.onWaiting(() => load())
 readDraft()
-ui.core = await core.getState() || ui.core
+setCore(await core.getState() || ui.core, true)
 render()
 if (ui.core.status === 'ready') { load(); flush() }

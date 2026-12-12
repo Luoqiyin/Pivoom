@@ -11,10 +11,10 @@
 </head>
 <body>
   <!-- 桌面应用的界面，走本机核心的 v2 接口；浏览器版仍是 index.html -->
-  <div class="desk">
-    <nav class="desk-nav" aria-label="目录">
+  <div class="desk" id="desk">
+    <nav class="desk-nav is-away" id="nav-column" aria-label="目录">
       <div class="desk-brand">
-            <div class="space-mark" aria-hidden="true">
+            <div class="space-mark is-opening" aria-hidden="true">
               <!-- 内联图标：门扇（.door-leaf）单独做启动推门、悬停微张、连接中呼吸动画；源文件 assets/app-icon.svg -->
               <svg class="space-mark__icon" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
               <defs>
@@ -52,13 +52,13 @@
             <strong>枢间</strong>
       </div>
       <input type="search" id="filter" class="desk-field desk-filter hidden" placeholder="找房间或私聊" aria-label="找房间或私聊" />
-      <div class="desk-nav__scroll" id="nav"></div>
+      <div class="desk-nav__scroll"><div class="desk-pick hidden" id="pick"></div><div id="nav"></div></div>
       <div class="desk-nav__foot">
         <div id="nav-foot"></div>
         <p class="desk-core" id="core-status" role="status"></p>
       </div>
     </nav>
-    <main class="chat-stage">
+    <main class="chat-stage" id="stage">
       <header class="topbar">
         <button type="button" class="btn-secondary desk-menu" id="menu">目录</button>
         <div class="desk-heading">
@@ -70,12 +70,12 @@
       <div class="inline-notices" id="notices" aria-live="polite"></div>
       <section class="desk-view hidden" id="view"></section>
       <div class="desk-talk" id="talk">
-        <section class="message-stream" id="stream" aria-label="消息记录" tabindex="0"></section>
+        <section class="message-stream" id="stream" aria-label="消息记录" tabindex="0"><div class="desk-rows" id="rows"></div></section>
         <footer class="composer-wrap">
           <button type="button" class="desk-jump hidden" id="jump"></button>
           <ul class="desk-picker hidden" id="picker" role="listbox" aria-label="选一位成员"></ul>
           <div class="desk-quote hidden" id="quote"></div>
-          <div class="composer-box">
+          <div class="composer-box" id="composer">
             <textarea id="input" class="composer-input" rows="2" maxlength="4000" aria-label="输入消息" role="combobox" aria-autocomplete="list" aria-controls="picker" aria-expanded="false"></textarea>
             <div class="composer-footer">
               <span class="draft-indicator" id="hint" role="status"></span>
@@ -85,6 +85,7 @@
         </footer>
       </div>
     </main>
+    <div class="desk-shade hidden" id="shade"></div>
     <aside class="desk-panel hidden" id="panel" aria-labelledby="panel-title">
       <header class="desk-panel__head"><h2 id="panel-title"></h2><button type="button" class="btn-secondary" id="panel-close">关闭</button></header>
       <div class="desk-panel__body" id="panel-body"></div>
