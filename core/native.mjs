@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { AcpClient } from './acp.mjs'
+import { createAdapter } from './adapters.mjs'
 import { tiers, decide } from './permissions.mjs'
 import { Turns } from './turns.mjs'
 import { cleanText, publicReply, Replay, TurnStream } from './projection.mjs'
@@ -22,7 +22,7 @@ export class NativeSession {
   #connection
   #failure
 
-  constructor(ledger, config, changed, notify, factory = (b, callbacks) => new AcpClient(b, callbacks)) {
+  constructor(ledger, config, changed, notify, factory = createAdapter) {
     this.binding = Object.freeze({ platform: 'agy', ...config })
     this.turns = new Turns(ledger, this.binding)
     this.turns.recoverInterrupted()
@@ -51,6 +51,24 @@ export class NativeSession {
     try {
       this.#client = this.factory(this.binding, {
         update: update => { if (current()) this.#update(update) },
+        recovered: (id,text,status) => {
+          if (!current() || this.#phase !== 'loading' || !pending || id !== pending.attempt_id ||
+              digest(text) !== pending.prompt_hash || this.turns.pending()?.attempt_id !== id) return
+          this.turns.check()
+          if (status === 'interrupted') this.turns.state(id,'stopped',{ reason:'cancelled' })
+          if (status === 'failed') this.turns.state(id,'ended_without_reply',{ reason:'platform_failed' })
+        },
+        evidence: (id, event, ref, status) => {
+          if (!current() || this.#active?.turn.attempt_id !== id) return
+          record(this.turns.db,this.binding.space_id,'native.' + event,id,{
+            platform:this.binding.platform, ref_hash:digest(ref), status,
+          })
+          if (event === 'started' && !this.turns.get(id).reply_message_id) {
+            this.#active.turn.state = 'running'
+            this.turns.state(id,'running')
+          }
+          this.changed()
+        },
         permission: params => current() ? this.#permission(params) : null,
         lost: () => { if (current()) this.#lost() },
         readMessage: (attempt, id) => {
@@ -167,7 +185,7 @@ export class NativeSession {
     const id = stream.turn.attempt_id
     try {
       this.turns.check()
-      let result = await this.#client.prompt(prompt)
+      let result = await this.#client.prompt(prompt,id)
       // agy can end the first RPC as soon as it accepts a second prompt.
       // Keep the original attempt and stream until every in-flight control settles.
       for (const pending of stream.steering) {
@@ -180,7 +198,7 @@ export class NativeSession {
       if (result?.stopReason === cancelled) {
         if (turn.control === 'stop_now') this.#cancel = 'DETECTED'
         this.turns.state(id, 'stopped', { reason: cancelled })
-      } else if (['max_tokens','max_turn_requests','refusal'].includes(result?.stopReason)) {
+      } else if (['max_tokens','max_turn_requests','refusal','platform_failed'].includes(result?.stopReason)) {
         this.turns.state(id, 'ended_without_reply', { reason: result.stopReason })
       } else if (result?.stopReason !== 'end_turn') {
         this.#uncertain(id)
@@ -369,7 +387,11 @@ export class NativeSession {
     this.changed()
     if (action === 'stop_now') {
       this.#clearPermissions()
-      try { this.#client.cancel() } catch { this.#lost(); return { state: 'unknown_outcome' } }
+      const stream = this.#active
+      try { await this.#client.cancel() } catch {
+        if (this.#active === stream) this.#lost()
+        return { state: this.turns.get(id).state }
+      }
       return { state: 'stop_requested' }
     }
     if (this.#client.steer) this.#steer(id, '保存进度和下一步，在最近的安全检查点停下。')

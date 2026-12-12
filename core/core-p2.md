@@ -1,6 +1,6 @@
 # 核心 P2 接口说明 v0.1
 
-分支 `feat/core-p2-group-codex`，基线 4bb1eea。第一批只接群聊和权限。协议、鉴权、SSE、退出沿用 P1。数据库 v6 自动迁移旧尝试、候选与权限，降版用备份。下文 HTTP 省略 /api/v2。
+分支 `feat/core-p2-group-codex`，基线 4bb1eea。含群聊、权限和独占 Codex 线程。协议、鉴权、SSE、退出沿用 P1。数据库 v6 自动迁移旧尝试、候选与权限，降版用备份。下文 HTTP 省略 /api/v2。
 
 ## 外壳
 
@@ -32,3 +32,10 @@ N06 §2.3、N08 §2.1、N09 §2.7、N19 V25 和后端定案 §6 共同适用。�
 - 其他成员得到摘要。wake=null 只入收件箱，引用对象 quoted、已有参与者 participant、订阅 subscription、接续 conversation 可合批交给成员自行判断，允许多人发言、稍后接话或沉默。明确广播只入收件箱。
 - 当前工程缺少完整工作台和话题来源。受信 init 可给 routing 数组，每项用 space_id 加 client_request_id 或所引用的 message_id 指向已知事项，可给 kind=request 或 broadcast、owner_id、participants。成员可用绑定 follow 表达关注。没有业务依据不会把一句闲聊判为需求。允许按原尝试重核权限取全文的 readMessage 在适配器边界，未给普通页面开放。
 - 当前工程的初始策略是新对话无其他线索时给在场空闲聊天成员一次合批摘要，之后优先接续前次实际回应、被引用或关注的成员，无匹配时轮转。它是可调整的实现选择。纯自动回访默认不扩展；受信配置 continuation_budget 允许按空间和成员累计有限回访，有重复内容或授权耗尽则只收摘要。
+
+## Codex 增量
+
+- 继续用 bindings 数组，Codex 设置 platform=codex、domain=cli。session_ref 为本人明确选择的独占测试线程 ID，cwd 必须与原线程工作目录匹配，executable 是绝对路径。只接没有其他写者、没有在途回合和排队项的已知线程。无法证明其他应用是否正在写入时不要绑定。核心不负责发现、创建或接管用户工作线程。桌面共享守护进程及跨窗口队列未验证。
+- 队列、修改和停止沿用外壳接口。核心在可派前保存合批，忙时的 queued 是核心等待。交给 Codex 时用原 attempt_id 作 clientUserMessageId，thread/queue/add 后观察原生消费。只对仍在队列的本次 ID 请求 start。原生 queued / started / terminal 各有独立回执。核不到终态保留未知，重启查 thread/read 的原输入、修改与最终答复。平台明确失败对应 ended_without_reply 和 platform_failed。
+- 修改和检查点用 turn/steer 附带 expectedTurnId，立刻停用 turn/interrupt 指向同一 turnId。只采纳原线程原回合的 final_answer。审批走 P1 受信窗口，权限仅作用于平台提交审批的请求，Codex 权限请求按 turn 范围返回，不批准整会话。
+- 假适配器回归用 `node --test core/dispatch.test.mjs core/codex.test.mjs core/native.test.mjs core/acp.test.mjs`。本机受控样本可离线执行 `node core/verify-p2.mjs <证据目录>`，只需要 events.ndjson、readback.json 和 state/core.sqlite。不要传入平台目录。

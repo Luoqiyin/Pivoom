@@ -34,7 +34,7 @@ const WITHHELD = {
   answer_too_long: '答复太长，超过了能转的上限',
   completed_before_cancel: '你叫停时已经做完了',
 }
-const ENDED = { max_tokens: '写到了长度上限', max_turn_requests: '步数用完了', refusal: '对方拒绝了这次请求' }
+const ENDED = { max_tokens: '写到了长度上限', max_turn_requests: '步数用完了', refusal: '对方拒绝了这次请求', platform_failed: '平台报错，没做完' }
 
 const ACTIVE = new Set(['submitted', 'running'])
 

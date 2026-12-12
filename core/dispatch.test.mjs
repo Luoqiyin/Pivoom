@@ -19,7 +19,7 @@ async function until(check) {
 async function fixture(t, routing = []) {
   const root = mkdtempSync(join(tmpdir(),'pivoom-dispatch-'))
   const bindings = ['a','b'].map(member_id => ({
-    member_id, space_id:'lobby', display_name:member_id, domain:'cli', purpose:'chat', exclusive:true,
+    platform:member_id==='a'?'agy':'codex',member_id, space_id:'lobby', display_name:member_id, domain:'cli', purpose:'chat', exclusive:true,
     binding_rev:1, policy_rev:1, session_ref:'fake-'+member_id, cwd:root, executable:join(root,'not-used'),
     expires_at:new Date(Date.now()+600000).toISOString(),
   }))

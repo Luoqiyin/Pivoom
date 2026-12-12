@@ -1,5 +1,6 @@
 // One request at a time. Everything from the platform is written as plain text.
 const $ = (id) => document.getElementById(id)
+const KIND = { read: '读取', search: '搜索', create: '新建文件', edit: '修改文件', delete: '删除', move: '移动', file_change: '改动文件（含移动或删除）', execute: '运行命令', network: '联网', fetch: '联网读取', unknown: '平台没有说明类型' }
 let current = null
 let armTimer = null
 
@@ -12,6 +13,7 @@ function show(list) {
   current = next.challenge
   $('member').textContent = next.member_name || next.member_id || '成员'
   for (const key of ['title', 'tool', 'impact']) $(key).textContent = String(next[key] ?? '平台没有说明')
+  $('tool').textContent = KIND[next.tool] || $('tool').textContent
   $('error').textContent = ''
   $('deny').disabled = false
   $('allow').disabled = true
