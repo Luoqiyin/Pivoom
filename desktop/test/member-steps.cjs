@@ -82,12 +82,15 @@ module.exports = async function memberSteps({ win, approval, connecting, dialog,
   for (const [allow, expected] of [[false, '没有执行'], [true, '已经执行']]) {
     await type('@青竹 需要批准的事')
     await until(approval, `document.getElementById('title').textContent.includes('<b>')`, 'approval window')
+    await until(page, `(() => { const card = document.querySelector('#rows .desk-ask'); return card && card.textContent.includes('青竹') && card.textContent.includes('等你批准') && card.textContent.includes('<b>') && !card.querySelector('b') && [...card.querySelectorAll('button')].map((b) => b.textContent).join() === '去处理' })()`, 'card in the conversation, as plain text')
+    if (allow) await shot(win, 'member-asks.png')
     report.allowArmedAtOnce = await run(approval(), `!document.getElementById('allow').disabled`)
     if (allow) await until(approval, `!document.getElementById('allow').disabled`, 'allow armed')
     else await shot(approval(), 'approval.png')
     report.pageCanDecide = await run(win, `typeof window.approval !== 'undefined' || Object.keys(window.desktop.core).some((k) => /decide/i.test(k))`)
     await run(approval(), `document.getElementById('${allow ? 'allow' : 'deny'}').click()`)
     await last(expected)
+    await until(page, `!document.querySelector('.desk-ask')`, 'card gone once decided')
     await free()
   }
   report.approval = 'deny and allow both reached the agent'

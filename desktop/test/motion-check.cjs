@@ -290,6 +290,8 @@ app.whenReady().then(async () => {
   await step('a room from a message', `rowAt('我补一句').querySelector('[data-key^="n:"]').click(); await wait(400); const source = $('view').textContent.includes('我补一句'); $('view').querySelector('input').value = '看天气'; $('view').querySelector('form').requestSubmit(); await wait(700); const title = $('space-title').textContent; $('panel-toggle').click(); await wait(400); const out = { source, title, panel: $('panel').textContent.includes('你开的') }; button('请出去').click(); await wait(300); out.left = Boolean(button('请进来')); demo.arrive(ROOM(), 1); button('置顶').click(); await wait(400); out.pinned = Boolean(button('取消置顶')); button('暂停').click(); await wait(300); out.paused = $('notices').textContent.includes('房间已暂停'); button('归档').click(); await wait(300); out.archived = $('input').disabled; button('重新打开').click(); await wait(300); out.open = !$('input').disabled; return out`)
   await shot('room-panel')
   await step('back in the lobby', `$('panel-toggle').click(); key('s:lobby').click(); await wait(900); return { idle: idle() }`)
+  await step('a member asks', `demo.askHere('lobby'); await wait(700); const card = document.querySelector('#rows .desk-ask'); const box = card.getBoundingClientRect(); const view = $('stream').getBoundingClientRect(); const out = { seen: box.top >= view.top && box.bottom <= view.bottom, words: card.textContent, idle: idle() }; key('s:room_notes').click(); await wait(700); out.elsewhere = $('notices').textContent; key('s:lobby').click(); await wait(700); return out`)
+  await shot('asks')
   const LOOK = `const look = async (words) => { $('filter').value = words; $('filter').dispatchEvent(new Event('input')); await wait(700) }`
   await step('found by its words', `${LOOK}; await look('看完目录'); const rows = document.querySelectorAll('[data-key^="h:"]'); const out = { count: rows.length }; document.querySelector('[data-key^="h:"]').click(); await wait(700); out.there = $('space-title').textContent; out.lit = Boolean(document.querySelector('.desk-flash')); await look('没有人说过这个'); out.none = $('nav').textContent.includes('没有找到'); await look(''); out.gone = !$('nav').textContent.includes('说过的话'); key('s:lobby').click(); await wait(700); return { ...out, idle: idle() }`)
   await shot('search')
@@ -329,6 +331,8 @@ app.whenReady().then(async () => {
   must('and the line is found further up, without a jump', seen['reading further and further up']?.found && seen['reading further and further up'].worst < 1)
   must('a room leads back to the words it came from', seen['to the words a room came from']?.there === '大厅' && seen['to the words a room came from'].seen && seen['to the words a room came from'].link)
   must('a room can be made, changed, paused, closed and opened', Object.values(seen['a room from a message'] || { none: false }).every(Boolean))
+  const asked = seen['a member asks']
+  must('a request for permission stands in its conversation, and is pointed at from elsewhere', asked?.seen && /想新建文件，等你批准/.test(asked.words) && /别的地方有 \d+ 个操作等你批准/.test(asked.elsewhere) && asked.idle === 0)
   const hit = seen['found by its words']
   must('what was said can be found and opened', hit?.count === 1 && hit.there.includes('Claude') && hit.lit && hit.none && hit.gone)
   must('a member can be renamed, and a taken name is refused', seen['a member renamed']?.nav && seen['a member renamed'].back && /已经有人用了/.test(seen['a member renamed'].taken))

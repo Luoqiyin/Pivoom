@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { TIERS, attemptView, coreText, deliveryDetail, deliveryRows, errorText, inboxItems, madeBy, memberProblem, memberState, pausedAttempt, platformState, quotaText, routeText, timeText, nativeText } from './view.js'
+import { TIERS, askText, attemptView, coreText, deliveryDetail, deliveryRows, errorText, inboxItems, madeBy, memberProblem, memberState, pausedAttempt, platformState, quotaText, routeText, timeText, nativeText } from './view.js'
 
 const base = { state: 'running', control: null, amendment_state: null, checkpoint: null }
 const a = { member_id: 'a', display_name: '深白', state: 'ready' }
@@ -101,6 +101,8 @@ test('the permissions really in force come from the platform, never from the cho
   assert.match(codex(null, { tier_pending: true, state: 'loading' }), /核对好才接/)
   assert.match(nativeText({ platform: 'agy', native_permissions: { status: 'reported', mode: 'default', applied_tier: null } }), /传不进 Antigravity.*default/)
   assert.match(nativeText({ platform: 'agy', native_permissions: null }), /没读到/)
+  assert.match(nativeText({ platform: 'agy', native_permissions: { status: 'reported', mode: 'default', asks: 'always' } }), /每次.*先来问枢间/)
+  assert.match(nativeText({ platform: 'agy', native_permissions: { status: 'reported', mode: 'default', asks: 'outside_folder' } }), /会直接改，不来问/)
   assert.match(memberProblem({ ...a, state: 'unavailable', reason: 'native_permission_mismatch' }), /对不上/)
   const held = rowsOf(posted('m', [{ member_id: 'a', wake: 'mention', attempt_id: 'h' }]), [{ ...base, attempt_id: 'h', reason: 'permission_hook_waiting', approval_reason: 'permission_hook_waiting' }])
   assert.match(held[0].text, /另一个工具/)
@@ -142,6 +144,12 @@ test('unsure results are not reported as failures', () => {
   assert.match(coreText({ status: 'stopped', error: 'already_running' }), /另一处/)
   assert.equal(pausedAttempt([{ control: null }, { control: 'stop_now', attempt_id: 'a' }]).attempt_id, 'a')
   assert.equal(timeText('bad'), '')
+})
+
+test('a request for permission says who wants what, also for a kind the page does not know', () => {
+  assert.deepEqual(askText({ tool: 'edit', title: 'File one.txt' }, '青竹'), { text: '青竹 想修改文件，等你批准', note: '', title: 'File one.txt', why: '你不回应，它就不会执行。' })
+  assert.match(askText({ tool: 'new_kind', title: 'x' }, '青竹').text, /想做一个操作，等你批准/)
+  assert.equal(askText({ tool: 'execute', title: 'x', note: '新建一个文件' }, '青竹').note, '它的说明：新建一个文件')
 })
 
 test('matters waiting for the user are put in words; one broken connection is told once', () => {

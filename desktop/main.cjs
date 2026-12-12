@@ -5,6 +5,7 @@
 // PIVOOM_PLATFORMS (unpackaged runs only) is JSON naming the programs to use in place of the real platforms.
 // PIVOOM_CORE_ENTRY (unpackaged runs only) points at another core entry, e.g. test/fake-core.mjs.
 // SHELL_SELFTEST=1 loads the UI, captures a screenshot, runs the core check, writes a report and quits.
+// SHELL_SELFTEST_STEPS names other steps to take in between, SHELL_SELFTEST_DATA another place for the data.
 'use strict'
 
 const { app, BrowserWindow, dialog, ipcMain, Tray, Menu, Notification, nativeImage, nativeTheme, protocol, net, shell, utilityProcess } = require('electron')
@@ -251,11 +252,21 @@ function permissionList() {
   return core.permissions.map((request) => ({ ...request, member_name: memberNames.get(request.member_id) }))
 }
 
+// What the page may show about them. It can point at a request; what allows one never leaves this process.
+const clip = (text) => Array.from(String(text)).slice(0, 300).join('')
+const waitingList = () => core.permissions.map(({ attempt_id, member_id, space_id, tool, title }) => {
+  // Codex adds its own reason at the end, quoted. It says in words what the command before it does.
+  const [, quoted] = / · 平台说明 ("(?:[^"\\]|\\.)*")$/.exec(String(title)) || []
+  let note = ''
+  try { note = quoted ? clip(JSON.parse(quoted)) : '' } catch { /* the title still holds it */ }
+  return { attempt_id, member_id, space_id, tool, note, title: clip(title) }
+})
+
 const memberNames = new Map()
 
 function onPermissions(list) {
   refreshTray()
-  toPage('core:waiting', list.length)
+  toPage('core:waiting', waitingList())
   if (approvalWin && !approvalWin.webContents.isDestroyed()) approvalWin.webContents.send('permission:list', permissionList())
   if (!list.length) { if (approvalWin) approvalWin.close() } else if (!approvalWin) showApproval()
 }
@@ -447,7 +458,7 @@ function fromOurPage(event) {
 }
 
 function startCore() {
-  const dataDir = SELFTEST ? path.join(OUT_DIR, 'selftest-core') : path.join(app.getPath('userData'), 'core-v2')
+  const dataDir = SELFTEST ? process.env.SHELL_SELFTEST_DATA || path.join(OUT_DIR, 'selftest-core') : path.join(app.getPath('userData'), 'core-v2')
   const bindingFile = app.isPackaged ? null : process.env.PIVOOM_BINDINGS
   core = new CoreHost({ spawn: spawnCore, dataDir, bindings: () => readBindings(bindingFile), platformPaths: () => (!app.isPackaged && process.env.PIVOOM_PLATFORMS ? JSON.parse(process.env.PIVOOM_PLATFORMS) : platformPaths()) })
   core.on('permissions', onPermissions)
@@ -463,13 +474,13 @@ function startCore() {
     return result
   })
   ipcMain.handle('core:control', (event, input) => (fromOurPage(event) ? core.control(input) : { ok: false, error: 'forbidden' }))
-  ipcMain.handle('core:waiting', (event) => (fromOurPage(event) ? core.permissions.length : 0))
+  ipcMain.handle('core:waiting', (event) => (fromOurPage(event) ? waitingList() : []))
   ipcMain.handle('core:review-permissions', (event) => { if (fromOurPage(event)) showApproval() })
   ipcMain.handle('core:ask-tier', (event, input) => (fromOurPage(event) ? askTier(input) : { ok: false, error: 'forbidden' }))
   for (const [channel, ask] of [['core:connect', askConnect], ['core:renew', askRenew], ['core:disconnect', askDisconnect]]) {
     ipcMain.handle(channel, (event, input) => (fromOurPage(event) ? ask(input) : { ok: false, error: 'forbidden' }))
   }
-  ipcMain.handle('connect:about', (event) => (fromConnect(event) && joining ? { name: PLATFORM_NAMES[joining.platform], member: joining.member ? String(joining.member.display_name) : null, until: until() } : null))
+  ipcMain.handle('connect:about', (event) => (fromConnect(event) && joining ? { name: PLATFORM_NAMES[joining.platform], direct: joining.platform === 'agy', member: joining.member ? String(joining.member.display_name) : null, until: until() } : null))
   ipcMain.handle('connect:sessions', async (event) => {
     if (!fromConnect(event) || !joining) return { ok: false, error: 'forbidden' }
     const result = await core.platformSessions(joining.platform)
@@ -513,7 +524,8 @@ async function selftest() {
   report.core = core.state
   // Goes through the real preload and IPC; with test/fake-core.mjs the core behind it is synthetic.
   report.coreBridge = await win.webContents.executeJavaScript("(async () => { const c = window.desktop.core; const spaces = await c.listSpaces(); const bad = await c.snapshot({ space_id: '../health' }); const saved = await c.postMessage({ space_id: 'lobby', client_request_id: 'selftest-1', body: 'selftest' }); const snap = await c.snapshot({ space_id: 'lobby' }); let direct = 'reached'; try { await fetch('http://127.0.0.1:9/') } catch { direct = 'blocked' } return { state: await c.getState(), spaces: spaces.ok ? spaces.data.spaces.length : spaces.error, badInput: bad.error, saved: saved.ok ? (saved.data.deduplicated ? 'deduplicated' : 'created') : saved.error, savedCount: snap.ok ? snap.data.messages.filter((m) => m.client_request_id === 'selftest-1').length : snap.error, api: Object.keys(c), directFetch: direct } })()")
-  if (process.env.PIVOOM_BINDINGS) report.member = await require('./test/member-steps.cjs')({ win, approval: () => approvalWin, connecting: () => connectWin, dialog, outDir: OUT_DIR })
+  const steps = process.env.SHELL_SELFTEST_STEPS || (process.env.PIVOOM_BINDINGS && './test/member-steps.cjs')
+  if (steps) report.member = await require(steps)({ win, approval: () => approvalWin, connecting: () => connectWin, dialog, outDir: OUT_DIR })
   // Working set of all app processes (KB), as reported by Electron.
   const metrics = app.getAppMetrics()
   report.memory = {

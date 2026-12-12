@@ -61,7 +61,7 @@ const listeners = { state: new Set(), event: new Set(), waiting: new Set() }
 const subscribe = (kind) => (fn) => { listeners[kind].add(fn); return () => listeners[kind].delete(fn) }
 const tell = (kind, payload) => listeners[kind].forEach((fn) => fn(payload))
 const changed = (space_id) => { const at = find(spaces, 'space_id', space_id); if (at) at.revision += 1; tell('event', { type: 'space.changed', space_id }) }
-const waiting = () => inbox.filter((item) => item.kind === 'approval').length
+const waiting = () => inbox.filter((item) => item.kind === 'approval').map(({ attempt_id, member_id, space_id }) => ({ attempt_id, member_id, space_id, tool: 'create', note: '把刚才聊的整理成一份笔记', title: 'File 读书笔记.md' }))
 const find = (list, key, id) => list.find((entry) => entry[key] === id)
 let state = { status: 'ready' }
 let failNext = false
@@ -174,7 +174,7 @@ const core = {
     changed()
     return ok({ state: 'stop_requested' })
   },
-  reviewPermissions: async () => { inbox = inbox.filter((item) => item.kind !== 'approval'); tell('waiting', 0); changed(); alert('示例：这里会打开单独的批准窗口。这里当作你已经处理了。') },
+  reviewPermissions: async () => { inbox = inbox.filter((item) => item.kind !== 'approval'); tell('waiting', waiting()); changed(); alert('示例：这里会打开单独的批准窗口。这里当作你已经处理了。') },
   askTier: async ({ member_id, tier }) => {
     const who = find(members, 'member_id', member_id)
     const order = ['observe', 'limited', 'trusted', 'full']
@@ -257,6 +257,7 @@ const demo = {
   link: (status) => { state = { status }; tell('state', state) },
   arrive: (space_id, count) => { for (let i = 0; i < count; i += 1) messages.push(say(space_id, 'mem_claude', `第 ${demo.count += 1} 条，示例内容。`, 0)); changed(space_id) },
   ask: () => { inbox.push({ item_id: next('i'), kind: 'decision', reason: 'connection_lost', space_id: 'lobby', member_id: 'mem_gpt', attempt_id: null, message_id: messages[0].message_id, created_at: ago(0) }); changed() },
+  askHere: (space_id) => { inbox.push({ item_id: next('i'), kind: 'approval', reason: 'permission_requested', space_id, member_id: 'mem_gpt', attempt_id: next('x'), message_id: null, created_at: ago(0) }); tell('waiting', waiting()); changed() },
   done: (id) => { inbox = inbox.filter((item) => item.item_id !== id); changed() },
   failNext: () => { failNext = true },
   count: 0,

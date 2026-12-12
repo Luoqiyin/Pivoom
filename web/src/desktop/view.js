@@ -60,6 +60,7 @@ export function attemptView(attempt, name) {
   if (state === 'legitimate_silence') return { text: `${name} 看过了，选择不回复`, actions: [] }
   if (state === 'withheld' && attempt.reply_message_id) return { text: `${name} 的答复已经转过来，但没说明停在哪一步`, actions: [] }
   if (state === 'withheld') return { text: `没有把 ${name} 的输出转过来：${WITHHELD[reason] || '没法确认那是给这里的答复'}。可以到对应的平台窗口里看。`, warn: true, actions: [] }
+  if (state === 'ended_without_reply' && reason === 'approval_declined') return { text: `有一项操作没有获准，${name} 就停在这里了。想换个做法，直接告诉它。`, actions: [] }
   if (state === 'ended_without_reply') return { text: `${name} 结束了，但没有正式答复：${ENDED[reason] || '平台没有说明'}。需要的话可以再发一条。`, warn: true, actions: [] }
   if (state === 'settled') return { text: '你确认过不等了。之后就算有答复，也不会再转过来。', actions: [] }
   if (state === 'unknown_outcome') return { text: `不确定 ${name} 有没有做完。先到对应的平台窗口看一眼，别急着重发。看过之后可以选「不等了」，枢间就不再等这一条，也不会重发。`, warn: true, actions: ['settle'] }
@@ -184,8 +185,10 @@ export function nativeText({ platform, native_permissions: native, tier_pending:
     if (!native) return `还没读到 ${name} 实际用的权限。`
     if (native.status !== 'verified') return `对不上：${name} 实际是「${SANDBOX[native.sandbox] || '没读到'}」，和你选的档位不一样。`
     return native.applied_tier === 'full' ? `已核对：${name} 正在完全放开运行，不会来问你。`
-      : `已核对：${name} 按只读、不联网运行。只读的命令直接运行；${native.applied_tier === 'observe' ? '要改文件或联网，一律不放行' : '要改文件或联网，先来申请'}。`
+      : `已核对：${name} 按只读、不联网运行。只读的命令直接运行；${native.applied_tier === 'observe' ? '要改文件或联网，一律不放行' : '要改文件或联网，先来申请'}。${native.asks === 'other_tool' ? '申请会先交给你电脑上的另一个工具。' : ''}`
   }
+  if (native?.asks === 'always') return `${name} 每次改文件、运行命令前都先来问枢间，按你选的档位处理。`
+  if (native?.asks === 'outside_folder') return `这是你自己的会话：它那个文件夹里的文件，${name} 会直接改，不来问。运行命令、联网和动别处的文件才会来申请。想每次都问，换成枢间新开的会话。`
   const mode = native?.mode ? `现在用的是自己的「${native.mode}」模式` : '没读到现在用的是哪种模式'
   return `档位只管来问枢间的操作，传不进 ${name}。${name} ${mode}，在那边已经放行的，枢间看不到，也拦不住。`
 }
@@ -196,6 +199,9 @@ export function quotaText(entry) {
   if (!Number.isFinite(entry.used_percent)) return { label, value: '没读到', percent: null, at: '' }
   return { label, value: `已用 ${Math.round(entry.used_percent)}%`, percent: Math.min(100, Math.max(0, entry.used_percent)), at: entry.observed_at ? `${timeText(entry.observed_at)} 读到` : '' }
 }
+
+const ASKS = { read: '读取', search: '搜索', create: '新建文件', edit: '修改文件', delete: '删除', move: '移动', file_change: '改动文件', write: '写入文件', permissions: '用一组权限', execute: '运行命令', network: '联网', fetch: '联网读取' }
+export const askText = (ask, name) => ({ text: `${name} 想${ASKS[ask.tool] || '做一个操作'}，等你批准`, note: ask.note ? `它的说明：${ask.note}` : '', title: ask.title, why: '你不回应，它就不会执行。' })
 
 export const INBOX = { approval: '等你批准', decision: '等你决定', problem: '出了问题' }
 // The core says what kind of matter it is; the words are the page's. One broken connection is one matter, however many

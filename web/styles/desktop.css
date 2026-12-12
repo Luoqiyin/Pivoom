@@ -109,6 +109,10 @@ li.is-lifted .desk-item::before, .desk-group.is-lifted::before { background: var
 .desk .composer-input { font: inherit; color: var(--ink-primary); }
 .desk-at { color: var(--accent-dsh); font-weight: 600; }
 .desk-pending { opacity: 0.7; }
+.desk .desk-ask { border-color: var(--status-warn-border); background: var(--status-warn-bg); }
+.desk-ask__title { max-height: 8em; margin: 8px 0; overflow: hidden; font-size: 14px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.desk-ask__title--raw { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 13px; color: var(--ink-secondary); }
+.desk-ask__foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; font-size: 13px; color: var(--ink-secondary); }
 .desk-tools { display: flex; gap: 6px; margin-bottom: -16px; opacity: 0; }
 .msg-row:hover .desk-tools, .msg-row:focus-within .desk-tools { opacity: 1; }
 .msg-row:hover .desk-tools { transition: opacity var(--motion-instant) linear; }

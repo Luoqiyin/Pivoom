@@ -10,7 +10,7 @@ import { Order } from './order.js'
 import { merge, readAt } from './reading.js'
 import { panels, settingsView, views } from './panels.js'
 import { sortable, topIn } from './sorter.js'
-import { UNSURE, coreText, deliveryRows, errorText, inboxItems, memberProblem, memberState, pausedAttempt, routeText, timeText } from './view.js'
+import { UNSURE, askText, coreText, deliveryRows, errorText, inboxItems, memberProblem, memberState, pausedAttempt, routeText, timeText } from './view.js'
 
 const core = window.desktop.core
 const ALL = { member_id: '*', display_name: '所有人' }
@@ -25,7 +25,7 @@ export const ui = {
   // older: where the next page further up starts; null when the first message is here.
   spaces: [], roster: [], members: [], messages: [], older: null, attempts: [], inbox: [],
   space: 'lobby', view: 'space', panel: null, loaded: false,
-  waiting: 0, hint: '', replyTo: null, amend: null, follow: true, filter: '', open: unfolded(), source: null, rejoin: null,
+  waiting: [], hint: '', replyTo: null, amend: null, follow: true, filter: '', open: unfolded(), source: null, rejoin: null,
 }
 const outbox = new Outbox(window.localStorage)
 const order = new Order(window.localStorage)
@@ -548,7 +548,9 @@ const notice = (key, text, action) => el('div', { className: 'notice-card notice
 
 function spaceNotices(space) {
   const change = (label, action) => button(label, () => act('updateSpace', { space_id: space.space_id, action }))
-  const notices = ui.waiting ? [notice('approval', `有 ${ui.waiting} 个操作等你批准。你不回应，它就不会执行。`, button('去处理', () => core.reviewPermissions()))] : []
+  // Those asked for right here stand in the conversation itself.
+  const elsewhere = ui.waiting.filter((ask) => ask.space_id !== ui.space).length
+  const notices = elsewhere ? [notice('approval', `别的地方有 ${elsewhere} 个操作等你批准。你不回应，它就不会执行。`, button('去处理', () => core.reviewPermissions()))] : []
   for (const member of ui.members) {
     if (member.state === 'paused') {
       const paused = pausedAttempt(ui.attempts.filter((entry) => entry.member_id === member.member_id))
@@ -658,6 +660,18 @@ function messageRow(message) {
       button('依据', () => openPanel('message', message.message_id), 'desk-link', { data: { key: 'e:' + message.message_id } })))
 }
 
+// A request for permission comes like a message from the member. The answer is given in a window of its own.
+function askRow(ask, i) {
+  const { text, note, title, why } = askText(ask, nameOf(ask.member_id))
+  const author = memberOf(ask.member_id) || { member_id: ask.member_id, display_name: nameOf(ask.member_id) }
+  return el('article', { className: 'msg-row msg-row--agent', data: { motion: `ask:${ask.attempt_id}:${ask.title}:${i}` } },
+    el('div', { className: 'msg-card msg-card--agent desk-ask' },
+      el('div', { className: 'msg-header' }, el('span', { className: 'msg-author' }, avatar(author), el('span', { className: 'author-name' }, text))),
+      note ? el('p', { className: 'desk-ask__title' }, note) : null,
+      el('p', { className: 'desk-ask__title' + (note ? ' desk-ask__title--raw' : '') }, title),
+      el('div', { className: 'desk-ask__foot' }, el('span', {}, why), button('去处理', () => core.reviewPermissions(), 'btn-primary', { data: { key: `ask:${ask.attempt_id}:${i}` } }))))
+}
+
 function pendingRow(entry) {
   const ready = ui.core.status === 'ready'
   const back = () => {
@@ -691,7 +705,7 @@ function renderStream() {
   const still = quiet || !ui.loaded || drawn !== ui.space
   drawn = ui.loaded ? ui.space : null
   const waiting = outbox.items.filter((entry) => entry.space_id === ui.space && !ui.messages.some((message) => message.client_request_id === entry.client_request_id))
-  const rows = [...ui.messages.flatMap((message) => (message.message_id === line ? [el('div', { className: 'desk-line', role: 'separator', data: { motion: 'line' } }, '以下是未读'), messageRow(message)] : [messageRow(message)])), ...waiting.map(pendingRow)]
+  const rows = [...ui.messages.flatMap((message) => (message.message_id === line ? [el('div', { className: 'desk-line', role: 'separator', data: { motion: 'line' } }, '以下是未读'), messageRow(message)] : [messageRow(message)])), ...waiting.map(pendingRow), ...(ui.loaded ? ui.waiting.filter((ask) => ask.space_id === ui.space) : []).map(askRow)]
   const places = new Map(rows.map((row) => [row.dataset.motion, row]))
   const kept = [...$('rows').children].filter((row) => row.dataset.motion !== 'line' && places.has(row.dataset.motion))
   const anchor = ui.follow ? kept.at(-1) : kept.find((row) => row.offsetTop + row.offsetHeight > top)
