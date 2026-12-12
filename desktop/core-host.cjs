@@ -47,11 +47,6 @@ function text(value, max, field) {
   return trimmed
 }
 
-function revision(value, field) {
-  check(Number.isSafeInteger(value) && value > 0, field)
-  return value
-}
-
 function requestId(value) {
   check(typeof value === 'string' && ID.test(value), 'client_request_id')
   return value
@@ -63,9 +58,9 @@ const CALLS = {
   listSpaces: () => ({ method: 'GET', path: '/spaces' }),
   snapshot: (input) => ({ method: 'GET', path: `/spaces/${encodeURIComponent(opaque(input.space_id, 'space_id'))}/snapshot` }),
   openDirect: (input) => ({ method: 'POST', path: '/spaces', body: { peer_id: opaque(input.peer_id, 'peer_id') } }),
-  // Saves on this computer only. The core dispatches nothing for it, and the UI must say so.
-  saveLocalMessage: (input) => {
-    const body = { client_request_id: requestId(input.client_request_id), body: text(input.body, 4000, 'body'), local_only: true }
+  // Posts to the space. Who is woken is the core's decision, from the mentions and its own rules.
+  postMessage: (input) => {
+    const body = { client_request_id: requestId(input.client_request_id), body: text(input.body, 4000, 'body'), mentioned_member_ids: [] }
     if (input.reply_to_message_id != null) body.reply_to_message_id = opaque(input.reply_to_message_id, 'reply_to_message_id')
     if (input.mentioned_member_ids != null) {
       check(Array.isArray(input.mentioned_member_ids) && input.mentioned_member_ids.length <= 100, 'mentioned_member_ids')
@@ -79,21 +74,10 @@ const CALLS = {
     body: { client_request_id: requestId(input.client_request_id), title: text(input.title, 200, 'title') },
   }),
   native: (input) => ({ method: 'GET', path: `/spaces/${encodeURIComponent(opaque(input.space_id, 'space_id'))}/native` }),
-  // Really sends to the bound member. A busy member answers member_busy and nothing is recorded.
-  sendTurn: (input) => ({
-    method: 'POST',
-    path: `/spaces/${encodeURIComponent(opaque(input.space_id, 'space_id'))}/turns`,
-    body: {
-      client_request_id: requestId(input.client_request_id),
-      member_id: opaque(input.member_id, 'member_id'),
-      binding_rev: revision(input.binding_rev, 'binding_rev'),
-      body: text(input.body, 4000, 'body'),
-    },
-  }),
 }
 
 // Immediate controls the page may ask for. Approvals are deliberately absent: they go through
-// decide() and setHighest(), which only the main process calls for its own trusted windows.
+// decide() and setTier(), which only the main process calls for its own trusted windows.
 const ACTIONS = new Set(['stop_now', 'stop_checkpoint', 'amend', 'resume', 'settle'])
 
 function controlFields(input) {
@@ -103,6 +87,9 @@ function controlFields(input) {
   if (input.action === 'amend') fields.text = text(input.text, 4000, 'text')
   return fields
 }
+
+// Per member, from strictest to loosest.
+const TIERS = ['observe', 'limited', 'trusted', 'full']
 
 const PERMISSION = ['challenge', 'attempt_id', 'member_id', 'space_id', 'binding_rev', 'policy_rev', 'tool', 'title', 'impact']
 
@@ -203,7 +190,7 @@ class CoreHost extends EventEmitter {
     if (message.type === 'command.result') {
       const settle = this.#commands.get(message.command_id)
       if (!settle) return
-      if (message.ok === true) settle({ ok: true, data: pick(Object(message.result), ['state', 'earliest', 'allow', 'highest']) })
+      if (message.ok === true) settle({ ok: true, data: pick(Object(message.result), ['state', 'earliest', 'allow', 'tier']) })
       else settle({ ok: false, error: CODE.test(message.error) ? message.error : 'control_failed' })
     } else if (message.type === 'permission.request') {
       const request = pick(message, PERMISSION)
@@ -256,8 +243,9 @@ class CoreHost extends EventEmitter {
   }
 
   // Main process only, after the user confirms in a native dialog.
-  setHighest({ member_id, binding_rev, policy_rev }, highest) {
-    return this.#command({ type: 'permission.mode', member_id, binding_rev, policy_rev, highest: highest === true })
+  setTier({ member_id, binding_rev, policy_rev }, tier) {
+    if (!TIERS.includes(tier)) return Promise.resolve({ ok: false, error: 'invalid_input' })
+    return this.#command({ type: 'permission.mode', member_id, binding_rev, policy_rev, tier })
   }
 
   #keepAlive(session) {
@@ -415,4 +403,4 @@ class CoreHost extends EventEmitter {
   }
 }
 
-module.exports = { CoreHost, CALL_NAMES: Object.keys(CALLS) }
+module.exports = { CoreHost, TIERS, CALL_NAMES: Object.keys(CALLS) }

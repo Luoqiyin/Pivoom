@@ -11,7 +11,7 @@ const { app, BrowserWindow, dialog, ipcMain, Tray, Menu, nativeImage, nativeThem
 const path = require('node:path')
 const fs = require('node:fs')
 const { pathToFileURL } = require('node:url')
-const { CoreHost } = require('./core-host.cjs')
+const { CoreHost, TIERS } = require('./core-host.cjs')
 const { readBinding } = require('./binding.cjs')
 
 const UI_ROOT = path.resolve(__dirname, '..', 'web')
@@ -262,24 +262,33 @@ function fromApproval(event) {
   return Boolean(approvalWin && frame && event.sender === approvalWin.webContents && frame === approvalWin.webContents.mainFrame && frame.url.startsWith('app://approval/'))
 }
 
-// Turning it on needs a native confirmation; turning it off takes effect directly.
-async function askHighest(input) {
+// Loosening a member's permissions needs a native confirmation; tightening takes effect directly.
+const LOOSER = {
+  limited: ['受限', '读取和搜索直接放行，改动、运行命令、联网每次问你。'],
+  trusted: ['信任', '工作文件夹里的新建和修改也直接放行。删除、移动、运行命令、联网，还有文件夹外的操作，仍然每次问你。'],
+  full: ['完全', '所有操作都直接执行，不再问你，包括删除文件、运行命令这类有风险的。每次放行都会留记录。'],
+}
+
+async function askTier(input) {
   const result = await core.call('native', { space_id: input && input.space_id })
-  const binding = result.ok && result.data.binding
-  if (!binding || binding.member_id !== input.member_id) return { ok: false, error: 'no_live_member' }
-  if (input.highest !== true) return core.setHighest(binding, false)
+  const member = result.ok && (result.data.members || []).find((entry) => entry.member_id === input.member_id)
+  if (!member) return { ok: false, error: 'no_live_member' }
+  if (!TIERS.includes(input.tier)) return { ok: false, error: 'invalid_input' }
+  if (TIERS.indexOf(input.tier) <= TIERS.indexOf(member.tier)) return core.setTier(member, input.tier)
+  const [name, detail] = LOOSER[input.tier]
   const { response } = await dialog.showMessageBox(win, {
-    type: 'warning',
-    title: '最高权限',
-    message: `让 ${binding.display_name} 以后直接执行，不再逐次问你？`,
-    detail: '包括改文件、运行命令这类有风险的操作。一直有效，直到你关掉，或者换了绑定的会话。每次放行都会留记录。',
-    buttons: ['取消', '开启最高权限'],
+    type: input.tier === 'full' ? 'warning' : 'question',
+    title: '成员权限',
+    message: `把 ${member.display_name} 的权限放宽到「${name}」？`,
+    detail: detail + '\n\n一直有效，直到你改回来，或者换了接入的会话。只管这一个成员。',
+    buttons: ['取消', `改成「${name}」`],
     defaultId: 0,
     cancelId: 0,
     noLink: true,
   })
-  return response === 1 ? core.setHighest(binding, true) : { ok: false, error: 'cancelled' }
+  return response === 1 ? core.setTier(member, input.tier) : { ok: false, error: 'cancelled' }
 }
+
 
 // Runs the core-side check in Electron's own Node (utilityProcess).
 function runCoreCheck() {
@@ -334,14 +343,13 @@ function startCore() {
   ipcMain.handle('core:call', async (event, name, input) => {
     if (!fromOurPage(event)) return { ok: false, status: 0, error: 'forbidden' }
     const result = await core.call(name, input)
-    const binding = name === 'native' && result.ok && result.data.binding
-    if (binding) memberNames.set(binding.member_id, String(binding.display_name))
+    if (name === 'native' && result.ok) for (const member of result.data.members || []) memberNames.set(member.member_id, String(member.display_name))
     return result
   })
   ipcMain.handle('core:control', (event, input) => (fromOurPage(event) ? core.control(input) : { ok: false, error: 'forbidden' }))
   ipcMain.handle('core:waiting', (event) => (fromOurPage(event) ? core.permissions.length : 0))
   ipcMain.handle('core:review-permissions', (event) => { if (fromOurPage(event)) showApproval() })
-  ipcMain.handle('core:ask-highest', (event, input) => (fromOurPage(event) ? askHighest(input) : { ok: false, error: 'forbidden' }))
+  ipcMain.handle('core:ask-tier', (event, input) => (fromOurPage(event) ? askTier(input) : { ok: false, error: 'forbidden' }))
   ipcMain.handle('permission:list', (event) => (fromApproval(event) ? permissionList() : []))
   ipcMain.handle('permission:decide', (event, challenge, allow) => (fromApproval(event) ? core.decide(challenge, allow) : { ok: false, error: 'forbidden' }))
   ipcMain.handle('core:state', (event) => (fromOurPage(event) ? core.state : null))
@@ -374,7 +382,7 @@ async function selftest() {
   for (let i = 0; i < 100 && core.state.status === 'connecting'; i += 1) await new Promise((resolve) => setTimeout(resolve, 100))
   report.core = core.state
   // Goes through the real preload and IPC; with test/fake-core.mjs the core behind it is synthetic.
-  report.coreBridge = await win.webContents.executeJavaScript("(async () => { const c = window.desktop.core; const spaces = await c.listSpaces(); const bad = await c.snapshot({ space_id: '../health' }); const saved = await c.saveLocalMessage({ space_id: 'lobby', client_request_id: 'selftest-1', body: 'selftest' }); const snap = await c.snapshot({ space_id: 'lobby' }); let direct = 'reached'; try { await fetch('http://127.0.0.1:9/') } catch { direct = 'blocked' } return { state: await c.getState(), spaces: spaces.ok ? spaces.data.spaces.length : spaces.error, badInput: bad.error, saved: saved.ok ? (saved.data.deduplicated ? 'deduplicated' : 'created') : saved.error, savedCount: snap.ok ? snap.data.messages.filter((m) => m.client_request_id === 'selftest-1').length : snap.error, api: Object.keys(c), directFetch: direct } })()")
+  report.coreBridge = await win.webContents.executeJavaScript("(async () => { const c = window.desktop.core; const spaces = await c.listSpaces(); const bad = await c.snapshot({ space_id: '../health' }); const saved = await c.postMessage({ space_id: 'lobby', client_request_id: 'selftest-1', body: 'selftest' }); const snap = await c.snapshot({ space_id: 'lobby' }); let direct = 'reached'; try { await fetch('http://127.0.0.1:9/') } catch { direct = 'blocked' } return { state: await c.getState(), spaces: spaces.ok ? spaces.data.spaces.length : spaces.error, badInput: bad.error, saved: saved.ok ? (saved.data.deduplicated ? 'deduplicated' : 'created') : saved.error, savedCount: snap.ok ? snap.data.messages.filter((m) => m.client_request_id === 'selftest-1').length : snap.error, api: Object.keys(c), directFetch: direct } })()")
   if (process.env.PIVOOM_AGY_BINDING) report.member = await require('./test/member-steps.cjs')({ win, approval: () => approvalWin, outDir: OUT_DIR })
   // Working set of all app processes (KB), as reported by Electron.
   const metrics = app.getAppMetrics()

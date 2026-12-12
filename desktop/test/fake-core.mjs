@@ -72,7 +72,7 @@ listen((message) => {
     if (message.action === 'amend') send({ type: 'permission.request', instance_id, challenge: 'c-1', attempt_id: message.attempt_id, member_id: 'mem_fake', space_id: 'lobby', binding_rev: 1, policy_rev: 1, tool: 'execute', title: message.text, impact: '-', secret: 'must-not-pass' })
   }
   if (message.type === 'permission.decide') send({ type: 'command.result', instance_id, command_id: message.command_id, ok: message.challenge === 'c-1' && message.attempt_id === 'a-1', result: { allow: message.allow } })
-  if (message.type === 'permission.mode') send({ type: 'command.result', instance_id, command_id: message.command_id, ok: true, result: { highest: message.highest } })
+  if (message.type === 'permission.mode') send({ type: 'command.result', instance_id, command_id: message.command_id, ok: true, result: { tier: message.tier } })
   if (message.type === 'ping' && mode !== 'mute') send({ type: 'pong', instance_id: message.instance_id })
   if (message.type === 'drain' && mode !== 'hang_drain') {
     for (const stream of streams) { emit(stream, { type: 'draining' }); stream.end() }
