@@ -61,34 +61,87 @@ export function attemptView(attempt, name) {
   return null
 }
 
-// Where a new message can go right now, and why not when it cannot.
-export function sendOptions(binding) {
-  if (!binding) return { member: false, reason: '这里还没接入成员。消息只存在这台电脑，不会发给任何人。' }
-  const name = binding.display_name
-  const reason = {
-    loading: `正在连接 ${name}，连上后才能发给它`,
-    busy: `${name} 正忙，这条还不能发给它。要改要求或叫停，用上面那条消息里的按钮`,
-    paused: `你叫停了 ${name}，恢复后才能发给它`,
-    unknown: `上一条的结果还没弄清，暂时不能发给 ${name}`,
-    unavailable: (UNAVAILABLE[binding.reason] || (() => `现在连不上 ${name}`))(name),
-  }[binding.state]
-  return { member: binding.state === 'ready', reason: reason || '' }
+// Why a member cannot take part right now; '' when it can, or is merely busy (messages queue for it).
+export function memberProblem(member) {
+  const name = member.display_name
+  if (member.state === 'paused') return `你叫停了 ${name}，恢复后才接新消息`
+  if (member.state === 'unknown') return `${name} 上一件事的结果还没弄清，看过那条再继续`
+  if (member.state === 'unavailable') return (UNAVAILABLE[member.reason] || (() => `现在连不上 ${name}`))(name)
+  return ''
 }
 
+const names = (list) => list.map((member) => member.display_name).join('、')
+
+// One line under the input: who will see this message in full. The core decides; the page only explains the rule.
+export function routeText(space, members, mentioned, away = []) {
+  if (!space) return ''
+  if (space.state === 'archived') return '这个房间已归档，只能看。重新打开后才能说话。'
+  if (space.kind === 'direct') return members.length ? `只有 ${names(members)} 能看到` : ''
+  if (!members.length) return '这里还没有能说话的成员，消息会先留在这里'
+  const missed = away.length ? `${names(away)} 现在连不上，看不到这条` : ''
+  if (missed && !mentioned.length) return missed
+  if (mentioned.length) return `请 ${names(mentioned)} 看全文${mentioned.length < members.length ? '，其他成员只收到一行摘要' : ''}${missed && '。' + missed}`
+  return '没有 @ 谁，会先请一位成员看看，接不接由他决定'
+}
+
+// Rows shown under a message: only what moved because of it. Summaries stay in the detail page.
+export function deliveryRows(message, attempts, nameOf) {
+  const rows = []
+  for (const delivery of message.deliveries || []) {
+    if (delivery.mode === 'summary') continue
+    const name = nameOf(delivery.member_id)
+    const attempt = attempts.find((item) => item.attempt_id === delivery.attempt_id)
+    if (attempt) {
+      // Several messages can share one attempt; only the newest one carries its progress and buttons.
+      if (attempt.message_id !== message.message_id) {
+        if (ACTIVE.has(attempt.state)) rows.push({ text: `已和下面那条一起交给 ${name}`, actions: [] })
+        continue
+      }
+      const duty = delivery.mode === 'duty'
+      const view = duty && attempt.state === 'legitimate_silence' ? { text: `${name} 看过了，没有接`, actions: [] } : attemptView(attempt, name)
+      if (view) rows.push({ ...view, attempt_id: attempt.attempt_id })
+    } else if (delivery.state === 'queued') {
+      rows.push({ text: `${name} 正忙，这条排着，忙完就看`, actions: [] })
+    }
+  }
+  return rows
+}
+
+const MODE = { full: '全文', duty: '全文，请他先看要不要接', summary: '一行摘要，下次醒来时看到' }
+const STEP = { queued: '排着', submitted: '已交过去', running: '正在处理', replied: '已回复', legitimate_silence: '看过，选择不回', withheld: '答复没有转过来', ended_without_reply: '结束了，没有答复', stopped: '已停下', unknown_outcome: '结果不明', settled: '你了结了', waiting: '还没看' }
+export const deliveryDetail = (delivery) => ({ got: MODE[delivery.mode] || '不明', step: STEP[delivery.state] || '不明' })
+
+export const TIERS = [
+  { id: 'observe', name: '观察', short: '只能看', opens: '读取和搜索', asks: '', blocks: '其他操作都不放行，也不来问你' },
+  { id: 'limited', name: '受限', short: '改动前先问你', opens: '读取和搜索', asks: '改文件、运行命令、联网，每次都问你', blocks: '' },
+  { id: 'trusted', name: '信任', short: '工作文件夹里放手改', opens: '读取和搜索；在工作文件夹里新建和修改', asks: '删除、移动、运行命令、联网、文件夹以外的操作，每次都问你', blocks: '' },
+  { id: 'full', name: '完全', short: '不再问你', opens: '所有操作，包括删除和运行命令；每次都留记录', asks: '', blocks: '' },
+]
+export const tierName = (id) => TIERS.find((tier) => tier.id === id)?.name || '没读到'
+
+const WINDOW = { fiveHours: '5 小时', week: '本周', month: '本月' }
+export function quotaText(entry) {
+  const label = WINDOW[entry.window] || entry.window
+  if (!Number.isFinite(entry.used_percent)) return { label, value: '没读到', percent: null, at: '' }
+  return { label, value: `已用 ${Math.round(entry.used_percent)}%`, percent: Math.min(100, Math.max(0, entry.used_percent)), at: entry.observed_at ? `${timeText(entry.observed_at)} 读到` : '' }
+}
+
+export const INBOX = { approval: '等你批准', decision: '等你决定', problem: '出了问题', result: '有结果可看' }
+
 const ERRORS = {
-  member_busy: '成员正忙，还没送出。内容还在输入框里，不会自动补发。',
-  not_ready: '成员现在不能接新消息，还没送出。内容还在输入框里。',
-  no_live_member: '这里没有可用的成员，还没送出。',
-  core_unavailable: '本机核心还没准备好，还没送出。',
+  core_unavailable: '本机核心还没准备好。',
   not_active: '这件事刚刚已经结束了，没什么可停的。',
   command_unconfirmed: '没收到确认，不知道有没有生效。请看最新状态。',
   invalid_input: '内容是空的，或者超过了 4000 字。',
+  space_archived: '这个房间已归档，重新打开后才能说话。',
+  duplicate_name: '这个名字已经有人用了，换一个。',
+  invalid_name: '名字要 1 到 20 个字，不能有 @。',
 }
-// Nothing came back, so the request may have landed. Retrying reuses the same id and is safe.
-const UNSURE = new Set(['timeout', 'core_unreachable', 'core_restarted', 'bad_response'])
+// Nothing came back, so the request may have landed. Retrying a message reuses its id and is safe.
+export const UNSURE = new Set(['timeout', 'core_unreachable', 'core_restarted', 'bad_response'])
 export function errorText(code) {
-  if (UNSURE.has(code)) return '没收到回音，不确定有没有送出。直接再点一次就行，不会重复发。'
-  return ERRORS[code] || '没有送出，内容还在输入框里。'
+  if (UNSURE.has(code)) return '没收到回音，不确定有没有送到。会自动再试，不会重复。'
+  return ERRORS[code] || '没有成功，请看最新状态后再试。'
 }
 
 // The attempt a paused member should be resumed from.

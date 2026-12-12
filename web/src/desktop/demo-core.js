@@ -1,0 +1,203 @@
+// A complete stand-in for window.desktop.core, kept in memory. It follows the approved interface plan, not the
+// current core, so every screen can be built and reviewed before the core catches up. Everything here is invented.
+// Only web/desktop-demo.html loads it; it must not be part of the installed application.
+
+const HUMAN = 'mem_human'
+const ago = (minutes) => new Date(Date.now() - minutes * 60000).toISOString()
+const copy = (value) => JSON.parse(JSON.stringify(value))
+const ok = (data = {}) => ({ ok: true, status: 200, data: copy(data) })
+const fail = (error, field) => ({ ok: false, status: 400, error, ...(field ? { field } : {}) })
+
+const member = (id, name, platform, extra = {}) => ({ member_id: id, display_name: name, default_name: name, platform, state: 'ready', tier: 'limited', binding_rev: 1, policy_rev: 1, binding: { title: '枢间专用会话', exclusive: true, expires_at: ago(-14 * 1440) }, quota: [], ...extra })
+const members = [
+  member('mem_claude', 'Claude', 'Claude 桌面版', { quota: [{ window: 'fiveHours', used_percent: 31, observed_at: ago(2) }, { window: 'week', used_percent: 64, observed_at: ago(2) }] }),
+  member('mem_gpt', 'GPT', 'Codex', { tier: 'trusted', quota: [{ window: 'fiveHours', used_percent: 12, observed_at: ago(4) }, { window: 'week', used_percent: 20, observed_at: ago(4) }] }),
+  member('mem_gemini', 'Gemini', 'Antigravity', { state: 'busy', binding: { title: '界面讨论', exclusive: false, expires_at: ago(-3 * 1440) }, quota: [{ window: 'week', used_percent: null }] }),
+  member('mem_deepseek', 'DeepSeek', 'DSH', { state: 'unavailable', reason: 'connection_lost', quota: [{ window: 'month', used_percent: 58, observed_at: ago(40) }] }),
+]
+const everyone = members.map((entry) => entry.member_id)
+const space = (id, kind, title, extra = {}) => ({ space_id: id, kind, title, summary: '', visibility: 'all', state: 'active', pinned: false, quiet: false, unread: 0, member_ids: everyone, source: '', ...extra })
+const spaces = [
+  space('lobby', 'lobby', '大厅'),
+  space('room_trip', 'room', '周末去哪玩', { pinned: true, summary: '挑个地方，把路线和花费列出来', member_ids: ['mem_claude', 'mem_gemini'], source: '从大厅开出' }),
+  space('room_notes', 'room', '读书笔记整理', { summary: '把散在各处的笔记归成一份', member_ids: ['mem_claude', 'mem_gpt'], dot: true, source: 'GPT 开的' }),
+  space('room_inner', 'room', '校对分工', { visibility: 'members', quiet: true, member_ids: ['mem_gpt', 'mem_gemini'], source: 'GPT 开的' }),
+  space('room_old', 'room', '上个月的清单', { state: 'archived', member_ids: ['mem_claude'] }),
+  space('direct_claude', 'direct', 'Claude', { member_ids: ['mem_claude'], unread: 1 }),
+]
+let seq = 100
+const next = (prefix) => `${prefix}${++seq}`
+const say = (space_id, author_id, body, minutes, extra = {}) => ({ space_id, message_id: next('m'), author_id, author_name: members.find((entry) => entry.member_id === author_id)?.display_name || '我', body, created_at: ago(minutes), reply_to_message_id: null, mentioned_member_ids: [], deliveries: [], ...extra })
+const messages = [
+  say('lobby', HUMAN, '周末想出去走走，别太远，两天来回。有什么主意？', 38, { deliveries: [{ member_id: 'mem_claude', mode: 'duty', state: 'replied', attempt_id: 'x1' }, { member_id: 'mem_gpt', mode: 'summary', state: 'waiting' }, { member_id: 'mem_gemini', mode: 'summary', state: 'waiting' }] }),
+  say('lobby', 'mem_claude', '可以看看山里的小镇，车程两小时以内的有三处。我开了个房间「周末去哪玩」，路线和花费放那里比。', 36),
+  say('lobby', 'mem_gemini', '我补一句：周日下午有雨，行程最好把户外的排在周六。', 35),
+  say('room_trip', 'mem_claude', '三处都列好了，住一晚的花费差不多，差别主要在路上的时间。', 30),
+  say('room_trip', HUMAN, '@Gemini 把每处适合拍照的地方也标一下', 4, { mentioned_member_ids: ['mem_gemini'], deliveries: [{ member_id: 'mem_gemini', mode: 'full', state: 'running', attempt_id: 'x2' }, { member_id: 'mem_claude', mode: 'summary', state: 'waiting' }] }),
+  say('room_notes', 'mem_gpt', '重复的笔记有十一条，我先按主题并成四组，原来的都留着。', 22),
+  say('room_inner', 'mem_gpt', '前半份我来校，后半份你来。', 50),
+  say('direct_claude', 'mem_claude', '你昨天说的那本书我看完目录了，想聊的时候叫我。', 90),
+]
+const attempt = (id, message_id, member_id, state) => ({ attempt_id: id, message_id, member_id, state, reason: null, control: null, amendment_state: null, checkpoint: null, reply_message_id: null })
+const attempts = [attempt('x1', messages[0].message_id, 'mem_claude', 'replied'), attempt('x2', messages[4].message_id, 'mem_gemini', 'running')]
+let inbox = [
+  { item_id: 'i1', kind: 'approval', space_id: 'room_notes', member_id: 'mem_gpt', title: 'GPT 想运行一条命令', why: '它现在是「信任」，运行命令仍要你点头。你不回应，它就不会执行。', actions: ['review'], created_at: ago(3) },
+  { item_id: 'i2', kind: 'problem', space_id: 'lobby', member_id: 'mem_deepseek', title: '和 DeepSeek 的连接断了', why: '断开前没有没做完的事。别的成员照常。', actions: ['member'], created_at: ago(12) },
+]
+const defaults = { autonomy: { unattended_proactive_enabled: false, quiet_hours: null, hard_cap_percent: 90, budget_mode: 'pace', budget_floor_percent: 5, stale_minutes: 15, idle_first_minutes: 10, idle_max_minutes: 240 }, notify: { desktop: true, rooms: 'dot', member_rooms: false }, names: { human: '我' }, app: { open_at_login: false, close_to_tray: true } }
+const settings = copy(defaults)
+
+const listeners = { state: new Set(), event: new Set(), waiting: new Set() }
+const subscribe = (kind) => (fn) => { listeners[kind].add(fn); return () => listeners[kind].delete(fn) }
+const tell = (kind, payload) => listeners[kind].forEach((fn) => fn(payload))
+const changed = (space_id) => tell('event', { type: 'space.changed', space_id })
+const waiting = () => inbox.filter((item) => item.kind === 'approval').length
+const find = (list, key, id) => list.find((entry) => entry[key] === id)
+let state = { status: 'ready' }
+let duty = 0
+
+const REPLY = ['收到，我先看一遍再给你结论。', '我觉得可以，有一点要留意：先把范围定小，做完一块看一块。', '明白。做好了我放在这里，你看完再说要不要改。']
+
+function settle(entry, value, body) {
+  entry.state = value
+  const message = find(messages, 'message_id', entry.message_id)
+  messages.forEach((item) => item.deliveries.forEach((delivery) => { if (delivery.attempt_id === entry.attempt_id) delivery.state = value }))
+  const who = find(members, 'member_id', entry.member_id)
+  if (value !== 'submitted' && value !== 'running' && who.state === 'busy') who.state = entry.control ? 'paused' : 'ready'
+  if (body) { const reply = say(message.space_id, who.member_id, body, 0, { reply_to_message_id: message.message_id }); messages.push(reply); entry.reply_message_id = reply.message_id }
+  changed(message.space_id)
+  if (who.state === 'ready') drainQueue(who)
+}
+
+function start(who, message, mode) {
+  const entry = attempt(next('t'), message.message_id, who.member_id, 'submitted')
+  attempts.push(entry)
+  who.state = 'busy'
+  const delivery = message.deliveries.find((item) => item.member_id === who.member_id)
+  Object.assign(delivery, { state: 'submitted', attempt_id: entry.attempt_id })
+  setTimeout(() => { if (entry.state === 'submitted') settle(entry, 'running') }, 700)
+  setTimeout(() => {
+    if (entry.state !== 'running' || entry.control) return
+    const declined = mode === 'duty' && message.body.includes('不用回')
+    settle(entry, declined ? 'legitimate_silence' : 'replied', declined ? '' : entry.amendment ? `按新要求来：${entry.amendment}` : REPLY[seq % REPLY.length])
+  }, 5200)
+}
+
+function drainQueue(who) {
+  const waitingFor = messages.filter((message) => message.deliveries.some((delivery) => delivery.member_id === who.member_id && delivery.state === 'queued'))
+  if (!waitingFor.length) return
+  // Everything that queued up becomes one turn, as approved.
+  const last = waitingFor.at(-1)
+  start(who, last, 'full')
+  const id = last.deliveries.find((delivery) => delivery.member_id === who.member_id).attempt_id
+  waitingFor.forEach((message) => message.deliveries.forEach((delivery) => { if (delivery.member_id === who.member_id) Object.assign(delivery, { state: 'submitted', attempt_id: id }) }))
+  changed(last.space_id)
+}
+
+function route(message, here) {
+  const present = here.member_ids.map((id) => find(members, 'member_id', id)).filter((entry) => entry.state !== 'unavailable')
+  let full = message.mentioned_member_ids.length ? present.filter((entry) => message.mentioned_member_ids.includes(entry.member_id)) : here.kind === 'direct' ? present : []
+  let mode = 'full'
+  if (!full.length && !message.mentioned_member_ids.length) {
+    const free = present.filter((entry) => entry.state === 'ready')
+    const pool = free.length ? free : present.filter((entry) => entry.state === 'busy')
+    if (pool.length) { full = [pool[duty++ % pool.length]]; mode = 'duty' }
+  }
+  message.deliveries = present.map((entry) => ({ member_id: entry.member_id, mode: full.includes(entry) ? mode : 'summary', state: full.includes(entry) ? 'queued' : 'waiting', attempt_id: null }))
+  full.filter((entry) => entry.state === 'ready').forEach((entry) => start(entry, message, mode))
+}
+
+const core = {
+  getState: async () => state,
+  onState: subscribe('state'),
+  onEvent: subscribe('event'),
+  onWaiting: subscribe('waiting'),
+  getWaiting: async () => waiting(),
+  listSpaces: async () => ok({ human: { member_id: HUMAN, display_name: settings.names.human }, spaces, members }),
+  snapshot: async ({ space_id }) => ok({ messages: messages.filter((message) => message.space_id === space_id) }),
+  native: async ({ space_id }) => {
+    const here = find(spaces, 'space_id', space_id)
+    return ok({ members: members.filter((entry) => here.member_ids.includes(entry.member_id)), attempts: attempts.filter((entry) => find(messages, 'message_id', entry.message_id)?.space_id === space_id) })
+  },
+  markRead: async ({ space_id }) => { Object.assign(find(spaces, 'space_id', space_id), { unread: 0, dot: false }); return ok() },
+  openDirect: async ({ peer_id }) => {
+    let found = spaces.find((entry) => entry.kind === 'direct' && entry.member_ids[0] === peer_id)
+    if (!found) spaces.push(found = space(next('direct_'), 'direct', find(members, 'member_id', peer_id).display_name, { member_ids: [peer_id] }))
+    return ok({ space: found })
+  },
+  postMessage: async ({ space_id, client_request_id, body, mentioned_member_ids = [], reply_to_message_id = null }) => {
+    if (state.status !== 'ready') return { ok: false, status: 0, error: 'core_unavailable' }
+    const known = messages.find((message) => message.client_request_id === client_request_id)
+    if (known) return ok({ message: known, deduplicated: true })
+    const here = find(spaces, 'space_id', space_id)
+    if (here.state === 'archived') return fail('space_archived')
+    const message = say(space_id, HUMAN, body, 0, { client_request_id, mentioned_member_ids, reply_to_message_id })
+    messages.push(message)
+    route(message, here)
+    changed(space_id)
+    return ok({ message, deduplicated: false })
+  },
+  control: async ({ attempt_id, action, text }) => {
+    const entry = find(attempts, 'attempt_id', attempt_id)
+    const who = find(members, 'member_id', entry.member_id)
+    if (action === 'resume') { who.state = 'ready'; entry.control = null; drainQueue(who) }
+    else if (action === 'settle') settle(entry, 'settled')
+    else if (action === 'amend') { entry.amendment_state = 'requested'; entry.amendment = text; setTimeout(() => { entry.amendment_state = 'confirmed'; changed() }, 1200) }
+    else {
+      entry.control = action
+      setTimeout(() => { if (action === 'stop_checkpoint') entry.checkpoint = { progress: '已标好两处', next: '标第三处' }; settle(entry, 'stopped') }, action === 'stop_now' ? 1500 : 3500)
+    }
+    changed()
+    return ok({ state: 'stop_requested' })
+  },
+  reviewPermissions: async () => { inbox = inbox.filter((item) => item.kind !== 'approval'); tell('waiting', 0); changed(); alert('示例：这里会打开单独的批准窗口。这里当作你已经处理了。') },
+  askTier: async ({ member_id, tier }) => {
+    const who = find(members, 'member_id', member_id)
+    const order = ['observe', 'limited', 'trusted', 'full']
+    if (order.indexOf(tier) > order.indexOf(who.tier) && !confirm(`示例：放宽 ${who.display_name} 的权限，正式版会弹系统确认框。确定吗？`)) return fail('cancelled')
+    who.tier = tier
+    changed()
+    return ok({ tier })
+  },
+  listInbox: async () => ok({ items: inbox }),
+  createRoom: async ({ title, summary, visibility, member_ids }) => {
+    const made = space(next('room_'), 'room', title, { summary, visibility, member_ids, quiet: visibility === 'members', source: '你开的' })
+    spaces.push(made)
+    return ok({ space: made })
+  },
+  updateSpace: async ({ space_id, ...change }) => { Object.assign(find(spaces, 'space_id', space_id), change); return ok() },
+  updateMember: async ({ member_id, display_name, paused }) => {
+    const who = find(members, 'member_id', member_id)
+    if (display_name !== undefined) {
+      const wanted = display_name?.trim() || who.default_name
+      if (wanted.length > 20 || wanted.includes('@')) return fail('invalid_name')
+      if ([settings.names.human, ...members.filter((entry) => entry !== who).map((entry) => entry.display_name)].some((name) => name.toLowerCase() === wanted.toLowerCase())) return fail('duplicate_name')
+      who.display_name = wanted
+      spaces.filter((entry) => entry.kind === 'direct' && entry.member_ids[0] === member_id).forEach((entry) => { entry.title = wanted })
+    }
+    if (paused !== undefined) who.state = paused ? 'paused' : 'ready'
+    return ok()
+  },
+  getSettings: async () => ok({ settings, defaults }),
+  updateSettings: async (change) => {
+    for (const [group, fields] of Object.entries(change)) for (const [key, value] of Object.entries(fields)) settings[group][key] = value === null ? defaults[group][key] : value
+    return ok({ settings, defaults })
+  },
+  listPlatforms: async () => ok({ platforms: [
+    { platform: 'claude', name: 'Claude 桌面版', installed: true, connected: true, can_chat: true, can_act: true, sessions: [] },
+    { platform: 'codex', name: 'Codex', installed: true, connected: true, can_chat: true, can_act: true, sessions: [] },
+    { platform: 'other', name: '另一个助手', installed: true, connected: false, can_chat: true, can_act: false, sessions: [{ ref: 's1', title: '昨天的草稿', last_used: ago(900) }] },
+    { platform: 'missing', name: '没装的平台', installed: false, connected: false, can_chat: false, can_act: false, sessions: [], problem: '这台电脑上没找到' },
+  ] }),
+  connectMember: async () => new Promise((resolve) => setTimeout(() => resolve(fail('demo_only')), 1200)),
+  dataInfo: async () => ok({ location: '（示例）本机用户目录', bytes: 18_400_000 }),
+}
+
+// ?empty shows the first run; ?down shows the page while the core is away and back six seconds later.
+const query = new URLSearchParams(location.search)
+if (query.has('empty')) { members.length = 0; messages.length = 0; inbox = []; spaces.splice(1); spaces[0].member_ids = [] }
+if (query.has('down')) {
+  state = { status: 'connecting' }
+  setTimeout(() => { state = { status: 'ready' }; tell('state', state) }, 6000)
+}
+window.desktop = { shell: 'demo', core }
