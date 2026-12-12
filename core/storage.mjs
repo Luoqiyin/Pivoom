@@ -1,0 +1,152 @@
+import { createHash } from 'node:crypto'
+import { mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { isAbsolute, join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { nameOf, operator } from '../group/state.mjs'
+
+export const digest = value => createHash('sha256').update(value).digest('hex')
+export const validId = id => typeof id === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(id)
+export const now = () => new Date().toISOString()
+
+export class CoreError extends Error {
+  constructor(code, status = 500) {
+    super(code)
+    this.status = status
+  }
+}
+
+export function atomic(db, work) {
+  db.exec('BEGIN IMMEDIATE')
+  try {
+    const result = work()
+    db.exec('COMMIT')
+    return result
+  } catch (err) {
+    db.exec('ROLLBACK')
+    throw err
+  }
+}
+
+export function record(db, space, kind, subject, detail = {}) {
+  db.prepare('INSERT INTO receipts(space_id,kind,subject_id,created_at,detail) VALUES (?,?,?,?,?)')
+    .run(space, kind, subject, now(), JSON.stringify(detail))
+}
+
+export function createSpace(db, id, kind, title, members, peer = null) {
+  db.prepare('INSERT INTO spaces(space_id,kind,title,peer_id) VALUES(?,?,?,?)').run(id, kind, title, peer)
+  for (const member of members) {
+    db.prepare('INSERT INTO grants(space_id,member_id,can_read,can_write) VALUES(?,?,1,?)')
+      .run(id, member, Number(member === operator))
+  }
+  record(db, id, 'space.created', id)
+}
+
+function readLegacy(path) {
+  if (!isAbsolute(path) || !statSync(path).isFile()) throw Error('invalid_source')
+  // Accept a checkpointed offline copy only. Never apply pending WAL frames to another file.
+  for (const suffix of ['-wal', '-journal']) {
+    if (statSync(path + suffix, { throwIfNoEntry: false })?.size) throw Error('source_busy')
+  }
+  const source = new DatabaseSync(path, { readOnly: true })
+  try {
+    source.exec('PRAGMA trusted_schema=OFF; PRAGMA query_only=ON')
+    if (source.prepare('PRAGMA quick_check').get().quick_check !== 'ok') throw Error('damaged')
+    const rows = source.prepare('SELECT id, document FROM public_group LIMIT 2').all()
+    if (rows.length !== 1 || rows[0].id !== 1) throw Error('invalid_group')
+    return rows[0].document
+  } finally {
+    source.close()
+  }
+}
+
+function seed(db, document) {
+  const state = document ? JSON.parse(document) : { members: [], messages: [] }
+  if (!Array.isArray(state.members) || !Array.isArray(state.messages) ||
+      (document && (!Number.isSafeInteger(state.revision) || state.revision < 1))) throw Error('invalid_group')
+  const ids = [operator, ...state.members.map(m => m.member_id)]
+  for (const id of ids) {
+    if (!validId(id)) throw Error('invalid_member')
+    const name = document ? nameOf(state, id) : '本机用户'
+    db.prepare('INSERT INTO members VALUES(?,?)').run(id, name)
+  }
+  createSpace(db, 'lobby', 'lobby', '大厅', ids)
+  if (!document) return
+  db.prepare('INSERT INTO imports VALUES(?,?,?)').run('lobby', digest(document), document)
+  const seen = new Set()
+  for (const m of state.messages) {
+    const author = m.author.member_id
+    const sources = m.input_sources ?? (m.author.kind === 'native_agent' && m.quote ? [m.quote] : [])
+    if (!validId(m.id) || typeof m.body !== 'string' || !Array.isArray(m.readers) ||
+        typeof m.author.display_name !== 'string' || typeof m.time !== 'string' ||
+        !['native_agent','human'].includes(m.author.kind) || (author === operator) !== (m.author.kind === 'human') ||
+        !Array.isArray(m.mentions) || !m.mentions.every(id => ids.includes(id)) ||
+        !Array.isArray(sources) || sources.some(id => !seen.has(id)) ||
+        (m.quote != null && !seen.has(m.quote))) throw Error('invalid_message')
+    if (m.request != null) {
+      const semantics = digest(JSON.stringify({ id: m.request, body: m.body, mentions: m.mentions, quote: m.quote }))
+      if (author !== operator || !validId(m.request) || semantics !== m.semantics) throw Error('invalid_request')
+      db.prepare('INSERT INTO requests VALUES(?,?,?,?,?,?,?)')
+        .run('lobby', author, m.request, 'legacy', semantics, m.id, m.time)
+    }
+    db.prepare(`INSERT INTO messages(space_id,message_id,client_request_id,author_id,author_name,
+      body,created_at,reply_to_message_id,mentions,status) VALUES(?,?,?,?,?,?,?,?,?,'imported')`)
+      .run('lobby', m.id, m.request ?? null, author, m.author.display_name, m.body, m.time,
+        m.quote ?? null, JSON.stringify(m.mentions))
+    for (const id of m.readers) db.prepare('INSERT INTO readers VALUES(?,?,?)').run('lobby', m.id, id)
+    for (const id of new Set(sources)) db.prepare('INSERT INTO sources VALUES(?,?,?)').run('lobby', m.id, id)
+    // Old evidence stays historical. A pending legacy delivery is never a new dispatch.
+    record(db, 'lobby', 'message.imported', m.id, {
+      origin: m.author.native_origin, followed: m.followed, deliveries: m.deliveries, opening: m.opening,
+    })
+    seen.add(m.id)
+  }
+  record(db, 'lobby', 'migration.complete', digest(document), { messages: seen.size })
+}
+
+function initialize(db, legacyPath) {
+  db.exec('PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL')
+  db.exec("CREATE VIRTUAL TABLE temp.search_check USING fts5(body,tokenize='trigram'); DROP TABLE temp.search_check")
+  try {
+    const version = db.prepare('PRAGMA user_version').get().user_version
+    const document = legacyPath === undefined ? undefined : readLegacy(legacyPath)
+    if (document !== undefined && (typeof document !== 'string' || !document)) throw Error('empty')
+    if (version === 0 && !db.prepare('SELECT 1 FROM sqlite_schema LIMIT 1').get()) {
+      atomic(db, () => {
+        db.exec(readFileSync(new URL('./schema.sql', import.meta.url), 'utf8'))
+        seed(db, document)
+      })
+    } else {
+      if (version !== 1 || db.prepare('PRAGMA application_id').get().application_id !== 1347833165) {
+        throw Error('unsupported_schema')
+      }
+      if (document !== undefined && db.prepare('SELECT source_hash FROM imports').get()?.source_hash !== digest(document)) {
+        throw Error('target_not_empty')
+      }
+    }
+    if (db.prepare('PRAGMA quick_check').get().quick_check !== 'ok' ||
+        db.prepare('PRAGMA foreign_key_check').get()) throw Error('damaged')
+  } catch {
+    throw new CoreError('migration_failed')
+  }
+}
+
+// A dedicated SQLite lock file keeps the OS lock across ledger commits.
+// The kernel releases it on process death. Never delete a stale PID file or steal a lease.
+export function openStorage(directory, legacyPath) {
+  if (!isAbsolute(directory)) throw new CoreError('startup_failed')
+  mkdirSync(directory, { recursive: true, mode: 0o700 })
+  const root = realpathSync(directory)
+  const lock = new DatabaseSync(join(root, 'owner.sqlite'))
+  let db
+  try {
+    lock.exec('PRAGMA busy_timeout=0; BEGIN EXCLUSIVE')
+    db = new DatabaseSync(join(root, 'core.sqlite'))
+    initialize(db, legacyPath)
+    return { db, close() { try { db.close() } finally { lock.close() } } }
+  } catch (err) {
+    db?.close()
+    lock.close()
+    if (err.errcode === 5) throw new CoreError('already_running')
+    throw err
+  }
+}
