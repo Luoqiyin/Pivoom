@@ -10,7 +10,7 @@ import assert from 'node:assert/strict'
 import { CodexClient } from './codex.mjs'
 import { decide } from './permissions.mjs'
 
-function fixture(t, occupied = false, callbacks) {
+function fixture(t, occupied = false, callbacks, override = {}) {
   const child = Object.assign(new EventEmitter(),{stdin:new PassThrough(),stdout:new PassThrough()})
   child.stdin.on('finish',()=>{ child.stdout.end(); child.emit('close',0) })
   const updates = [], log = [], frames = [], tools = []
@@ -23,7 +23,9 @@ function fixture(t, occupied = false, callbacks) {
     if (m.id == null || !m.method) return
     const thread = {id:threadId,status:{type:'idle'},cwd:process.cwd(),turns:[]}
     const result = ({
-      'initialize':{},'thread/read':{thread},'thread/resume':{thread},'thread/queue/list':{data:occupied ? [{id:'other'}] : []},
+      'initialize':{},'thread/read':{thread},'thread/resume':{thread,approvalPolicy:'on-request',approvalsReviewer:'user',
+        sandbox:m.params?.sandbox==='danger-full-access'?{type:'dangerFullAccess'}:{type:'readOnly',networkAccess:false},
+        ...override},'thread/queue/list':{data:occupied ? [{id:'other'}] : []},
       'thread/queue/add':{queuedSubmission:{id:'queue',...m.params}},
       'thread/queue/start':{turn:{id:'one'}},'turn/steer':{turnId:'one'},'turn/interrupt':{},
     })[m.method]
@@ -34,6 +36,7 @@ function fixture(t, occupied = false, callbacks) {
   })
   const c = new CodexClient({cwd:process.cwd(),session_ref:threadId},callbacks ?? {
     update:u=>updates.push(u),evidence:(_id,event)=>log.push(event),
+    permissionHook:(id,waiting)=>log.push({id,waiting}),
     approvalBlocked:id=>log.push(['blocked',id]),
     permission:req=>{tools.push(req.toolCall);return 'accept'},
   },()=>child)
@@ -218,6 +221,18 @@ test('app-server approval reaches private IPC in full and a rejected scope reach
     if(attempt?.state==='running') break
   }
   assert.equal(attempt?.state,'running')
+  const {binding}=await request('native')
+  assert.deepEqual(binding.native_permissions,{status:'verified',applied_tier:'limited',sandbox:'read-only',
+    network_access:false,approval_policy:'on-request',approvals_reviewer:'user'})
+  const run={id:'hidden-id',eventName:'permissionRequest',executionMode:'sync',status:'running',sourcePath:'private-hook'}
+  rpc.notify('hook/started',{run})
+  const waiting=await request('native')
+  assert.equal(waiting.attempts[0].approval_reason,'permission_hook_waiting')
+  assert.equal(waiting.attempts[0].reason,'permission_hook_waiting')
+  assert.ok(!/hidden-id|private-hook/.test(JSON.stringify(waiting)))
+  assert.equal(notices.length,0)
+  rpc.notify('hook/completed',{run:{...run,status:'completed'}})
+  assert.equal((await request('native')).attempts[0].reason,null)
   const ask=async(id,command)=>{
     rpc.send({method:'item/commandExecution/requestApproval',id,
       params:{threadId:'selected',turnId:'one',itemId:id,command}})
@@ -237,6 +252,73 @@ test('app-server approval reaches private IPC in full and a rejected scope reach
   assert.equal(view.attempts[0].approval_reason,'approval_incomplete')
   assert.equal(view.attempts[0].attempt_id,attempt.attempt_id)
   assert.ok(!JSON.stringify(view).includes('private-payload'))
+  rpc.notify('hook/started',{run:{...run,id:'another'}})
   rpc.notify('turn/completed',{turn:{id:'one',status:'interrupted'}})
   await tick()
+  assert.equal((await request('native')).attempts[0].approval_reason,'approval_incomplete')
+})
+
+test('Codex resume explicitly installs the selected sandbox and verifies the complete response',async t=>{
+  for (const tier of ['observe','limited','trusted','full']) {
+    const {c,frames}=fixture(t)
+    await c.load(tier)
+    const sandbox=tier==='full'?'danger-full-access':'read-only'
+    assert.deepEqual(frames.find(m=>m.method==='thread/resume').params,
+      {threadId:'selected',sandbox,approvalPolicy:'on-request',approvalsReviewer:'user'})
+    assert.equal(c.nativePermissions.status,'verified')
+    assert.equal(c.nativePermissions.sandbox,sandbox)
+    assert.equal(c.nativePermissions.applied_tier,tier)
+  }
+  for(const override of [
+    {sandbox:{type:'workspaceWrite'}},{sandbox:{type:'dangerFullAccess'}},
+    {sandbox:{type:'readOnly',networkAccess:true}},{sandbox:{type:'readOnly'}},{sandbox:null},
+    {approvalPolicy:'never'},{approvalsReviewer:'auto_review'},{approvalsReviewer:null},
+  ]){
+    const {c,frames}=fixture(t,false,null,override)
+    await assert.rejects(c.load('limited'),/native_permission_mismatch/)
+    assert.equal(c.nativePermissions.status,'mismatch')
+    await assert.rejects(c.prompt('must not send'),/native_permission_mismatch/)
+    assert.ok(!frames.some(m=>m.method==='thread/queue/add'))
+  }
+})
+
+test('Codex never resumes an obsolete selection and never accepts a silent fallback for full',async t=>{
+  const stale=fixture(t,false,{canLoad:()=>false})
+  t.after(()=>stale.c.close())
+  await assert.rejects(stale.c.load('full'),/stale_binding/)
+  assert.ok(!stale.frames.some(m=>m.method==='thread/resume'))
+  const fallback=fixture(t,false,null,{sandbox:{type:'readOnly',networkAccess:false}})
+  await assert.rejects(fallback.c.load('full'),/native_permission_mismatch/)
+  assert.equal(fallback.c.nativePermissions.applied_tier,null)
+  assert.equal(fallback.c.nativePermissions.sandbox,'read-only')
+})
+
+test('permission hook status is turn scoped, synchronous, counted once and never exposes hook data',async t=>{
+  const {c,notify,log}=fixture(t)
+  await c.load()
+  const turn=c.prompt('hi','attempt')
+  await tick()
+  const event=(id,end=false,run={},scope={})=>notify(end?'hook/completed':'hook/started',{
+    run:{id,eventName:'permissionRequest',executionMode:'sync',status:end?'completed':'running',
+      sourcePath:'private-hook',entries:['private-output'],...run},...scope,
+  })
+  event('unrelated',false,{eventName:'preToolUse'})
+  event('async',false,{executionMode:'async'})
+  event('other',false,{}, {threadId:'other'})
+  event('wrong',false,{}, {turnId:'other'})
+  event('unknown',false,{}, {turnId:null})
+  event('late',true)
+  event('late')
+  event('one')
+  event('one')
+  event('two')
+  event('one',true)
+  assert.deepEqual(log.filter(x=>x.waiting!==undefined),[{id:'attempt',waiting:true}])
+  event('two',true)
+  event('two',true)
+  assert.deepEqual(log.at(-1),{id:'attempt',waiting:false})
+  event('last')
+  notify('turn/completed',{turn:{id:'one',status:'interrupted'}})
+  await turn
+  assert.deepEqual(log.filter(x=>x.waiting!==undefined).map(x=>x.waiting),[true,false,true,false])
 })

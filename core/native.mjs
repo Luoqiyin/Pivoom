@@ -21,6 +21,7 @@ export class NativeSession {
   #installError
   #connection
   #failure
+  #reloadPending = false
 
   constructor(ledger, config, changed, notify, factory = createAdapter) {
     this.binding = Object.freeze({ platform: 'agy', ...config })
@@ -44,12 +45,17 @@ export class NativeSession {
 
   async start() {
     if (this.#installError || this.#closed) return
+    this.#reloadPending = false
     const connection = this.#connection = Symbol()
     const current = () => !this.#closed && connection === this.#connection
     const pending = this.turns.pending()
     this.#replay = new Replay(pending)
     try {
+      const tier = this.turns.check().tier
       this.#client = this.factory(this.binding, {
+        canLoad: () => current() && !this.#reloadPending && this.turns.check().tier === tier,
+        modeChanged: () => { if (current() && !this.#replay) this.changed() },
+        permissionHook: (id,waiting,end) => { if (current()) this.#hook(id,waiting,end) },
         update: update => { if (current()) this.#update(update) },
         recovered: (id,text,status) => {
           if (!current() || this.#phase !== 'loading' || !pending || id !== pending.attempt_id ||
@@ -90,23 +96,54 @@ export class NativeSession {
           this.#groupReply(attempt, text)
         },
       })
-      await this.#client.load()
+      await this.#client.load(tier)
       if (!current() || this.#phase !== 'loading') return
+      const actual = this.#client.nativePermissions
+      if (this.binding.platform === 'codex' && (actual?.status !== 'verified' || actual.applied_tier !== tier)) {
+        throw Error('native_permission_mismatch')
+      }
       const recovered = this.#replay.final()
       if (pending && recovered && pending.control !== 'stop_now') {
         this.turns.finish(pending.attempt_id, recovered, 'session.load')
       }
       this.#phase = this.turns.pending() ? 'unknown' : 'ready'
-    } catch {
+    } catch (err) {
       if (current()) {
         this.#phase = 'unavailable'
-        this.#failure = 'load_failed'
+        this.#failure = err?.message === 'native_permission_mismatch' ? err.message : 'load_failed'
       }
     } finally {
       if (current()) {
         this.#replay = null
+        this.#applyWhenIdle()
         this.changed()
       }
+    }
+  }
+
+  #applyWhenIdle() {
+    if (this.#reloadPending && !this.#closed && !this.#active && this.#phase !== 'loading' && !this.turns.pending()) {
+      void this.#reopen()
+    }
+  }
+
+  async #reopen() {
+    // Fence old callbacks and stop dispatch before the first await. start()
+    // reads the latest committed tier, including changes made while closing.
+    this.#connection = null
+    this.#clearPermissions()
+    this.#phase = 'loading'
+    this.changed()
+    try {
+      await this.#client?.close()
+      if (this.#closed) return
+      this.#client = null
+      this.turns.check()
+      void this.start()
+    } catch {
+      this.#phase = 'unavailable'
+      this.#failure = 'load_failed'
+      this.changed()
     }
   }
 
@@ -127,6 +164,8 @@ export class NativeSession {
     const { member_id, display_name, space_id, purpose, binding_rev, policy_rev } = this.binding
     return space_id !== space ? null : {
       platform: this.binding.platform, permission_scope: 'platform_requests_only',
+      native_permissions: this.#connection ? this.#client?.nativePermissions ?? null : null,
+      tier_pending: this.binding.platform === 'codex' && (this.#reloadPending || this.#phase === 'loading'),
       member_id, display_name, space_id, purpose, binding_rev, policy_rev, ...this.#status(),
       steer: this.#client?.steer ? 'DOCUMENTED' : 'UNKNOWN',
       cancel: this.#cancel, tools: null,
@@ -214,8 +253,10 @@ export class NativeSession {
       if (this.#active === stream) this.#uncertain(id)
     } finally {
       if (this.#active === stream) {
+        this.#hook(id,false,'cleared')
         this.#active = null
         this.#clearPermissions()
+        this.#applyWhenIdle()
         this.changed()
       }
     }
@@ -234,7 +275,10 @@ export class NativeSession {
     this.#replay = null
     this.#phase = 'unavailable'
     this.#failure = 'connection_lost'
-    if (this.#active) this.#uncertain(this.#active.turn.attempt_id)
+    if (this.#active) {
+      this.#hook(this.#active.turn.attempt_id,false,'cleared')
+      this.#uncertain(this.#active.turn.attempt_id)
+    }
     this.#active = null
     this.#clearPermissions()
     this.changed()
@@ -277,6 +321,21 @@ export class NativeSession {
     return { state: 'steer_requested', earliest: 'current_turn' }
   }
 
+  get waitingAttempt() {
+    return this.#active?.hookWaiting ? this.#active.turn.attempt_id : null
+  }
+
+  #hook(id, waiting, end) {
+    if (!id || this.#active?.turn.attempt_id !== id || !!this.#active.hookWaiting === waiting) return
+    this.#active.hookWaiting = waiting
+    const event = waiting ? 'started' : end === 'cleared' ? 'cleared' : 'completed'
+    atomic(this.turns.db, () => {
+      record(this.turns.db,this.binding.space_id,'permission.hook_' + event,id,{})
+      this.turns.bump()
+    })
+    this.changed()
+  }
+
   #approvalBlocked(id) {
     if (this.#closed || !id || this.#active?.turn.attempt_id !== id) return
     atomic(this.turns.db, () => {
@@ -290,7 +349,7 @@ export class NativeSession {
 
   #permission({ toolCall, options }) {
     const stream = this.#active
-    if (!stream || stream.mixed || this.#closed || !Array.isArray(options)) return null
+    if (!stream || stream.mixed || this.#closed || this.#reloadPending || !Array.isArray(options)) return null
     let b
     try { b = this.turns.check() } catch { return null }
     const id = stream.turn.attempt_id
@@ -337,23 +396,7 @@ export class NativeSession {
     if (msg.type === 'control' && msg.action === 'settle') {
       if (!validId(msg.attempt_id) || this.#active || this.#phase === 'loading') throw conflict()
       this.turns.settle(msg.attempt_id)
-      // Fence off late updates before accepting plain text for any later request.
-      this.#connection = null
-      this.#clearPermissions()
-      if (!this.#installError) {
-        this.#phase = 'loading'
-        this.changed()
-        try {
-          await this.#client?.close()
-          if (this.#closed) return { state: 'settled' }
-          this.turns.check()
-          void this.start()
-        } catch {
-          this.#phase = 'unavailable'
-          this.#failure = 'load_failed'
-        }
-      }
-      if (!this.#closed) this.changed()
+      if (!this.#installError) await this.#reopen()
       return { state: 'settled' }
     }
     if (this.#installError) throw forbidden()
@@ -373,6 +416,10 @@ export class NativeSession {
         this.turns.bump()
       })
       this.#clearPermissions()
+      if (b.platform === 'codex' && msg.tier !== b.tier) {
+        this.#reloadPending = true
+        this.#applyWhenIdle()
+      }
       this.changed()
       return { tier: msg.tier }
     }
@@ -397,7 +444,7 @@ export class NativeSession {
     if (this.#active?.turn.attempt_id !== id) throw conflict()
     if (action === 'amend') {
       if (b.paused_by || !cleanText(msg.text) || !msg.text.trim()) throw forbidden()
-      if (!this.#client.steer) return { state: 'not_delivered', earliest: 'next_turn' }
+      if (this.#reloadPending || !this.#client.steer) return { state: 'not_delivered', earliest: 'next_turn' }
       return this.#steer(id, msg.text)
     }
     const current = this.turns.get(id).control
