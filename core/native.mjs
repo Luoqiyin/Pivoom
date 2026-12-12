@@ -21,6 +21,8 @@ export class NativeSession {
   #installError
   #connection
   #failure
+  #problemAt
+  #expiry
   #reloadPending = false
 
   constructor(ledger, config, changed, notify, factory = createAdapter) {
@@ -41,6 +43,15 @@ export class NativeSession {
     }
     this.notify = notify
     this.factory = factory
+    const expiry = () => {
+      const remaining = Date.parse(this.binding.expires_at)-Date.now()
+      if (remaining>0) this.#expiry=setTimeout(expiry,Math.min(remaining,2147483647)).unref()
+      else {
+        this.#clearPermissions()
+        this.changed()
+      }
+    }
+    if (!this.#installError) expiry()
   }
 
   async start() {
@@ -85,7 +96,7 @@ export class NativeSession {
             USING(space_id,message_id,member_id) WHERE d.attempt_id=? AND d.message_id=? AND d.member_id=?
             AND d.space_id=? AND d.binding_rev=? AND d.policy_rev=?`)
             .get(attempt,id,b.member_id,b.space_id,b.binding_rev,b.policy_rev)) throw forbidden()
-          const message = this.turns.ledger.snapshot(b.space_id).messages.find(m => m.message_id === id)
+          const message = this.turns.ledger.message(b.space_id,id,b.member_id)
           if (!message) throw forbidden()
           record(this.turns.db,b.space_id,'inbox.read',attempt,{ message_id:id })
           return { message_id:id, body:message.body }
@@ -159,6 +170,17 @@ export class NativeSession {
   }
 
   get status() { return this.#status().state }
+
+  problemSince() {
+    return this.#problemAt ??= new Date().toISOString()
+  }
+
+  approvals() {
+    const {space_id,member_id}=this.binding
+    return [...this.#permissions.values()].map(p=>({item_id:p.item_id,kind:'approval',
+      reason:'permission_requested',space_id,member_id,attempt_id:p.id,
+      message_id:this.turns.get(p.id).message_id,created_at:p.created_at}))
+  }
 
   member(space) {
     const { member_id, display_name, space_id, purpose, binding_rev, policy_rev } = this.binding
@@ -378,11 +400,13 @@ export class NativeSession {
     if (!allow) return reject ?? null
     const challenge = randomUUID()
     return new Promise(resolve => {
-      this.#permissions.set(challenge, { tier:b.tier, id, allow, reject, resolve: value => {
+      this.#permissions.set(challenge, { item_id:randomUUID(), created_at:new Date().toISOString(), tier:b.tier, id, allow, reject, resolve: value => {
         this.#permissions.delete(challenge)
+        this.changed()
         resolve(value)
         this.notify({ type: 'permission.closed', challenge })
       } })
+      this.changed()
       this.notify({ type: 'permission.request', challenge, attempt_id: id, member_id: b.member_id,
         space_id: b.space_id, binding_rev: b.binding_rev, policy_rev: b.policy_rev,
         tool, title, impact })
@@ -465,6 +489,7 @@ export class NativeSession {
   }
 
   async close() {
+    clearTimeout(this.#expiry)
     this.#lost()
     this.#closed = true
     await this.#client?.close()

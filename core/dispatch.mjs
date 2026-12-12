@@ -1,3 +1,4 @@
+import { operator } from '../group/state.mjs'
 import { randomUUID } from 'node:crypto'
 import { NativeSession } from './native.mjs'
 import { atomic, CoreError, record } from './storage.mjs'
@@ -75,6 +76,25 @@ export class Dispatch {
     return this.members(space).filter(m => m.tier).map(({ member_id, display_name }) => ({ member_id, display_name }))
   }
 
+  attention() {
+    const items=[]
+    for (const s of this.sessions.values()) {
+      const {space_id,member_id}=s.binding
+      if (!this.ledger.allowed(space_id,operator)) continue
+      const m=s.member(space_id)
+      if (m.state==='unavailable') items.push({item_id:JSON.stringify(['problem',space_id,member_id,m.reason]),
+        kind:'problem',reason:m.reason,space_id,member_id,attempt_id:null,message_id:null,created_at:s.problemSince()})
+      items.push(...s.approvals())
+    }
+    for (const row of this.db.prepare(`SELECT t.space_id,t.member_id,t.attempt_id,t.message_id,t.created_at,t.reason
+      FROM native_turns t WHERE t.state='unknown_outcome'`).iterate()) {
+      if (this.ledger.canRead(row.space_id,operator,row.message_id)) {
+        items.push({...row,item_id:'decision-'+row.attempt_id,kind:'decision'})
+      }
+    }
+    return {items:items.sort((a,b)=>b.created_at.localeCompare(a.created_at))}
+  }
+
   view(space) {
     const members = this.members(space)
     const attempts = this.sessions.values().next().value?.turns.view(space) ?? []
@@ -105,7 +125,7 @@ export class Dispatch {
   }
 
   deliveries(space, id) {
-    return this.db.prepare("SELECT d.member_id,d.mode,d.wake,d.attempt_id,CASE WHEN d.wake IS NULL AND t.attempt_id IS NOT NULL " +
+    return this.ledger.query("SELECT d.member_id,d.mode,d.wake,d.attempt_id,CASE WHEN d.wake IS NULL AND t.attempt_id IS NOT NULL " +
       "THEN 'included' ELSE coalesce(t.state,d.state) END state FROM deliveries d LEFT JOIN native_turns t USING(attempt_id) " +
       "WHERE d.space_id=? AND d.message_id=? ORDER BY d.rowid").all(space, id)
   }
@@ -147,7 +167,9 @@ export class Dispatch {
   route(space, id, mentions, replyAudience = null) {
     const db = this.db
     const at = Date.now()
-    const direct = this.ledger.space(space).kind === 'direct'
+    const current=this.ledger.space(space)
+    if (current.state!=='active' && replyAudience) return
+    const direct = current.kind === 'direct'
     const members = this.members(space).filter(m => m.tier && (!replyAudience || replyAudience.includes(m.member_id)))
     const online = members.filter(m => ['ready','loading','busy','paused'].includes(m.state))
     if (!online.length) return
@@ -166,7 +188,7 @@ export class Dispatch {
       else if (mentions.includes(m.member_id)) wake.set(m.member_id,'mention')
       else if (owner === m.member_id) wake.set(m.member_id,'owner')
     }
-    const undirected = !direct && !replyAudience && !mentions.length && !owner && fact?.kind !== 'broadcast'
+    const undirected = current.state==='active' && !direct && !replyAudience && !mentions.length && !owner && fact?.kind !== 'broadcast'
     // All-busy fallback reserves one future look. It neither claims work
     // nor changes the rules for a conversation with available participants.
     const waiting = online.every(m => ['busy','paused'].includes(m.state))
@@ -244,7 +266,7 @@ export class Dispatch {
     if (this.closed) return
     let next = Infinity
     for (const s of this.sessions.values()) {
-      if (s.status !== 'ready') continue
+      if (s.status !== 'ready' || this.ledger.space(s.binding.space_id).state!=='active') continue
       const b = s.binding
       const row = this.db.prepare("SELECT min(due_ms) due FROM deliveries WHERE space_id=? AND member_id=? AND state='queued'")
         .get(b.space_id,b.member_id)
@@ -256,7 +278,7 @@ export class Dispatch {
   flush() {
     if (this.closed) return
     for (const s of this.sessions.values()) {
-      if (s.status !== 'ready') continue
+      if (s.status !== 'ready' || this.ledger.space(s.binding.space_id).state!=='active') continue
       const b = s.binding
       const rows = this.db.prepare("SELECT d.rowid AS pos,d.*,m.author_name,m.body,m.client_request_id FROM deliveries d " +
         "JOIN messages m USING(space_id,message_id) WHERE d.space_id=? AND d.member_id=? AND d.state='queued' " +
@@ -266,9 +288,8 @@ export class Dispatch {
       const job = atomic(this.db, () => {
         const last = rows.find(r => r.batch && r.batch !== first.batch)?.pos ?? Infinity
         const selected = rows.filter(r => r.batch === first.batch || (!r.batch && r.pos < last))
-        const visible = new Set(this.ledger.snapshot(b.space_id).messages.map(m => m.message_id))
         const valid = selected.filter(r => {
-          if (r.binding_rev === b.binding_rev && r.policy_rev === b.policy_rev && visible.has(r.message_id) &&
+          if (r.binding_rev === b.binding_rev && r.policy_rev === b.policy_rev && this.ledger.canRead(b.space_id,operator,r.message_id) &&
               this.db.prepare("SELECT 1 FROM readers WHERE space_id=? AND message_id=? AND member_id=?")
                 .get(b.space_id,r.message_id,b.member_id)) return true
           this.db.prepare("UPDATE deliveries SET state='blocked' WHERE rowid=?").run(r.pos)
