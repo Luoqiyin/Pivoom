@@ -179,6 +179,16 @@ const core = {
     changed(space_id)
     return ok({ message, deduplicated: false })
   },
+  withdrawMessage: async ({ space_id, message_id }) => {
+    const idx = messages.findIndex((message) => message.space_id === space_id && message.message_id === message_id)
+    if (idx < 0) return fail('not_found')
+    const message = messages[idx]
+    if (message.author_id !== HUMAN) return fail('forbidden')
+    if ((message.deliveries || []).some((delivery) => delivery.state !== 'queued' || delivery.attempt_id)) return fail('already_started')
+    messages.splice(idx, 1)
+    changed(space_id)
+    return ok({ message })
+  },
   dismissQuestion: async ({ space_id, message_id }) => { const message = messages.find((entry) => entry.message_id === message_id); message.ask.state = 'dismissed'; changed(space_id); return ok({ message }) },
   onWords: subscribe('words'),
   refuse: async (ref, words) => {

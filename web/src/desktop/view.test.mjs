@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { OWN, TIERS, answerText, askText, besideText, attemptView, coreText, deliveryDetail, deliveryRows, errorText, inboxItems, madeBy, memberProblem, memberState, pausedAttempt, platformState, quotaText, routeText, timeText, nativeText } from './view.js'
+import { OWN, TIERS, answerText, askText, besideText, attemptView, canWithdrawMessage, coreText, deliveryDetail, deliveryRows, errorText, inboxItems, madeBy, memberProblem, memberState, pausedAttempt, platformState, quotaText, routeText, timeText, nativeText } from './view.js'
 
 const base = { state: 'running', control: null, amendment_state: null, checkpoint: null }
 const a = { member_id: 'a', display_name: '深白', state: 'ready' }
@@ -205,4 +205,14 @@ test('an answer says in full what was decided, and nothing is sent without one',
   assert.equal(besideText({ refused: false, words: '先备份' }), '先备份')
   const [item] = inboxItems([{ item_id: 'q', kind: 'question', reason: 'choice', question: '去哪', space_id: 's', member_id: 'a', message_id: 'm' }], nameOf)
   assert.deepEqual([item.title, item.why, item.actions], ['深白 要你定一件事', '去哪', ['open']])
+})
+
+test('queued messages can be withdrawn only before any member starts processing', () => {
+  const mine = { author_id: 'me', status: 'posted', deliveries: [{ member_id: 'b', state: 'queued', attempt_id: null }] }
+  assert.equal(canWithdrawMessage(mine, 'me'), true)
+  assert.equal(canWithdrawMessage(mine, 'other'), false)
+  assert.equal(canWithdrawMessage({ ...mine, deliveries: [{ member_id: 'b', state: 'submitted', attempt_id: 't1' }] }, 'me'), false)
+  assert.equal(canWithdrawMessage({ ...mine, deliveries: [{ member_id: 'a', state: 'queued', attempt_id: null }, { member_id: 'b', state: 'running', attempt_id: 't2' }] }, 'me'), false)
+  assert.equal(canWithdrawMessage({ ...mine, deliveries: [] }, 'me'), false)
+  assert.match(errorText('already_started'), /已经开始处理/)
 })

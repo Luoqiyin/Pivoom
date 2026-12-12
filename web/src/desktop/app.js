@@ -16,7 +16,7 @@ import { closeLightbox, createAttachments } from './attach.js'
 import { closeMenu, openMenu, shouldSkipContextMenu } from './menu.js'
 import { buildSnippet, hasDraft, NavStack, ScrollMemory } from './nav-state.js'
 import { createVoice } from './voice.js'
-import { UNSURE, besideText, coreText, deliveryRows, errorText, inboxItems, memberProblem, memberState, pausedAttempt, routeText, timeText } from './view.js'
+import { UNSURE, besideText, canWithdrawMessage, coreText, deliveryRows, errorText, inboxItems, memberProblem, memberState, pausedAttempt, routeText, timeText } from './view.js'
 
 const core = window.desktop.core
 const ALL = { member_id: '*', display_name: '所有人' }
@@ -693,14 +693,34 @@ function openMessageMenu(message, event) {
   const mine = message.author_id === ui.human.member_id
   const closed = spaceOf()?.state === 'archived'
   const peer = !mine && memberOf(message.author_id)
+  const withdrawable = !closed && has('withdrawMessage') && canWithdrawMessage(message, ui.human.member_id)
   openMenu({ x: event.clientX, y: event.clientY, opener: event.currentTarget, label: '消息操作', items: [
-    { label: '复制全文', action: () => copyMessage(message.body) },
+    String(message.body || '').trim() ? { label: '复制全文', action: () => copyMessage(message.body) } : null,
     closed ? null : { label: '引用', action: () => { ui.replyTo = message.message_id; saveDraft(); renderComposer(); $('input').focus() } },
     { label: '从这条开房间', action: () => { ui.source = message; openView('newRoom') } },
     '---',
     { label: '查看依据', action: () => openPanel('message', message.message_id) },
     peer ? { label: `和 ${peer.display_name} 私聊`, action: () => openDirect(peer.member_id) } : null,
+    withdrawable ? '---' : null,
+    withdrawable ? { label: '撤回并放回输入框', action: () => withdraw(message) } : null,
   ] })
+}
+
+async function withdraw(message) {
+  if (!has('withdrawMessage')) return
+  const result = await core.withdrawMessage({ space_id: ui.space, message_id: message.message_id })
+  if (!result?.ok) {
+    say(errorText(result?.error))
+    await load()
+    return
+  }
+  if (message.body) {
+    $('input').value = [message.body, $('input').value].filter(Boolean).join('\n')
+    edited()
+  }
+  say('消息已撤回并放回输入框', { duration: 4000 })
+  await load()
+  $('input').focus()
 }
 
 // The heading of a group opens and closes it. Closed, it says when something new is inside.
@@ -1019,6 +1039,14 @@ function messageRow(message) {
   const author = memberOf(message.author_id) || { member_id: message.author_id, display_name: message.author_name || '成员' }
   const since = flash?.id === message.message_id ? performance.now() - flash.at : Infinity
   const lit = since < MOTION.duration.highlight
+  const rows = deliveryRows(message, { ...ui, nameOf, human: ui.human.member_id, outside: outsiders().map((member) => member.member_id), offline: ui.link !== 'ready' })
+  const withdrawable = spaceOf()?.state !== 'archived' && has('withdrawMessage') && canWithdrawMessage(message, ui.human.member_id)
+  const statusNodes = rows.map(progress)
+  if (withdrawable) {
+    const withdrawBtn = button('撤回', () => withdraw(message), 'desk-link', { data: { key: 'w:' + message.message_id } })
+    if (statusNodes.length) statusNodes[statusNodes.length - 1].append(withdrawBtn)
+    else statusNodes.push(el('div', { className: 'desk-attempt' }, el('span', {}, '正在排队，还没开始处理'), withdrawBtn))
+  }
   return el('article', { className: 'msg-row ' + (mine ? 'msg-row--human' : 'msg-row--agent'), data: { message: message.message_id, motion: rowKey(message) } },
     el('div', { className: 'msg-card ' + (mine ? 'msg-card--human' : 'msg-card--agent') + (lit ? ' desk-flash' : ''), style: lit ? `--since: ${-Math.round(since)}ms` : null, oncontextmenu: (event) => openMessageMenu(message, event) },
       el('div', { className: 'msg-header' },
@@ -1029,10 +1057,10 @@ function messageRow(message) {
       String(message.body || '').trim() ? renderMarkdown(message.body, { id: message.message_id, mentions: mentionNames(message), el, onCopy: (ok) => say(ok ? '已复制' : '没复制上，请选中文字后再复制'), onRedraw: renderStream }) : null,
       attachments?.renderMessageAttachments(ui.space, message.attachments),
       message.ask ? questionCard(message, { jump, sending: outbox.items.some((entry) => !entry.error && entry.reply_to_message_id === message.message_id) }) : null),
-    deliveryRows(message, { ...ui, nameOf, human: ui.human.member_id, outside: outsiders().map((member) => member.member_id), offline: ui.link !== 'ready' }).map(progress),
+    statusNodes,
     opened.length ? el('div', { className: 'desk-attempt' }, el('span', {}, '从这里开了房间'), opened.map((room) => button(titleOf(room), () => openSpace(room.space_id), 'desk-link', { data: { key: `o:${message.message_id}:${room.space_id}` } }))) : null,
     el('div', { className: 'desk-tools' },
-      button('复制', () => copyMessage(message.body), 'desk-link', { data: { key: 'c:' + message.message_id } }),
+      String(message.body || '').trim() ? button('复制', () => copyMessage(message.body), 'desk-link', { data: { key: 'c:' + message.message_id } }) : null,
       spaceOf()?.state === 'archived' ? null : button('引用', () => { ui.replyTo = message.message_id; saveDraft(); renderComposer(); $('input').focus() }, 'desk-link', { data: { key: 'r:' + message.message_id } }),
       button('开房间', () => { ui.source = message; openView('newRoom') }, 'desk-link', { data: { key: 'n:' + message.message_id } }),
       button('依据', () => openPanel('message', message.message_id), 'desk-link', { data: { key: 'e:' + message.message_id } })))

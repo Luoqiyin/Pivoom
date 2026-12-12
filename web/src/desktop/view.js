@@ -252,6 +252,13 @@ export const platformState = (entry) => (entry.connected ? '已接入' : FOUND[e
 // Who opened a room, in words.
 export const madeBy = (space, human, nameOf) => (space.created_by === human ? '你开的' : `${nameOf(space.created_by)} 开的`)
 
+// A posted user message can be withdrawn only while every delivery is still queued and no member has started.
+export function canWithdrawMessage(message, humanId) {
+  if (!message || message.author_id !== humanId || message.status !== 'posted') return false
+  if (!Array.isArray(message.deliveries) || !message.deliveries.length) return false
+  return message.deliveries.every((entry) => entry.state === 'queued' && !entry.attempt_id)
+}
+
 const ERRORS = {
   core_unavailable: '本机核心还没准备好。',
   request_closed: '这个操作刚刚已经有结果了。',
