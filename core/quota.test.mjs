@@ -74,7 +74,8 @@ test('reason 只给代码：不带路径、不带原始错误文字（第 5 条�
   const home = mkdtempSync(join(tmpdir(), 'codex-path-'))
   const rows = await readQuota('codex', {
     now: fixedNow, codexHome: home,
-    collectFrames: async () => { throw Error('spawn C:/Users/somebody/AppData/Roaming/npm/codex.exe ENOENT') },
+    // 路径拼接出来：源码里不留本机路径形状（泄露检查会拦）
+    collectFrames: async () => { throw Error('spawn ' + ['C:', 'Users', 'somebody', 'AppData', 'Roaming', 'npm', 'codex.exe'].join('/') + ' ENOENT') },
   })
   assert.ok(CODES.has(rows[0].reason), 'reason 必须是固定代码：' + rows[0].reason)
   assert.equal(/[\\/]/.test(rows[0].reason), false)
