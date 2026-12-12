@@ -12,7 +12,7 @@ import { panels, settingsView, views } from './panels.js'
 import { sortable, topIn } from './sorter.js'
 import { approvalCard, questionCard } from './cards.js'
 import { copyText, renderMarkdown, restoreMarkdownScroll, stripMarkdown } from './markdown.js'
-import { hasDraft, ScrollMemory } from './nav-state.js'
+import { hasDraft, NavStack, ScrollMemory } from './nav-state.js'
 import { UNSURE, besideText, coreText, deliveryRows, errorText, inboxItems, memberProblem, memberState, pausedAttempt, routeText, timeText } from './view.js'
 
 const core = window.desktop.core
@@ -28,12 +28,16 @@ export const ui = {
   // older: where the next page further up starts; null when the first message is here.
   spaces: [], roster: [], members: [], messages: [], older: null, attempts: [], inbox: [],
   space: 'lobby', view: 'space', panel: null, loaded: false,
-  waiting: [], hint: '', replyTo: null, amends: {}, answers: {}, follow: true, filter: '', open: unfolded(), source: null, rejoin: null,
+  waiting: [], hint: '', replyTo: null, amends: {}, answers: {}, follow: true, filter: '', open: unfolded(), source: null, rejoin: null, fromInbox: false,
 }
 const outbox = new Outbox(window.localStorage)
 const order = new Order(window.localStorage)
 const scrollMemory = new ScrollMemory()
+const navStack = new NavStack(20)
 let restoreSpot = null
+let transientBack = null
+let popupCloser = null
+export function registerPopupCloser(fn) { popupCloser = fn }
 let requestId = null
 let generation = 0
 let picker = null
@@ -134,10 +138,13 @@ async function reach(id, draw, pages = PAGES) {
   return loaded(id)
 }
 
-export function openMessage(spaceId, id) {
-  if (ui.space === spaceId && ui.view === 'space') return jump(id)
+export function openMessage(spaceId, id, options = {}) {
+  if (ui.space === spaceId && ui.view === 'space') {
+    if (options.fromInbox) { ui.fromInbox = true; renderTop() }
+    return jump(id)
+  }
   target = id
-  openSpace(spaceId)
+  openSpace(spaceId, options)
 }
 
 // ---- read and unread ----
@@ -198,9 +205,19 @@ function tally() {
   settleCount()
 }
 
-export function openSpace(id) {
+function currentLocation() {
+  if (ui.view === 'inbox') return { kind: 'inbox' }
+  if (ui.view === 'space') return { kind: 'space', spaceId: ui.space }
+  return null
+}
+
+export function openSpace(id, { fromHistory = false, fromInbox = false } = {}) {
   captureScroll()
   saveDraft()
+  if (!fromHistory) {
+    const prev = currentLocation()
+    if (prev && !(prev.kind === 'space' && prev.spaceId === id)) navStack.push(prev)
+  }
   if (motion.offset('stream').y) motion.to('stream', $('rows'), {}, { shift: { y: -motion.offset('stream').y } })
   const switching = ui.space !== id
   if (switching) {
@@ -212,7 +229,7 @@ export function openSpace(id) {
   if (switching || ui.view !== 'space') { away = true; landing = line = null }
   const sameSaved = !switching && ui.view !== 'space' && ui.loaded && !spaceOf(id)?.unread && !unread().length ? scrollMemory.get(id) : null
   if (sameSaved && loaded(sameSaved.id)) restoreSpot = sameSaved
-  Object.assign(ui, { view: 'space', space: id, follow: !sameSaved, hint: '' })
+  Object.assign(ui, { view: 'space', space: id, follow: !sameSaved, hint: '', fromInbox: Boolean(fromInbox) })
   closeNav()
   readDraft()
   render()
@@ -220,15 +237,47 @@ export function openSpace(id) {
   $('input').focus()
 }
 
-export function openView(view) {
+export function openView(view, { fromHistory = false } = {}) {
   captureScroll()
   saveDraft()
+  const prev = currentLocation()
+  if (view === 'newRoom' || view === 'connect') {
+    if (prev) transientBack = prev
+  } else if (view === 'inbox') {
+    if (!fromHistory && prev && prev.kind !== 'inbox') navStack.push(prev)
+    ui.fromInbox = false
+  }
   away = true
   Object.assign(ui, { view, panel: null })
   views[view]?.opened?.()
   closeNav()
   render()
   load()
+}
+
+export function exitTransientView() {
+  const dest = transientBack
+  transientBack = null
+  if (dest?.kind === 'inbox') return openView('inbox', { fromHistory: true })
+  const id = dest?.spaceId && spaceOf(dest.spaceId) ? dest.spaceId : 'lobby'
+  openSpace(id, { fromHistory: true })
+}
+
+export function goBack() {
+  if (ui.view === 'newRoom' || ui.view === 'connect') { exitTransientView(); return true }
+  const prev = navStack.pop((entry) => entry.kind === 'inbox' || Boolean(spaceOf(entry.spaceId)))
+  if (!prev) return false
+  if (prev.kind === 'inbox') openView('inbox', { fromHistory: true })
+  else openSpace(prev.spaceId, { fromHistory: true })
+  return true
+}
+
+function clearFilter() {
+  clearTimeout(asking)
+  ui.filter = ''
+  $('filter').value = ''
+  found = { text: '', messages: [] }
+  renderNav()
 }
 
 let opener = null
@@ -638,6 +687,13 @@ function renderTop() {
   const only = direct && ui.members[0]
   $('space-title').textContent = view ? view.title : direct ? `和 ${space.title} 私聊` : titleOf(space)
   $('space-subtitle').textContent = view ? view.subtitle : direct ? (only ? memberState(only) : '') : [space?.summary, ui.members.length ? `${ui.members.length} 位成员` : ui.loaded ? '还没有成员' : ''].filter(Boolean).join(' · ')
+  const back = $('back-inbox')
+  const showBack = !view && ui.fromInbox
+  back.classList.toggle('hidden', !showBack)
+  if (showBack) {
+    back.textContent = ui.inbox.length ? `← 待我处理 · 剩 ${ui.inbox.length} 项` : '← 待我处理（已清完）'
+    back.setAttribute('aria-label', back.textContent)
+  }
   const toggle = $('panel-toggle')
   const detail = !view && space && (direct ? only && ['member', only.member_id] : ['space', space.space_id])
   toggle.classList.toggle('hidden', !ui.panel && !detail)
@@ -682,7 +738,7 @@ function progress(row) {
     else ui.amends[ui.space] = { id: row.attempt_id, text: '' }
     renderStream()
     document.querySelector('.desk-amend input')?.focus()
-  }, 'desk-link'))
+  }, 'desk-link', action === 'amend' ? { data: { amend: row.attempt_id } } : undefined))
   let form = null
   if (amend?.id === row.attempt_id && row.actions.includes('amend')) {
     const field = el('input', { value: amend.text, maxLength: 4000, 'aria-label': '新要求', placeholder: '现在改成…', data: { key: 'amend' }, oninput: (event) => { if (ui.amends[ui.space]) ui.amends[ui.space].text = event.target.value } })
@@ -887,6 +943,7 @@ function slideStage(change) {
   $('desk').classList.add('is-sliding')
   const slide = (id, x, key = id, done) => x && motion.to(key, $(id), {}, { shift: { x }, spring: 'space', done })
   slide('heading', l)
+  if (!$('back-inbox').classList.contains('hidden')) slide('back-inbox', l)
   for (const [id, key] of views[ui.view] ? [['view']] : [['rows', 'stream'], ['composer']]) slide(id, (l + r) / 2, key)
   slide('notices', (l + r) / 2, 'notices', () => $('desk').classList.remove('is-sliding'))
 }
@@ -990,6 +1047,7 @@ function closePanel() {
 
 $('btn-send').addEventListener('click', send)
 $('jump').addEventListener('click', leap)
+$('back-inbox').addEventListener('click', () => openView('inbox'))
 document.addEventListener('visibilitychange', () => { if (document.hidden) away = true; else load() })
 // follow stays true while the reader is at the newest message; notices and the input growing must not break it.
 $('stream').addEventListener('scroll', () => {
@@ -1016,7 +1074,7 @@ $('input').addEventListener('click', updatePicker)
 $('input').addEventListener('blur', () => { picker = null; renderPicker() })
 $('picker').addEventListener('mouseleave', () => markPick(-1))
 $('input').addEventListener('keydown', (event) => {
-  if (event.isComposing) return
+  if (event.isComposing || event.keyCode === 229) return
   if (picker && ['ArrowDown', 'ArrowUp', 'Enter', 'Tab', 'Escape'].includes(event.key)) {
     event.preventDefault()
     event.stopPropagation()
@@ -1030,12 +1088,52 @@ $('input').addEventListener('keydown', (event) => {
   }
   if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); send() }
 })
+window.addEventListener('mouseup', (event) => {
+  if (event.button === 3 && !dialog) { event.preventDefault(); goBack() }
+})
 document.addEventListener('keydown', (event) => {
-  if (event.ctrlKey && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'b') { event.preventDefault(); return dialog ? undefined : setRail(!rail) }
-  if (event.key !== 'Escape' || event.isComposing) return
-  if (dialog) return setDialog(false)
-  if (navOpen()) { closeNav(); $('menu').focus() }
-  else if (ui.panel) closePanel()
+  if (event.isComposing || event.keyCode === 229) return
+  if (event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey && event.key.toLowerCase() === 'b') { event.preventDefault(); return dialog ? undefined : setRail(!rail) }
+  if (event.altKey && !event.ctrlKey && !event.shiftKey && !event.metaKey && event.key === 'ArrowLeft') {
+    if (dialog) return
+    event.preventDefault()
+    goBack()
+    return
+  }
+  if (event.key !== 'Escape') return
+  if (popupCloser?.()) { event.preventDefault(); return }
+  if (picker) { event.preventDefault(); picker = null; renderPicker(); $('input').focus(); return }
+  if (dialog) { event.preventDefault(); setDialog(false); return }
+  if (navOpen()) { event.preventDefault(); closeNav(); $('menu').focus(); return }
+  const filter = $('filter')
+  if (document.activeElement === filter || ui.filter || filter.value) {
+    event.preventDefault()
+    if (ui.filter || filter.value) {
+      clearFilter()
+      if (document.activeElement === filter) filter.focus()
+    } else {
+      filter.blur()
+      ;(views[ui.view] ? $('nav').querySelector('[aria-current]') : $('input'))?.focus({ preventScroll: true })
+    }
+    return
+  }
+  if (ui.view === 'space' && ui.amends[ui.space]) {
+    event.preventDefault()
+    const attemptId = ui.amends[ui.space].id
+    delete ui.amends[ui.space]
+    renderStream()
+    $('stream').querySelector(`[data-amend="${CSS.escape(attemptId)}"]`)?.focus({ preventScroll: true })
+    return
+  }
+  if (ui.view === 'space' && ui.replyTo && document.activeElement === $('input')) {
+    event.preventDefault()
+    ui.replyTo = null
+    saveDraft()
+    renderComposer()
+    return
+  }
+  if (ui.panel) { event.preventDefault(); closePanel(); return }
+  if (ui.view === 'newRoom' || ui.view === 'connect') { event.preventDefault(); exitTransientView() }
 })
 
 core.onState((state) => { setCore(state); render(); if (state.status === 'ready') { load(); flush() } })

@@ -1,6 +1,6 @@
 // Side panels (member, space, message) and full views (inbox, settings, new room, connect).
 import { generateClientRequestId } from '../draft-store.js'
-import { act, has, load, memberOf, nameOf, openDirect, openMessage, openPanel, openSpace, openView, render, say, spaceOf, titleOf, ui } from './app.js'
+import { act, exitTransientView, has, load, memberOf, nameOf, openDirect, openMessage, openPanel, openSpace, openView, render, say, spaceOf, titleOf, ui } from './app.js'
 import { avatar, button, el } from './dom.js'
 import * as motion from './motion.js'
 import { INBOX, TIERS, deliveryDetail, errorText, madeBy, platformName, memberProblem, dayText, memberState, nativeText, platformState, quotaText, timeText } from './view.js'
@@ -129,14 +129,14 @@ export const panels = { member, space, message }
 const INBOX_ACTION = {
   review: () => button('去处理', () => core.reviewPermissions(), 'btn-primary'),
   member: (item) => button('看看', () => { ui.panel = { kind: 'member', id: item.member_id }; render() }),
-  open: (item) => button('去看那条', () => openMessage(item.space_id, item.message_id), 'btn-primary'),
+  open: (item) => button('去看那条', () => openMessage(item.space_id, item.message_id, { fromInbox: true }), 'btn-primary'),
 }
 
 const inbox = {
   title: '待我处理',
   subtitle: '要你批准、决定或看一眼的事都在这里',
   draw: () => (ui.inbox.length ? ui.inbox.map((item) => el('article', { className: 'desk-card', data: { motion: 'inbox:' + item.item_id } },
-    row(el('span', { className: 'desk-kind desk-kind--' + item.kind }, INBOX[item.kind] || '提醒'), item.space_id ? el('button', { type: 'button', className: 'desk-link', data: { key: 'in:' + item.item_id }, onclick: () => openSpace(item.space_id) }, titleOf(spaceOf(item.space_id))) : null, el('span', { className: 'desk-item__state' }, item.created_at ? timeText(item.created_at) : '')),
+    row(el('span', { className: 'desk-kind desk-kind--' + item.kind }, INBOX[item.kind] || '提醒'), item.space_id ? el('button', { type: 'button', className: 'desk-link', data: { key: 'in:' + item.item_id }, onclick: () => openSpace(item.space_id, { fromInbox: true }) }, titleOf(spaceOf(item.space_id))) : null, el('span', { className: 'desk-item__state' }, item.created_at ? timeText(item.created_at) : '')),
     el('h3', {}, item.title), item.subject ? el('p', { className: 'desk-ask__title desk-ask__title--raw' }, item.subject) : null, el('p', {}, item.why), row((item.actions || []).map((action) => INBOX_ACTION[action]?.(item))))) : [el('p', { className: 'desk-empty' }, '现在没有要你处理的事。')]),
 }
 
@@ -251,7 +251,7 @@ const newRoom = {
       el('label', {}, '名称', title), el('label', {}, '简介（可以不填）', summary),
       el('fieldset', {}, el('legend', {}, '请谁进来'), people),
       el('label', { className: 'desk-check' }, closed, '只有房间里的成员能看到'),
-      row(el('button', { type: 'submit', className: 'btn-primary' }, '建好并打开'), button('取消', () => openView('space'))))]
+      row(el('button', { type: 'submit', className: 'btn-primary' }, '建好并打开'), button('取消', () => exitTransientView())))]
   },
 }
 
@@ -290,7 +290,7 @@ const connect = {
   opened: () => { platforms = null },
   draw: () => {
     if (!platforms) { loadPlatforms(); return [note('正在查看这台电脑…')] }
-    return [...platforms.map(platformCard), button('再找一遍', () => { platforms = null; render() })]
+    return [...platforms.map(platformCard), row(button('再找一遍', () => { platforms = null; render() }), button('返回', () => exitTransientView()))]
   },
 }
 

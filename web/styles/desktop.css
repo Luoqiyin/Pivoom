@@ -99,6 +99,8 @@ li.is-lifted .desk-item::before, .desk-group.is-lifted::before { background: var
 .desk-heading { flex: 1; min-width: 0; }
 .desk-heading > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .desk-menu { display: none; }
+.desk-back { flex-shrink: 0; padding: 5px 10px; font-size: 12.5px; white-space: nowrap; }
+.desk-back.hidden { display: none; }
 .desk-talk { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .desk-talk.hidden { display: none; }
 /* A half-finished smooth scroll would make the next redraw think the user had scrolled up. */
