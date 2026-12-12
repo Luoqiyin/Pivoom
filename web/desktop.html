@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>枢间</title>
+  <link rel="icon" type="image/svg+xml" href="./assets/app-icon.svg" />
+  <link rel="stylesheet" href="./styles/tokens.css" />
+  <link rel="stylesheet" href="./styles/app.css" />
+  <link rel="stylesheet" href="./styles/desktop.css" />
+</head>
+<body>
+  <!-- 桌面应用的界面，走本机核心的 v2 接口；浏览器版仍是 index.html -->
+  <div class="desk">
+    <nav class="desk-nav" aria-label="大厅、私聊和成员">
+      <div class="desk-brand">
+            <div class="space-mark" aria-hidden="true">
+              <!-- 内联图标：门扇（.door-leaf）单独做启动推门、悬停微张、连接中呼吸动画；源文件 assets/app-icon.svg -->
+              <svg class="space-mark__icon" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+              <defs>
+              <linearGradient id="bg_p2" x1="16" y1="12" x2="240" y2="244" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#163566"/>
+              <stop offset="100%" stop-color="#0C1A36"/>
+              </linearGradient>
+              <radialGradient id="tg_p2" cx="48" cy="40" r="170" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.18"/>
+              <stop offset="100%" stop-color="#0C1A36" stop-opacity="0"/>
+              </radialGradient>
+              <radialGradient id="gw_p2" cx="136" cy="134" r="96" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#FFB347" stop-opacity="0.20"/>
+              <stop offset="100%" stop-color="#0C1A36" stop-opacity="0"/>
+              </radialGradient>
+              <linearGradient id="fr_p2" x1="300" y1="120" x2="465" y2="470" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#FFFFFF"/>
+              <stop offset="100%" stop-color="#E2E8F0"/>
+              </linearGradient>
+              <linearGradient id="dr_p2" x1="461" y1="170" x2="599" y2="450" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#FFBE55"/>
+              <stop offset="100%" stop-color="#F97316"/>
+              </linearGradient>
+              </defs>
+              <rect width="256" height="256" rx="58" fill="url(#bg_p2)"/>
+              <rect width="256" height="256" rx="58" fill="url(#tg_p2)"/>
+              <rect width="256" height="256" rx="58" fill="url(#gw_p2)"/>
+              <rect x="1.5" y="1.5" width="253" height="253" rx="56.5" fill="none" stroke="rgba(125,211,252,0.26)" stroke-width="3"/>
+              <g transform="scale(0.523517382413088) translate(-199 -46)">
+              <path d="M300 176 C300 126 320 104 352 116 L458 160 Q469 165 469 178 L469 196 L390 228 Q377 234 377 248 L377 404 Q377 418 391 417 L449 411 Q462 410 462 422 Q462 430 452 434 L352 476 C322 489 300 470 300 426 Z" fill="url(#fr_p2)"/>
+              <path class="door-leaf" d="M461 210 Q461 201 471 197 L572 158 C587 153 599 163 599 180 L599 432 C599 450 586 462 568 455 L472 416 Q461 411 461 401 Z" fill="url(#dr_p2)"/>
+              </g>
+              </svg>
+            </div>
+            <strong>枢间</strong>
+      </div>
+      <div class="desk-nav__scroll">
+        <ul class="desk-list" id="nav-spaces"></ul>
+        <h2 class="desk-nav__title">成员</h2>
+        <ul class="desk-list" id="nav-members"></ul>
+      </div>
+      <p class="desk-core" id="core-status" role="status"></p>
+    </nav>
+    <main class="chat-stage">
+      <header class="topbar">
+        <div>
+          <h1 class="topbar__title" id="space-title">大厅</h1>
+          <p class="topbar__subtitle" id="space-subtitle"></p>
+        </div>
+        <button type="button" class="btn-secondary hidden" id="btn-highest"></button>
+      </header>
+      <div class="inline-notices" id="notices" aria-live="polite"></div>
+      <section class="message-stream" id="stream" aria-label="消息记录" tabindex="0"></section>
+      <footer class="composer-wrap">
+        <div class="audience-bar">
+          <div class="desk-target" id="target" role="radiogroup" aria-label="这条消息发给谁"></div>
+        </div>
+        <div class="composer-box">
+          <textarea id="input" class="composer-input" rows="2" maxlength="4000" aria-label="输入消息"></textarea>
+          <div class="composer-footer">
+            <span class="draft-indicator" id="hint" role="status"></span>
+            <button type="button" class="btn-primary" id="btn-send"></button>
+          </div>
+        </div>
+      </footer>
+    </main>
+  </div>
+  <script type="module" src="./src/desktop/app.js"></script>
+</body>
+</html>

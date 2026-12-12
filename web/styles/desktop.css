@@ -1,0 +1,35 @@
+/* 桌面应用的布局；颜色、消息和输入区沿用 tokens.css 与 app.css */
+.desk { display: flex; height: 100vh; overflow: hidden; }
+.desk-nav { display: flex; flex-direction: column; width: 216px; flex-shrink: 0; background: var(--bg-subtle); border-right: 1px solid var(--border-hairline); }
+.desk-brand { display: flex; align-items: center; gap: 10px; padding: 14px 16px; font-size: 16px; }
+.desk-nav__scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 0 8px; }
+.desk-nav__title { margin: 16px 8px 4px; font-size: 12px; font-weight: 500; color: var(--ink-muted); }
+.desk-list { list-style: none; margin: 0; padding: 0; }
+.desk-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ink-primary); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.desk-item:hover { background: var(--bg-elevated); }
+.desk-item[aria-current="true"] { background: var(--bg-surface); font-weight: 600; box-shadow: var(--shadow-xs); }
+.desk-item:focus-visible, .desk button:focus-visible, .message-stream:focus-visible { outline: 2px solid var(--accent-dsh); outline-offset: 1px; }
+.desk-item__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.desk-item__state { font-size: 12px; font-weight: 400; color: var(--ink-muted); }
+.desk-core { margin: 0; padding: 10px 16px; border-top: 1px solid var(--border-hairline); font-size: 12px; color: var(--ink-secondary); }
+/* A half-finished smooth scroll would make the next redraw think the user had scrolled up. */
+.desk .message-stream { scroll-behavior: auto; }
+.desk-empty { margin: auto; max-width: 420px; text-align: center; color: var(--ink-secondary); font-size: 14px; line-height: 1.7; }
+.desk-attempt { max-width: min(700px, 92%); padding: 6px 12px; border-radius: var(--radius-sm); border: 1px solid var(--status-neutral-border); background: var(--status-neutral-bg); color: var(--ink-secondary); font-size: 13px; line-height: 1.6; }
+.desk-attempt--warn { background: var(--status-warn-bg); border-color: var(--status-warn-border); color: #6b410a; }
+.desk-attempt p { margin: 0; overflow-wrap: anywhere; }
+.desk-attempt__actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 2px; }
+.desk-amend { display: flex; gap: 6px; width: 100%; }
+.desk-amend input { flex: 1; min-width: 0; padding: 5px 9px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); font: inherit; background: var(--bg-surface); color: var(--ink-primary); }
+.desk-target { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: var(--ink-secondary); }
+.desk-target label { display: inline-flex; align-items: center; gap: 6px; }
+.desk .composer-input { font: inherit; color: var(--ink-primary); }
+@media (max-width: 640px) {
+  .desk { flex-direction: column; }
+  .desk-nav { width: auto; flex-direction: row; align-items: center; border-right: 0; border-bottom: 1px solid var(--border-hairline); }
+  .desk-nav__scroll { display: flex; overflow-x: auto; padding: 6px; }
+  .desk-list { display: flex; }
+  .desk-item { width: auto; white-space: nowrap; }
+  .desk-brand strong, .desk-nav__title, .desk-core { display: none; }
+  .desk .chat-stage { min-height: 0; }
+}

@@ -191,7 +191,7 @@ function createWindow() {
   win.on('focus', () => win.flashFrame(false))
   win.on('closed', () => { win = null })
 
-  win.loadURL('app://ui/index.html')
+  win.loadURL('app://ui/desktop.html')
   return win
 }
 
@@ -356,7 +356,7 @@ async function selftest() {
   report.chrome = process.versions.chrome
   report.mainNode = process.versions.node
   report.title = await win.webContents.executeJavaScript('document.title')
-  report.messageCount = await win.webContents.executeJavaScript("document.querySelectorAll('[data-message-id], .message, .msg').length")
+  report.messageCount = await win.webContents.executeJavaScript("document.querySelectorAll('.msg-row').length")
   report.preload = await win.webContents.executeJavaScript('typeof window.desktop === "object" ? window.desktop.shell : null')
   report.nodeInRenderer = await win.webContents.executeJavaScript('typeof require')
   report.trayCreated = Boolean(tray)
@@ -375,6 +375,7 @@ async function selftest() {
   report.core = core.state
   // Goes through the real preload and IPC; with test/fake-core.mjs the core behind it is synthetic.
   report.coreBridge = await win.webContents.executeJavaScript("(async () => { const c = window.desktop.core; const spaces = await c.listSpaces(); const bad = await c.snapshot({ space_id: '../health' }); const saved = await c.saveLocalMessage({ space_id: 'lobby', client_request_id: 'selftest-1', body: 'selftest' }); const snap = await c.snapshot({ space_id: 'lobby' }); let direct = 'reached'; try { await fetch('http://127.0.0.1:9/') } catch { direct = 'blocked' } return { state: await c.getState(), spaces: spaces.ok ? spaces.data.spaces.length : spaces.error, badInput: bad.error, saved: saved.ok ? (saved.data.deduplicated ? 'deduplicated' : 'created') : saved.error, savedCount: snap.ok ? snap.data.messages.filter((m) => m.client_request_id === 'selftest-1').length : snap.error, api: Object.keys(c), directFetch: direct } })()")
+  if (process.env.PIVOOM_AGY_BINDING) report.member = await require('./test/member-steps.cjs')({ win, approval: () => approvalWin, outDir: OUT_DIR })
   // Working set of all app processes (KB), as reported by Electron.
   const metrics = app.getAppMetrics()
   report.memory = {
