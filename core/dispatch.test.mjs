@@ -16,7 +16,7 @@ async function until(check) {
   assert.fail('dispatch did not converge')
 }
 
-async function fixture(t) {
+async function fixture(t, routing = []) {
   const root = mkdtempSync(join(tmpdir(),'pivoom-dispatch-'))
   const bindings = ['a','b'].map(member_id => ({
     member_id, space_id:'lobby', display_name:member_id, domain:'cli', purpose:'chat', exclusive:true,
@@ -43,7 +43,7 @@ async function fixture(t) {
   })
   let host
   const start = async () => {
-    host = await openHost({data_dir:root,bindings},{factory,timing:{quiet:80,limit:200},notify:n=>notices.push(n)})
+    host = await openHost({data_dir:root,bindings,routing},{factory,timing:{quiet:80,limit:200},notify:n=>notices.push(n)})
   }
   await start()
   t.after(async()=>{ await host.close(); rmSync(root,{recursive:true,force:true,maxRetries:3}) })
@@ -89,6 +89,8 @@ test('one mention, coalescing, delayed summary and simultaneous mentions are per
   const b = f.calls.find(c=>c.binding.member_id==='b')
   assert.deepEqual(b.input.messages.map(m=>m.mode),['summary','summary','summary','full'])
   assert.ok(!b.input.messages[0].text.includes('末尾'))
+  assert.equal(b.cb.readMessage(b.attempt,first.message.message_id).body,first.message.body)
+  assert.throws(()=>b.cb.readMessage(a.attempt,first.message.message_id),/forbidden/)
   f.calls[1].finish('大家好')
   f.calls[2].finish('你好')
   await until(async()=> (await f.snapshot()).length===6)
@@ -96,14 +98,14 @@ test('one mention, coalescing, delayed summary and simultaneous mentions are per
 })
 
 test('duty rotates after a batch, explicitly named peer can respond but cannot create an echo',async t=>{
-  const f = await fixture(t)
-  await f.send('请看')
-  await f.send('补充')
+  const f = await fixture(t,['r1','r2','r3'].map(client_request_id=>({space_id:'lobby',kind:'request',client_request_id})))
+  await f.send('请看',[],'r1')
+  await f.send('补充',[],'r2')
   await until(()=>f.calls.length===1)
   assert.deepEqual(f.calls[0].input.messages.map(m=>m.mode),['duty','duty'])
   f.calls[0].finish()
   await until(async()=> (await f.view()).members.every(m=>m.state==='ready'))
-  await f.send('下一组')
+  await f.send('下一组',[],'r3')
   await until(()=>f.calls.length===2)
   assert.equal(f.calls[1].binding.member_id,'b')
   f.calls[1].finish('请 a 处理',['a'])
@@ -191,11 +193,11 @@ test('trusted edits require all paths to resolve within the working folder',t=>{
   assert.equal(inspect('edit'),'ask')
 })
 test('busy member drains queued work automatically and a free peer takes duty',async t=>{
-  const f = await fixture(t)
+  const f = await fixture(t,[{space_id:'lobby',client_request_id:'work',kind:'request'}])
   await f.send('正在处理',['a'])
   await until(()=>f.calls.length===1)
   await f.send('排队',['a'])
-  await f.send('谁来看看')
+  await f.send('谁来看看',[],'work')
   await until(()=>f.calls.length===2)
   assert.equal(f.calls[1].binding.member_id,'b')
   assert.equal(f.calls[1].input.messages.at(-1).mode,'duty')
@@ -203,4 +205,31 @@ test('busy member drains queued work automatically and a free peer takes duty',a
   await until(()=>f.calls.length===3)
   assert.equal(f.calls[2].binding.member_id,'a')
   assert.equal(f.calls[2].input.messages[0].text,'排队')
+})
+test('unmentioned conversation permits multiple participants, silence and quoted continuation without duty',async t=>{
+  const f = await fixture(t)
+  const {message} = await f.send('大家今天怎么样')
+  assert.deepEqual(message.deliveries.map(d=>d.mode),['summary','summary'])
+  await until(()=>f.calls.length===2)
+  f.calls[0].finish('我想接着聊')
+  f.calls[1].finish()
+  await until(async()=> (await f.view()).members.every(m=>m.state==='ready'))
+  const reply = (await f.snapshot()).at(-1)
+  const next = await f.req('/lobby/messages',{client_request_id:'continue',body:'后来呢',reply_to_message_id:reply.message_id})
+  assert.deepEqual(next.message.deliveries.map(d=>d.wake),['quoted',null])
+  await until(()=>f.calls.length===3)
+  assert.equal(f.calls[2].binding.member_id,'a')
+  assert.equal(f.calls[2].input.messages.at(-1).mode,'summary')
+})
+
+test('owner and mention each get full text once, participants only see a summary',async t=>{
+  const f = await fixture(t,['solo','both','repeat'].map(client_request_id=>({
+    space_id:'lobby',client_request_id,kind:'request',owner_id:'a',
+  })))
+  const first = await f.send('项目进展',[],'solo')
+  assert.deepEqual(first.message.deliveries.map(d=>d.wake),['owner',null])
+  const both = await f.send('请补充',['b'],'both')
+  assert.deepEqual(both.message.deliveries.map(d=>d.mode),['full','full'])
+  const repeat = await f.send('请核对',['a'],'repeat')
+  assert.deepEqual(repeat.message.deliveries.map(d=>d.wake),['mention',null])
 })

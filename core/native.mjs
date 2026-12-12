@@ -53,6 +53,18 @@ export class NativeSession {
         update: update => { if (current()) this.#update(update) },
         permission: params => current() ? this.#permission(params) : null,
         lost: () => { if (current()) this.#lost() },
+        readMessage: (attempt, id) => {
+          if (!current() || this.#active?.turn.attempt_id !== attempt || this.#active.mixed) throw forbidden()
+          const b = this.turns.check()
+          if (b.paused_by || !validId(id) || !this.turns.db.prepare(`SELECT 1 FROM deliveries d JOIN readers r
+            USING(space_id,message_id,member_id) WHERE d.attempt_id=? AND d.message_id=? AND d.member_id=?
+            AND d.space_id=? AND d.binding_rev=? AND d.policy_rev=?`)
+            .get(attempt,id,b.member_id,b.space_id,b.binding_rev,b.policy_rev)) throw forbidden()
+          const message = this.turns.ledger.snapshot(b.space_id).messages.find(m => m.message_id === id)
+          if (!message) throw forbidden()
+          record(this.turns.db,b.space_id,'inbox.read',attempt,{ message_id:id })
+          return { message_id:id, body:message.body }
+        },
         // Only a trusted, session-bound tool bridge may report an explicit public answer.
         groupReply: (attempt, text) => {
           if (!current()) throw forbidden()

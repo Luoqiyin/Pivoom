@@ -83,7 +83,7 @@ function events(instance_id) {
   }
 }
 
-export async function openHost({ data_dir, legacy_path, agy, bindings }, { factory, timing, notify = () => {} } = {}) {
+export async function openHost({ data_dir, legacy_path, agy, bindings, routing }, { factory, timing, notify = () => {} } = {}) {
   const storage = openStorage(data_dir, legacy_path)
   const ledger = new Ledger(storage.db)
   const keys = { instance_id: randomUUID(), read_token: token(), write_token: token() }
@@ -91,7 +91,7 @@ export async function openHost({ data_dir, legacy_path, agy, bindings }, { facto
   const health = { instance_id: keys.instance_id, status: 'running', last_error: null,
     available_native_count: 0, unread_count: 0 }
   const changed = (space, reason) => stream.changed(space, reason)
-  const native = new Dispatch(ledger, changed, data => notify({ ...data, instance_id: keys.instance_id }), factory, timing)
+  const native = new Dispatch(ledger, changed, data => notify({ ...data, instance_id: keys.instance_id }), factory, timing, routing)
   const currentHealth = () => ({ ...health,
     available_native_count: health.status === 'running' ? native.count : 0,
   })

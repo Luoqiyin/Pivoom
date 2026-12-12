@@ -140,12 +140,12 @@ export class Turns {
     const b = this.check()
     if (b.paused_by || this.pending()) return
     const key = randomUUID()
-    const focus = rows.find(r => r.mode !== 'summary')
+    const focus = rows.find(r => r.wake)
     const inputs = rows.map(r => r.message_id)
     const prompt = project(this.binding, key, {
       members: this.ledger.dispatch.roster(b.space_id),
       messages: rows.map(r => ({
-        message_id: r.message_id, author: r.author_name, mode: r.mode,
+        message_id: r.message_id, author: r.author_name, mode: r.mode, wake: r.wake,
         text: r.mode === 'full' ? r.body : r.body.replace(/\s+/gu, ' ').slice(0, 100),
       })),
     })

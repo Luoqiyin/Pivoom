@@ -8,7 +8,8 @@ const key = (space, member) => JSON.stringify([space, member])
 // crosses the platform boundary, after a second transaction reserves the batch.
 export class Dispatch {
   sessions = new Map()
-  constructor(ledger, changed, notify, factory, { quiet = 2000, limit = 8000 } = {}) {
+  constructor(ledger, changed, notify, factory, { quiet = 2000, limit = 8000 } = {}, routing = []) {
+    this.routing = Array.isArray(routing) ? routing : []
     this.ledger = ledger
     this.db = ledger.db
     this.changed = changed
@@ -75,7 +76,7 @@ export class Dispatch {
   }
 
   deliveries(space, id) {
-    return this.db.prepare("SELECT d.member_id,d.mode,d.attempt_id,CASE WHEN d.mode='summary' AND t.attempt_id IS NOT NULL " +
+    return this.db.prepare("SELECT d.member_id,d.mode,d.wake,d.attempt_id,CASE WHEN d.wake IS NULL AND t.attempt_id IS NOT NULL " +
       "THEN 'included' ELSE coalesce(t.state,d.state) END state FROM deliveries d LEFT JOIN native_turns t USING(attempt_id) " +
       "WHERE d.space_id=? AND d.message_id=? ORDER BY d.rowid").all(space, id)
   }
@@ -90,16 +91,29 @@ export class Dispatch {
         audience.filter(a => a.display_name === m.display_name).length === 1)).map(m => m.member_id)
     this.db.prepare('UPDATE messages SET mentions=? WHERE space_id=? AND message_id=?')
       .run(JSON.stringify(mentions), space, id)
-    // Follow the causal chain of wakeups, excluding passive summaries. A member
-    // already addressed on that chain cannot be woken by another member again.
+    // An explicit new contribution may return to a participant only with
+    // budget for autonomous continuation. Repeated content never starts a loop.
     const ancestors = this.db.prepare("WITH RECURSIVE chain(id) AS (SELECT message_id FROM deliveries " +
-      "WHERE attempt_id=? AND mode<>'summary' UNION " +
+      "WHERE attempt_id=? AND wake IS NOT NULL UNION " +
       "SELECT s.source_id FROM sources s JOIN chain c ON s.message_id=c.id JOIN native_turns t " +
       "ON t.reply_message_id=s.message_id JOIN deliveries d ON d.attempt_id=t.attempt_id " +
-      "AND d.message_id=s.source_id WHERE s.space_id=? AND d.mode<>'summary') " +
-      "SELECT DISTINCT member_id FROM deliveries JOIN chain ON id=message_id WHERE space_id=? AND mode<>'summary'")
+      "AND d.message_id=s.source_id WHERE s.space_id=? AND d.wake IS NOT NULL) " +
+      "SELECT DISTINCT member_id FROM deliveries JOIN chain ON id=message_id WHERE space_id=? AND wake IS NOT NULL")
       .all(attempt,space,space).map(r => r.member_id)
-    this.route(space,id,mentions.filter(m => !ancestors.includes(m)),audience.map(m => m.member_id))
+    const targets = mentions.filter(member => {
+      if (!ancestors.includes(member)) return true
+      const budget = this.sessions.get(key(space,member))?.binding.continuation_budget
+      if (!Number.isSafeInteger(budget) || budget <= 0) return false
+      const seen = this.db.prepare(`SELECT 1 FROM messages WHERE space_id=? AND author_id=? AND body=? AND message_id<>?`)
+        .get(space,author,answer.reply,id)
+      if (seen) return false
+      const used = this.db.prepare("SELECT count(*) n FROM receipts WHERE space_id=? AND subject_id=? AND kind='continuation.reserved'")
+        .get(space,member).n
+      if (used >= budget) return false
+      record(this.db,space,'continuation.reserved',member,{ message_id:id })
+      return true
+    })
+    this.route(space,id,targets,audience.map(m => m.member_id))
   }
 
   route(space, id, mentions, replyAudience = null) {
@@ -108,21 +122,69 @@ export class Dispatch {
     const direct = this.ledger.space(space).kind === 'direct'
     const members = this.members(space).filter(m => m.tier && (!replyAudience || replyAudience.includes(m.member_id)))
     if (members.every(m => m.state === 'unavailable')) return
-    let duty
-    if (!direct && !replyAudience && !mentions.length) {
+    const post = db.prepare('SELECT * FROM messages WHERE space_id=? AND message_id=?').get(space,id)
+    const quote = post.reply_to_message_id
+    // Trusted work/thread facts are tied to a specific object. Free-form chat
+    // never assigns an owner or claims work just because it has no mentions.
+    const fact = !replyAudience && this.routing.find(r => r?.space_id === space &&
+      ((r.client_request_id && r.client_request_id === post.client_request_id) ||
+       (quote && r.message_id === quote)))
+    const owner = fact?.owner_id
+    const openWork = fact?.kind === 'request' && !owner
+    const wake = new Map()
+    for (const m of members) {
+      if (direct) wake.set(m.member_id,'direct')
+      else if (mentions.includes(m.member_id)) wake.set(m.member_id,'mention')
+      else if (owner === m.member_id) wake.set(m.member_id,'owner')
+    }
+    if (!direct && !replyAudience && !mentions.length && !owner && !openWork && fact?.kind !== 'broadcast') {
+      const active = db.prepare(`SELECT DISTINCT t.member_id FROM native_turns t JOIN deliveries d USING(attempt_id)
+        JOIN messages m ON d.message_id=m.message_id AND d.space_id=m.space_id
+        JOIN native_bindings b ON b.space_id=t.space_id AND b.member_id=t.member_id AND b.binding_rev=t.binding_rev
+        WHERE t.space_id=? AND d.wake IS NOT NULL AND m.posted=1 AND t.state='replied'
+        AND d.message_id=coalesce(?,(SELECT message_id FROM messages WHERE space_id=? AND posted=1
+          AND message_id<>? ORDER BY rowid DESC LIMIT 1))`).all(space,quote,space,id)
+      const quoted = quote && db.prepare('SELECT author_id FROM messages WHERE space_id=? AND message_id=?').get(space,quote)
+      for (const m of members) {
+        const member = m.member_id
+        if (quoted?.author_id === member) wake.set(member,'quoted')
+        else if (fact?.participants?.includes(member)) wake.set(member,'participant')
+        else if (active.some(r => r.member_id === member)) wake.set(member,'conversation')
+        else if (this.sessions.get(key(space,member)).binding.follow === true) wake.set(member,'subscription')
+      }
+      if (!wake.size) {
+        // A new conversation with no focus has no task duty. Offer the
+        // coalesced summary to available participants, with no duty to reply.
+        const candidates = members.filter(m => ['ready','loading'].includes(m.state) &&
+          this.sessions.get(key(space,m.member_id)).binding.follow !== false)
+        const prior = db.prepare(`SELECT d.member_id,d.state,d.due_ms FROM deliveries d
+          JOIN messages m USING(space_id,message_id) WHERE d.space_id=? AND m.posted=1
+          AND d.wake='conversation' ORDER BY d.rowid DESC LIMIT 1`).get(space)
+        if (!prior || prior.due_ms > at) {
+          for (const m of candidates) wake.set(m.member_id,'conversation')
+        } else {
+          const i = candidates.findIndex(m => m.member_id === prior.member_id)
+          const next = candidates[(i+1) % candidates.length]
+          if (next) wake.set(next.member_id,'conversation')
+        }
+      }
+    }
+    if (!direct && openWork && !mentions.length) {
       const last = db.prepare("SELECT * FROM deliveries WHERE space_id=? AND mode='duty' ORDER BY rowid DESC LIMIT 1")
         .get(space)
       const index = members.findIndex(m => m.member_id === last?.member_id)
       const rotated = [...members.slice(index + 1), ...members.slice(0, index + 1)]
       const available = rotated.find(m => m.state === 'ready') ?? rotated.find(m => m.state === 'busy') ?? rotated[0]
-      duty = index >= 0 && last.state === 'queued' && last.due_ms > at ? members[index] : available
+      const duty = index >= 0 && last.state === 'queued' && last.due_ms > at ? members[index] : available
+      if (duty) wake.set(duty.member_id,'duty')
     }
     for (const m of members) {
-      const mode = direct || mentions.includes(m.member_id) ? 'full' : m === duty ? 'duty' : 'summary'
+      const reason = wake.get(m.member_id) ?? null
+      const mode = ['direct','mention','owner'].includes(reason) ? 'full' : reason === 'duty' ? 'duty' : 'summary'
       const args = [space,m.member_id,m.binding_rev,m.policy_rev]
       let batch = null
       let due = null
-      if (mode !== 'summary') {
+      if (reason) {
         const tail = db.prepare("SELECT batch,due_ms FROM deliveries WHERE space_id=? AND member_id=? " +
           "AND binding_rev=? AND policy_rev=? AND state='queued' AND due_ms>? ORDER BY rowid DESC LIMIT 1")
           .get(...args,at)
@@ -132,8 +194,8 @@ export class Dispatch {
         db.prepare('UPDATE deliveries SET due_ms=? WHERE batch=?').run(due,batch)
       }
       db.prepare('INSERT OR IGNORE INTO readers VALUES(?,?,?)').run(space,id,m.member_id)
-      db.prepare('INSERT INTO deliveries(space_id,member_id,binding_rev,policy_rev,message_id,mode,created_ms,due_ms,batch) ' +
-        'VALUES(?,?,?,?,?,?,?,?,?)').run(...args,id,mode,at,due,batch)
+      db.prepare('INSERT INTO deliveries(space_id,member_id,binding_rev,policy_rev,message_id,mode,created_ms,due_ms,batch,wake) ' +
+        'VALUES(?,?,?,?,?,?,?,?,?,?)').run(...args,id,mode,at,due,batch,reason)
     }
   }
 

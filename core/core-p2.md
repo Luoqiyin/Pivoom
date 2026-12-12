@@ -1,6 +1,6 @@
 # 核心 P2 接口说明 v0.1
 
-分支 `feat/core-p2-group-codex`，基线 4bb1eea。第一批只接群聊和权限。协议、鉴权、SSE、退出沿用 P1。数据库 v5 自动迁移旧尝试、候选与权限，降版用备份。下文 HTTP 省略 /api/v2。
+分支 `feat/core-p2-group-codex`，基线 4bb1eea。第一批只接群聊和权限。协议、鉴权、SSE、退出沿用 P1。数据库 v6 自动迁移旧尝试、候选与权限，降版用备份。下文 HTTP 省略 /api/v2。
 
 ## 外壳
 
@@ -8,8 +8,8 @@
 - 大厅用 lobby。私聊先 POST /spaces 取 space_id，使用对方的独立专用会话绑定该空间。禁止跨空间共享同一平台会话。无可用绑定时仍可发消息，显示“已存入空间，未派发”，不会在日后加人时自动补投。
 - GET /spaces/{id}/native → `{members,attempts,binding}`。读取 members 数组，每项在 P1 绑定字段上增加 platform、tier 和 permission_scope='platform_requests_only'，删除 highest。binding 仅单成员时兼容。错误时 tier 可能为 null。attempts 仍按 attempt_id 查。SSE space.changed 后重读 native 和 snapshot。
 - 只有一个发送动作。POST /spaces/{id}/messages 传 `{client_request_id,body,mentioned_member_ids:[],reply_to_message_id:null}`。点名用 ID 数组，空数组表示未点名。界面不传 local_only，不调用 /turns。201 表示消息和路由已持久化，等价重送 200，异义重号 409。忙时也接收。旧 local_only:true 仅兼容既有保存操作，/turns 仅旧式单 agy 初始化可用。
-- POST 的 message 和 GET /spaces/{id}/snapshot 的 messages 含 `deliveries:[{member_id,mode,state,attempt_id}]`。消息状态 posted 表示发到空间，native_reply 表示成员回群。mode=full 全文点名或私聊、duty 值守初看、summary 一行摘要。state=queued 等待，attempt_id=null。派发后全文和值守跟随 P1 尝试状态，同批共享 attempt_id。summary 仅搭载于下次请求，included 表示已放入该批输入，不能标为已读或已回复。blocked 表示版本或受众校验拦截。没有投递则为空数组。
-- 同空间同成员静默 2 秒合批，最长 8 秒，忙时 SQLite 排队，用户暂停和未知结果保持阻塞，解除后接着送未派部分。已提交的尝试重启只查回，不再提交。停止、修改、恢复、人工了结仍用 P1 受信 control 和 attempt_id。值守看首行摘要（正文合并空白取前 100 个 UTF-16 单元），优先空闲，同等轮换，无自动认领。成员答复可用 mentioned_member_ids 点名，缺省解析明确的 @ID 或唯一名称。不点名的答复不启动新回合，同一条因果链不重复叫醒已点过的成员。
+- POST 的 message 和 GET /spaces/{id}/snapshot 的 messages 含 `deliveries:[{member_id,mode,wake,state,attempt_id}]`。消息状态 posted 表示发到空间，native_reply 表示成员回群。mode=full 全文点名或私聊、duty 值守初看、summary 一行摘要。state=queued 等待，attempt_id=null。派发后全文和值守跟随 P1 尝试状态，同批共享 attempt_id。未激活的 summary 搭载于下次请求，included 表示已放入该批输入，不能标为已读或已回复。blocked 表示版本或受众校验拦截。没有投递则为空数组。
+- 同空间同成员静默 2 秒合批，最长 8 秒，忙时 SQLite 排队，用户暂停和未知结果保持阻塞，解除后接着送未派部分。已提交的尝试重启只查回，不再提交。停止、修改、恢复、人工了结仍用 P1 受信 control 和 attempt_id。值守看首行摘要（正文合并空白取前 100 个 UTF-16 单元），优先空闲，同等轮换，无自动认领。成员答复可用 mentioned_member_ids 点名，缺省解析明确的 @ID 或唯一名称。不点名的答复不启动新回合，同一条因果链的自动回访受新内容和剩余授权控制。
 
 ## 成员权限
 
@@ -23,3 +23,12 @@
 | full | 逐次允许并留记录 |
 
 只处理平台交来的请求。平台自行放行的动作不可见。工具和路径分类依赖平台提供的结构化信息，路径检查不提供操作系统级隔离。
+
+## 老大纠正后的唤醒规则
+
+N06 §2.3、N08 §2.1、N09 §2.7、N19 V25 和后端定案 §6 共同适用。不要展示“没有 @ 就只请一位值守”。mode 只描述送达内容，另读 wake。
+
+- 全文给点名和主责，重合去重，wake 为 mention 或 owner。私聊 direct。只有明确需求尚无归属、无人点名时才走 duty。普通聊天不触发认领。
+- 其他成员得到摘要。wake=null 只入收件箱，引用对象 quoted、已有参与者 participant、订阅 subscription、接续 conversation 可合批交给成员自行判断，允许多人发言、稍后接话或沉默。明确广播只入收件箱。
+- 当前工程缺少完整工作台和话题来源。受信 init 可给 routing 数组，每项用 space_id 加 client_request_id 或所引用的 message_id 指向已知事项，可给 kind=request 或 broadcast、owner_id、participants。成员可用绑定 follow 表达关注。没有业务依据不会把一句闲聊判为需求。允许按原尝试重核权限取全文的 readMessage 在适配器边界，未给普通页面开放。
+- 当前工程的初始策略是新对话无其他线索时给在场空闲聊天成员一次合批摘要，之后优先接续前次实际回应、被引用或关注的成员，无匹配时轮转。它是可调整的实现选择。纯自动回访默认不扩展；受信配置 continuation_budget 允许按空间和成员累计有限回访，有重复内容或授权耗尽则只收摘要。

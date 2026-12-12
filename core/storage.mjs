@@ -116,7 +116,7 @@ function initialize(db, legacyPath) {
         seed(db, document)
       })
     } else {
-      if (![1, 2, 3, 4, 5].includes(version) || db.prepare('PRAGMA application_id').get().application_id !== 1347833165) {
+      if (![1, 2, 3, 4, 5, 6].includes(version) || db.prepare('PRAGMA application_id').get().application_id !== 1347833165) {
         throw Error('unsupported_schema')
       }
       if (document !== undefined && db.prepare('SELECT source_hash FROM imports').get()?.source_hash !== digest(document)) {
@@ -143,6 +143,11 @@ function initialize(db, legacyPath) {
       PRAGMA user_version=4;
     `))
     if (version < 5) atomic(db, () => db.exec(readFileSync(new URL('./dispatch.sql', import.meta.url), 'utf8')))
+    if (version < 6) atomic(db, () => db.exec(`
+      ALTER TABLE deliveries ADD COLUMN wake TEXT;
+      UPDATE deliveries SET wake=mode WHERE batch IS NOT NULL;
+      PRAGMA user_version=6;
+    `))
     if (db.prepare('PRAGMA quick_check').get().quick_check !== 'ok' ||
         db.prepare('PRAGMA foreign_key_check').get()) throw Error('damaged')
   } catch {
