@@ -11,6 +11,7 @@ import { merge, readAt } from './reading.js'
 import { panels, settingsView, views } from './panels.js'
 import { sortable, topIn } from './sorter.js'
 import { approvalCard, questionCard } from './cards.js'
+import { copyText, renderMarkdown, restoreMarkdownScroll, stripMarkdown } from './markdown.js'
 import { UNSURE, besideText, coreText, deliveryRows, errorText, inboxItems, memberProblem, memberState, pausedAttempt, routeText, timeText } from './view.js'
 
 const core = window.desktop.core
@@ -494,7 +495,7 @@ function renderNav() {
   const placed = known ? order.sort('groups', groups, ([name]) => name) : []
   shown.groups = placed.map(([name]) => name)
   $('filter').classList.toggle('hidden', !has('search') && !ui.spaces.some((space) => space.kind === 'room'))
-  const said = found.text && found.text === ui.filter ? found.messages.map((message) => item({ label: message.body, lead: mark('“'), state: titleOf(spaceOf(message.space_id)), key: 'h:' + message.message_id, onclick: () => openMessage(message.space_id, message.message_id) })) : null
+  const said = found.text && found.text === ui.filter ? found.messages.map((message) => item({ label: stripMarkdown(message.body), lead: mark('“'), state: titleOf(spaceOf(message.space_id)), key: 'h:' + message.message_id, onclick: () => openMessage(message.space_id, message.message_id) })) : null
   swap($('nav'), [
     el('ul', { className: 'desk-list' },
       item({ main: true, label: '待我处理', lead: mark('!'), badge: ui.inbox.length, current: ui.view === 'inbox', key: 'inbox', onclick: () => openView('inbox') }),
@@ -627,14 +628,15 @@ function progress(row) {
   return el('div', { className: 'desk-attempt' + (row.warn ? ' desk-attempt--warn' : '') }, el('span', {}, row.text), actions, form)
 }
 
-// Names after @ stand out; everything else stays plain text.
-function bodyNodes(message) {
-  if (!message.mentioned_member_ids?.length) return [message.body]
-  const wanted = ['所有人', ...message.mentioned_member_ids.map(nameOf)].sort((a, b) => b.length - a.length)
-  return message.body.split(/(?=@)/).flatMap((part) => {
-    const name = part.startsWith('@') && wanted.find((entry) => part.startsWith(entry, 1))
-    return name ? [el('span', { className: 'desk-at' }, '@' + name), part.slice(name.length + 1)] : [part]
-  })
+// Names after @ stand out outside code blocks and inline code.
+function mentionNames(message) {
+  if (!message.mentioned_member_ids?.length) return []
+  return ['所有人', ...message.mentioned_member_ids.map(nameOf)].sort((a, b) => b.length - a.length)
+}
+
+export async function copyMessage(text) {
+  const ok = await copyText(text)
+  say(ok ? '已复制' : '没复制上，请选中文字后再复制')
 }
 
 let flash = null
@@ -664,13 +666,14 @@ function messageRow(message) {
       el('div', { className: 'msg-header' },
         el('span', { className: 'msg-author' }, mine ? null : avatar(author), el('span', { className: 'author-name' }, mine ? ui.human.display_name : author.display_name)),
         el('span', { className: 'msg-meta-right' }, timeText(message.created_at))),
-      quoted ? el('button', { type: 'button', className: 'msg-quote', data: { key: 'q:' + message.message_id }, onclick: () => jump(quoted.message_id) }, el('span', { className: 'msg-quote__author' }, nameOf(quoted.author_id)), el('span', { className: 'msg-quote__text' }, quoted.body)) : null,
+      quoted ? el('button', { type: 'button', className: 'msg-quote', data: { key: 'q:' + message.message_id }, onclick: () => jump(quoted.message_id) }, el('span', { className: 'msg-quote__author' }, nameOf(quoted.author_id)), el('span', { className: 'msg-quote__text' }, stripMarkdown(quoted.body))) : null,
       further ? el('button', { type: 'button', className: 'msg-quote', data: { key: 'q:' + message.message_id }, onclick: () => jump(message.reply_to_message_id) }, el('span', { className: 'msg-quote__text' }, '引用了更早的一条，点这里去看')) : null,
-      el('p', { className: 'msg-body' }, bodyNodes(message)),
+      renderMarkdown(message.body, { id: message.message_id, mentions: mentionNames(message), el, onCopy: (ok) => say(ok ? '已复制' : '没复制上，请选中文字后再复制'), onRedraw: renderStream }),
       message.ask ? questionCard(message, { jump, sending: outbox.items.some((entry) => !entry.error && entry.reply_to_message_id === message.message_id) }) : null),
     deliveryRows(message, { ...ui, nameOf, human: ui.human.member_id, outside: outsiders().map((member) => member.member_id), offline: ui.link !== 'ready' }).map(progress),
     opened.length ? el('div', { className: 'desk-attempt' }, el('span', {}, '从这里开了房间'), opened.map((room) => button(titleOf(room), () => openSpace(room.space_id), 'desk-link', { data: { key: `o:${message.message_id}:${room.space_id}` } }))) : null,
     el('div', { className: 'desk-tools' },
+      button('复制', () => copyMessage(message.body), 'desk-link', { data: { key: 'c:' + message.message_id } }),
       spaceOf()?.state === 'archived' ? null : button('引用', () => { ui.replyTo = message.message_id; saveDraft(); renderComposer(); $('input').focus() }, 'desk-link', { data: { key: 'r:' + message.message_id } }),
       button('开房间', () => { ui.source = message; openView('newRoom') }, 'desk-link', { data: { key: 'n:' + message.message_id } }),
       button('依据', () => openPanel('message', message.message_id), 'desk-link', { data: { key: 'e:' + message.message_id } })))
@@ -723,6 +726,7 @@ function renderStream() {
   const before = anchor && anchor.offsetTop - top
   const now = anchor && places.get(anchor.dataset.motion)
   swap($('rows'), rows.length ? rows : [emptyRow()], { keepText: true })
+  restoreMarkdownScroll($('rows'))
   const start = landing && rowOf(landing) ? rowOf(landing).offsetTop - ABOVE : Infinity
   landing = null
   if (start < newest()) { stream.scrollTop = start; ui.follow = atBottom() }
@@ -794,7 +798,7 @@ function renderComposer() {
   const space = spaceOf()
   const quoted = ui.replyTo && ui.messages.find((message) => message.message_id === ui.replyTo)
   toggleLine('quote', Boolean(quoted), { spring: 'snap' })
-  swap($('quote'), quoted ? [el('span', { className: 'desk-quote__text' }, `回复 ${nameOf(quoted.author_id)}：${quoted.body}`), button('不引用了', () => { ui.replyTo = null; saveDraft(); renderComposer() }, 'desk-link')] : [])
+  swap($('quote'), quoted ? [el('span', { className: 'desk-quote__text' }, `回复 ${nameOf(quoted.author_id)}：${stripMarkdown(quoted.body)}`), button('不引用了', () => { ui.replyTo = null; saveDraft(); renderComposer() }, 'desk-link')] : [])
   const closed = space?.state === 'archived'
   const called = mentioned()
   const here = called.filter((member) => !member.outside)

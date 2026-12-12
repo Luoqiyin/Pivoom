@@ -1,5 +1,6 @@
 // Plain-language wording for core states. Pure functions, no DOM, so Node can test them.
 // Never claim more than the core reports: a request to stop is not "stopped".
+import { stripMarkdown } from './markdown.js'
 
 const CORE = {
   connecting: '正在启动本机核心…',
@@ -235,7 +236,7 @@ export function inboxItems(items, nameOf, asks = []) {
       const about = own.length === 1 && askText(own[0], name)
       return [{ ...item, title: about ? about.text : `${name} 有一项操作要你批准`, subject: about ? about.title : '', why: about ? [about.note, about.why].filter(Boolean).join('。') : '你不回应就不会执行。', actions: ['review'] }]
     }
-    if (item.kind === 'question') return [{ ...item, title: (ASK[item.reason] || ASK.question).title(name), why: item.question, actions: ['open'] }]
+    if (item.kind === 'question') return [{ ...item, title: (ASK[item.reason] || ASK.question).title(name), why: stripMarkdown(item.question), actions: ['open'] }]
     if (item.kind === 'decision') return [{ ...item, title: `不确定 ${name} 有没有做完`, why: '先到对应的平台窗口看一眼，别急着重发。看过之后，在那条消息下面选「看过了，不等了」。', actions: ['open'] }]
     if (item.reason === 'quota_unavailable') return [{ ...item, space_id: null, title: `读不到 ${name} 的额度`, why: '不影响聊天。用了多少，可以到对应的平台里看。', actions: ['member'] }]
     const key = item.member_id + ' ' + item.reason
