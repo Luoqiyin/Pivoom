@@ -30,3 +30,16 @@ export class Order {
     try { this.#storage.setItem(KEY, JSON.stringify(this.#lists)) } catch { /* still held in memory */ }
   }
 }
+
+// Keeps pinned rooms strictly above unpinned rooms while preserving saved relative order within each band.
+export function splitPinned(order, name, list, idOf, isPinned) {
+  const pinned = order.sort(name, list.filter(isPinned), idOf)
+  const rest = order.sort(name, list.filter((entry) => !isPinned(entry)), idOf)
+  return { pinned, rest, all: [...pinned, ...rest] }
+}
+
+// Moves a newly pinned room to the front of the pinned band without scrambling existing saved order.
+export function pinFirst(order, name, shown, id) {
+  const without = shown.filter((each) => each !== id)
+  order.set(name, [id, ...without], [id, ...without])
+}

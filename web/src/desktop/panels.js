@@ -1,8 +1,10 @@
 // Side panels (member, space, message) and full views (inbox, settings, new room, connect).
 import { generateClientRequestId } from '../draft-store.js'
-import { act, has, load, memberOf, nameOf, openDirect, openMessage, openPanel, openSpace, openView, render, say, spaceOf, titleOf, ui } from './app.js'
+import { act, exitTransientView, has, load, memberOf, nameOf, openDirect, openMessage, openPanel, openSpace, openView, rememberSource, render, say, spaceOf, titleOf, ui } from './app.js'
 import { avatar, button, el } from './dom.js'
+import { stripMarkdown } from './markdown.js'
 import * as motion from './motion.js'
+import { suggestRoomTitle } from './nav-state.js'
 import { INBOX, TIERS, deliveryDetail, errorText, madeBy, platformName, memberProblem, dayText, memberState, nativeText, platformState, quotaText, timeText } from './view.js'
 
 const core = window.desktop.core
@@ -82,6 +84,17 @@ function titleForm(here) {
   return el('form', { className: 'desk-row', onsubmit: save }, field, el('button', { type: 'submit', className: 'btn-secondary' }, '改名'))
 }
 
+function summaryForm(here) {
+  const field = el('input', { value: here.summary || '', maxLength: 200, 'aria-label': '房间简介', placeholder: '要做什么，一句话', className: 'desk-field' })
+  const save = (event) => {
+    event.preventDefault()
+    const summary = field.value.trim()
+    field.blur()
+    if (summary !== (here.summary || '')) act('updateSpace', { space_id: here.space_id, summary })
+  }
+  return el('form', { className: 'desk-row', onsubmit: save }, field, el('button', { type: 'submit', className: 'btn-secondary' }, '保存简介'))
+}
+
 function space(id) {
   const here = spaceOf(id)
   if (!here) return null
@@ -98,7 +111,7 @@ function space(id) {
       block('成员', ui.members.length ? el('ul', { className: 'desk-list' }, ui.members.map((entry) => person(entry, memberState(entry), room && !closed ? move('请出去', 'leave', entry) : null))) : note('还没有成员')),
       outside.length ? block('不在这里', el('ul', { className: 'desk-list' }, outside.map((entry) => person(entry, '', move('请进来', 'invite', entry)))), note('请进来以后，能看到这里说过的话。')) : null,
       room ? block('房间', facts([['谁能看', here.visibility === 'members' ? '房间里的成员和你' : '所有成员'], ['来历', [madeBy(here, ui.human.member_id, nameOf), here.source ? button('看原话', () => openMessage(here.source.space_id, here.source.message_id), 'desk-link') : null]]]),
-        closed ? null : titleForm(here)) : null,
+        closed ? null : titleForm(here), closed ? null : summaryForm(here)) : null,
       room && !closed ? block('提醒', el('label', { className: 'desk-check' }, el('input', { type: 'checkbox', checked: !here.quiet, data: { key: 'quiet' }, onchange: (event) => act('updateSpace', { space_id: id, quiet: !event.target.checked }) }), '有新动静时在目录里提示'), note('要你批准或决定的事不受影响，照常提醒。')) : null,
       room ? block('管理', row(closed ? change('重新打开', { action: 'reopen' }) : [change(here.pinned ? '取消置顶' : '置顶', { pinned: !here.pinned }), here.state === 'paused' ? change('恢复', { action: 'resume' }) : change('暂停', { action: 'pause' }), change('归档', { action: 'archive' })]),
       note('暂停：成员之间不再自动接着聊，你说的话照常送出。手上正在做的用消息下面的按钮停。归档：只能看，随时可以重新打开，记录不会删。')) : null,
@@ -129,14 +142,14 @@ export const panels = { member, space, message }
 const INBOX_ACTION = {
   review: () => button('去处理', () => core.reviewPermissions(), 'btn-primary'),
   member: (item) => button('看看', () => { ui.panel = { kind: 'member', id: item.member_id }; render() }),
-  open: (item) => button('去看那条', () => openMessage(item.space_id, item.message_id), 'btn-primary'),
+  open: (item) => button('去看那条', () => openMessage(item.space_id, item.message_id, { fromInbox: true }), 'btn-primary'),
 }
 
 const inbox = {
   title: '待我处理',
   subtitle: '要你批准、决定或看一眼的事都在这里',
   draw: () => (ui.inbox.length ? ui.inbox.map((item) => el('article', { className: 'desk-card', data: { motion: 'inbox:' + item.item_id } },
-    row(el('span', { className: 'desk-kind desk-kind--' + item.kind }, INBOX[item.kind] || '提醒'), item.space_id ? el('button', { type: 'button', className: 'desk-link', data: { key: 'in:' + item.item_id }, onclick: () => openSpace(item.space_id) }, titleOf(spaceOf(item.space_id))) : null, el('span', { className: 'desk-item__state' }, item.created_at ? timeText(item.created_at) : '')),
+    row(el('span', { className: 'desk-kind desk-kind--' + item.kind }, INBOX[item.kind] || '提醒'), item.space_id ? el('button', { type: 'button', className: 'desk-link', data: { key: 'in:' + item.item_id }, onclick: () => openSpace(item.space_id, { fromInbox: true }) }, titleOf(spaceOf(item.space_id))) : null, el('span', { className: 'desk-item__state' }, item.created_at ? timeText(item.created_at) : '')),
     el('h3', {}, item.title), item.subject ? el('p', { className: 'desk-ask__title desk-ask__title--raw' }, item.subject) : null, el('p', {}, item.why), row((item.actions || []).map((action) => INBOX_ACTION[action]?.(item))))) : [el('p', { className: 'desk-empty' }, '现在没有要你处理的事。')]),
 }
 
@@ -229,11 +242,11 @@ const newRoom = {
   title: '新建房间',
   subtitle: '把一件事单独拿出来说',
   draw: () => {
-    const title = el('input', { className: 'desk-field', maxLength: 40, required: true, placeholder: '比如：周末去哪玩' })
+    const { source } = ui
+    const title = el('input', { className: 'desk-field', value: source ? suggestRoomTitle(stripMarkdown(source.body)) : '', maxLength: 40, required: true, placeholder: '比如：周末去哪玩' })
     const summary = el('input', { className: 'desk-field', maxLength: 200, placeholder: '要做什么，一句话' })
     const people = ui.roster.map((entry) => el('label', { className: 'desk-check' }, el('input', { type: 'checkbox', value: entry.member_id, checked: true }), avatar(entry), entry.display_name))
     const closed = el('input', { type: 'checkbox' })
-    const { source } = ui
     const submit = async (event) => {
       event.preventDefault()
       const member_ids = people.map((label) => label.firstElementChild).filter((box) => box.checked).map((box) => box.value)
@@ -242,6 +255,7 @@ const newRoom = {
       if (asked.text !== JSON.stringify(wanted)) asked = { text: JSON.stringify(wanted), id: generateClientRequestId() }
       const result = await act('createRoom', { client_request_id: asked.id, ...wanted })
       if (!result.ok) return
+      if (source) rememberSource(source)
       asked = { text: '', id: '' }
       ui.source = null
       openSpace(result.data.space.space_id)
@@ -251,7 +265,7 @@ const newRoom = {
       el('label', {}, '名称', title), el('label', {}, '简介（可以不填）', summary),
       el('fieldset', {}, el('legend', {}, '请谁进来'), people),
       el('label', { className: 'desk-check' }, closed, '只有房间里的成员能看到'),
-      row(el('button', { type: 'submit', className: 'btn-primary' }, '建好并打开'), button('取消', () => openView('space'))))]
+      row(el('button', { type: 'submit', className: 'btn-primary' }, '建好并打开'), button('取消', () => exitTransientView())))]
   },
 }
 
@@ -290,7 +304,7 @@ const connect = {
   opened: () => { platforms = null },
   draw: () => {
     if (!platforms) { loadPlatforms(); return [note('正在查看这台电脑…')] }
-    return [...platforms.map(platformCard), button('再找一遍', () => { platforms = null; render() })]
+    return [...platforms.map(platformCard), row(button('再找一遍', () => { platforms = null; render() }), button('返回', () => exitTransientView()))]
   },
 }
 

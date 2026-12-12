@@ -64,6 +64,7 @@ const tell = (kind, payload) => listeners[kind].forEach((fn) => fn(payload))
 const changed = (space_id) => { const at = find(spaces, 'space_id', space_id); if (at) at.revision += 1; tell('event', { type: 'space.changed', space_id }) }
 const waiting = () => inbox.filter((item) => item.kind === 'approval').map(({ item_id: ref, attempt_id, member_id, space_id }) => ({ ref, attempt_id, member_id, space_id, tool: 'create', note: '把刚才聊的整理成一份笔记', title: 'File 读书笔记.md' }))
 const find = (list, key, id) => list.find((entry) => entry[key] === id)
+const attachments = new Map()
 let state = { status: 'ready' }
 let failNext = false
 
@@ -150,19 +151,43 @@ const core = {
     if (!found) spaces.push(found = space(next('direct_'), 'direct', find(members, 'member_id', peer_id).display_name, { member_ids: [peer_id] }))
     return ok({ space: describe(found) })
   },
-  postMessage: async ({ space_id, client_request_id, body, mentioned_member_ids = [], reply_to_message_id = null }) => {
+  addAttachment: async ({ space_id, name, media_type, bytes }) => {
+    if (state.status !== 'ready') return { ok: false, status: 0, error: 'core_unavailable' }
+    const raw = bytes instanceof Uint8Array ? new Uint8Array(bytes) : new Uint8Array(bytes || [])
+    const attachment_id = next('att_')
+    const meta = { attachment_id, name: name || '未命名文件', media_type: media_type || 'application/octet-stream', size: raw.byteLength }
+    attachments.set(attachment_id, { space_id, ...meta, bytes: raw })
+    return ok({ attachment: meta })
+  },
+  readAttachment: async ({ space_id, attachment_id }) => {
+    const entry = attachments.get(attachment_id)
+    if (!entry || (space_id && entry.space_id !== space_id)) return fail('not_found')
+    return { ok: true, status: 200, data: { bytes: new Uint8Array(entry.bytes), media_type: entry.media_type } }
+  },
+  postMessage: async ({ space_id, client_request_id, body = '', mentioned_member_ids = [], reply_to_message_id = null, attachment_ids = [] }) => {
     if (state.status !== 'ready') return { ok: false, status: 0, error: 'core_unavailable' }
     const known = messages.find((message) => message.client_request_id === client_request_id)
     if (known) return ok({ message: known, deduplicated: true })
     const here = find(spaces, 'space_id', space_id)
     if (here.state === 'archived') return fail('space_archived')
-    const message = say(space_id, HUMAN, body, 0, { client_request_id, mentioned_member_ids, reply_to_message_id })
+    const attached = (attachment_ids || []).map((id) => attachments.get(id)).filter(Boolean).map(({ attachment_id, name, media_type, size }) => ({ attachment_id, name, media_type, size }))
+    const message = say(space_id, HUMAN, body, 0, { client_request_id, mentioned_member_ids, reply_to_message_id, ...(attached.length ? { attachments: attached } : {}) })
     messages.push(message)
     const asked = messages.find((entry) => entry.message_id === reply_to_message_id)?.ask
     if (asked?.state === 'open') Object.assign(asked, { state: 'answered', answer_message_id: message.message_id })
     route(message, here)
     changed(space_id)
     return ok({ message, deduplicated: false })
+  },
+  withdrawMessage: async ({ space_id, message_id }) => {
+    const idx = messages.findIndex((message) => message.space_id === space_id && message.message_id === message_id)
+    if (idx < 0) return fail('not_found')
+    const message = messages[idx]
+    if (message.author_id !== HUMAN) return fail('forbidden')
+    if ((message.deliveries || []).some((delivery) => delivery.state !== 'queued' || delivery.attempt_id)) return fail('already_started')
+    messages.splice(idx, 1)
+    changed(space_id)
+    return ok({ message })
   },
   dismissQuestion: async ({ space_id, message_id }) => { const message = messages.find((entry) => entry.message_id === message_id); message.ask.state = 'dismissed'; changed(space_id); return ok({ message }) },
   onWords: subscribe('words'),
@@ -276,4 +301,23 @@ const demo = {
   failNext: () => { failNext = true },
   count: 0,
 }
-window.desktop = { shell: 'demo', core, demo }
+const voice = {
+  start() {
+    let phase = 0
+    let ended = false
+    return {
+      level() {
+        if (ended) return 0
+        phase += 0.6
+        return Math.min(1, Math.max(0.14, 0.45 + 0.34 * Math.sin(phase) + 0.16 * Math.cos(phase * 2.1)))
+      },
+      async stop() {
+        ended = true
+        await new Promise((resolve) => setTimeout(resolve, 240))
+        return { ok: true, text: '把这三处地方按车程和预算排个表，周六早上出发。' }
+      },
+      cancel() { ended = true },
+    }
+  },
+}
+window.desktop = { shell: 'demo', core, demo, voice }

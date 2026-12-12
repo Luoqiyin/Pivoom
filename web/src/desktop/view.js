@@ -1,5 +1,6 @@
 // Plain-language wording for core states. Pure functions, no DOM, so Node can test them.
 // Never claim more than the core reports: a request to stop is not "stopped".
+import { stripMarkdown } from './markdown.js'
 
 const CORE = {
   connecting: '正在启动本机核心…',
@@ -235,7 +236,7 @@ export function inboxItems(items, nameOf, asks = []) {
       const about = own.length === 1 && askText(own[0], name)
       return [{ ...item, title: about ? about.text : `${name} 有一项操作要你批准`, subject: about ? about.title : '', why: about ? [about.note, about.why].filter(Boolean).join('。') : '你不回应就不会执行。', actions: ['review'] }]
     }
-    if (item.kind === 'question') return [{ ...item, title: (ASK[item.reason] || ASK.question).title(name), why: item.question, actions: ['open'] }]
+    if (item.kind === 'question') return [{ ...item, title: (ASK[item.reason] || ASK.question).title(name), why: stripMarkdown(item.question), actions: ['open'] }]
     if (item.kind === 'decision') return [{ ...item, title: `不确定 ${name} 有没有做完`, why: '先到对应的平台窗口看一眼，别急着重发。看过之后，在那条消息下面选「看过了，不等了」。', actions: ['open'] }]
     if (item.reason === 'quota_unavailable') return [{ ...item, space_id: null, title: `读不到 ${name} 的额度`, why: '不影响聊天。用了多少，可以到对应的平台里看。', actions: ['member'] }]
     const key = item.member_id + ' ' + item.reason
@@ -251,12 +252,21 @@ export const platformState = (entry) => (entry.connected ? '已接入' : FOUND[e
 // Who opened a room, in words.
 export const madeBy = (space, human, nameOf) => (space.created_by === human ? '你开的' : `${nameOf(space.created_by)} 开的`)
 
+// A posted user message can be withdrawn only while every delivery is still queued and no member has started.
+export function canWithdrawMessage(message, humanId) {
+  if (!message || message.author_id !== humanId || message.status !== 'posted') return false
+  if (!Array.isArray(message.deliveries) || !message.deliveries.length) return false
+  return message.deliveries.every((entry) => entry.state === 'queued' && !entry.attempt_id)
+}
+
 const ERRORS = {
   core_unavailable: '本机核心还没准备好。',
   request_closed: '这个操作刚刚已经有结果了。',
   not_active: '这件事刚刚已经结束了，没什么可停的。',
   command_unconfirmed: '没收到确认，不知道有没有生效。请看最新状态。',
   invalid_input: '内容是空的，或者超过了 4000 字。',
+  attachments_lost: '应用重开后，原来的附件没有保留。请点「放回输入框」重新添加再发。',
+  already_started: '成员已经开始处理这条了，没法撤回。可以用下面的「立刻停」或「改要求」。',
   space_archived: '这个房间已归档，重新打开后才能说话。',
   duplicate_name: '这个名字已经有人用了，换一个。',
   revision_conflict: '刚刚有人先改过了，请看最新的样子再改。',

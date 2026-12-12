@@ -26,3 +26,16 @@ test('a refused message stays with its reason and does not block the next', asyn
   assert.equal(await box.flush(async (item) => (item.client_request_id === 'r1' ? { ok: false, error: 'space_archived' } : { ok: true }), unsure), true)
   assert.deepEqual(box.items.map((item) => [item.client_request_id, item.error]), [['r1', 'space_archived']])
 })
+
+test('unsent messages with attachments keep their text across restart and warn instead of sending without files', () => {
+  const storage = memory()
+  const first = new Outbox(storage)
+  first.add({ client_request_id: 'r-att', body: '看这张图', attachment_ids: ['att1'], attachments: [{ bytes: [1, 2, 3] }] })
+  const saved = storage.getItem('pivoom_desktop_outbox_v1')
+  assert.ok(!saved.includes('bytes'), 'attachment bytes must never be saved to storage')
+  const reloaded = new Outbox(storage)
+  assert.equal(reloaded.items.length, 1)
+  assert.equal(reloaded.items[0].body, '看这张图')
+  assert.equal(reloaded.items[0].error, 'attachments_lost')
+  assert.equal(reloaded.items[0].attachment_ids, undefined)
+})
