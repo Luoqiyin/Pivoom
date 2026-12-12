@@ -32,7 +32,7 @@ const isTableSep = (line) => {
   const s = line.trim()
   if (!s.includes('|') && !s.includes('-')) return false
   const cells = splitCells(s)
-  return cells.length >= 2 && cells.every((c) => /^:?-{3,}:?$/.test(c))
+  return cells.length >= 2 && cells.every((c) => /^:?-+:?$/.test(c))
 }
 
 export function parseInline(text) {
@@ -141,10 +141,11 @@ export function parseInline(text) {
       continue
     }
 
-    // 7. Italic: *...*
+    // 7. Italic: *...*, but not the signs in 3*4*5
     if (ch === '*' && text[i + 1] !== '*') {
       const end = text.indexOf('*', i + 1)
-      if (end > i + 1 && text[i + 1] !== ' ' && text[end - 1] !== ' ') {
+      const inWord = WORD_CHAR.test(text[i - 1] || '') && WORD_CHAR.test(text[end + 1] || '')
+      if (end > i + 1 && text[i + 1] !== ' ' && text[end - 1] !== ' ' && !inWord) {
         nodes.push({ type: 'italic', children: parseInline(text.slice(i + 1, end)) })
         i = end + 1
         continue
@@ -182,6 +183,8 @@ export function parseInline(text) {
   return nodes
 }
 
+const LIST_ITEM = /^(\s*)(?:([-*+])|(\d{1,4})[.)])\s+(.*)$/
+
 function parseLines(lines) {
   const blocks = []
   let i = 0
@@ -194,7 +197,7 @@ function parseLines(lines) {
     if (/^#{1,4}\s+/.test(l)) return true
     if (/^\s*(?:---+|\*\*\*+|___+)\s*$/.test(l)) return true
     if (/^\s*>\s?/.test(l)) return true
-    if (/^\s*(?:[-*+]|\d+\.)\s+/.test(l)) return true
+    if (LIST_ITEM.test(l)) return true
     if (idx + 1 < n && l.includes('|') && isTableSep(lines[idx + 1])) return true
     return false
   }
@@ -204,7 +207,7 @@ function parseLines(lines) {
     if (!line.trim()) { i += 1; continue }
 
     // 1. Fenced code block (only if closing ``` exists; never swallow text if unclosed)
-    const fence = line.match(/^\s*```([A-Za-z0-9_+-]*)\s*$/)
+    const fence = line.match(/^\s*```\s*([^\s`]*)[^`]*$/)
     if (fence) {
       let end = -1
       for (let j = i + 1; j < n; j++) {
@@ -256,25 +259,25 @@ function parseLines(lines) {
       continue
     }
 
-    // 6. Lists (ul / ol / task)
-    const listMatch = line.match(/^(\s*)(?:([-*+])|(\d+)\.)\s+(.*)$/)
-    if (listMatch) {
-      const ordered = Boolean(listMatch[3])
+    // 6. Lists: one list as long as items follow, whatever their signs. Every number is shown as it was written.
+    if (LIST_ITEM.test(line)) {
       const items = []
+      const indents = []
       while (i < n) {
-        const m = lines[i].match(/^(\s*)(?:([-*+])|(\d+)\.)\s+(.*)$/)
-        if (!m || Boolean(m[3]) !== ordered) break
-        const depth = Math.min(2, Math.floor(m[1].length / 2))
-        let content = m[4]
-        let checked = null
-        if (!ordered) {
-          const task = content.match(/^\[(x|X| )\]\s+(.*)$/)
-          if (task) { checked = task[1].toLowerCase() === 'x'; content = task[2] }
+        const found = lines[i].replace(/\t/g, '    ').match(LIST_ITEM)
+        if (!found) {
+          const next = lines[i].trim() ? -1 : lines.findIndex((each, at) => at > i && each.trim())
+          if (next > 0 && LIST_ITEM.test(lines[next])) { i = next; continue }
+          break
         }
-        items.push({ depth, checked, children: parseInline(content) })
+        const indent = found[1].length
+        while (indents.length && indent < indents.at(-1)) indents.pop()
+        if (!indents.length || indent > indents.at(-1)) indents.push(indent)
+        const task = !found[3] && found[4].match(/^\[(x|X| )\]\s+(.*)$/)
+        items.push({ depth: Math.min(2, indents.length - 1), number: found[3] ? Number(found[3]) : null, checked: task ? task[1] !== ' ' : null, children: parseInline(task ? task[2] : found[4]) })
         i += 1
       }
-      blocks.push({ type: 'list', ordered, items })
+      blocks.push({ type: 'list', items })
       continue
     }
 
@@ -401,10 +404,11 @@ export function renderMarkdown(text, { id = 'msg', mentions = [], el, onCopy, on
     }
 
     if (block.type === 'list') {
-      const tag = block.ordered ? 'ol' : 'ul'
-      return el(tag, { className: 'md-list' + (block.ordered ? ' md-list--ol' : '') }, block.items.map((item) => {
-        const box = item.checked === null ? null : el('span', { className: 'md-task' + (item.checked ? ' is-done' : ''), 'aria-hidden': 'true' }, item.checked ? '✓' : '')
-        return el('li', { className: 'md-li' + (item.depth ? ` md-li--d${item.depth}` : '') + (item.checked !== null ? ' md-li--task' : '') }, box, renderInlines(item.children))
+      return el(block.items.some((item) => item.number !== null) ? 'ol' : 'ul', { className: 'md-list' }, block.items.map((item) => {
+        const box = item.checked === null ? null : el('span', { className: 'md-task' + (item.checked ? ' is-done' : ''), role: 'img', 'aria-label': item.checked ? '已完成' : '未完成' }, item.checked ? '✓' : '')
+        const node = el('li', { className: 'md-li' + (item.depth ? ` md-li--d${item.depth}` : '') + (item.checked !== null ? ' md-li--task' : item.number === null ? ' md-li--dot' : '') }, box, renderInlines(item.children))
+        if (item.number !== null) node.value = item.number
+        return node
       }))
     }
 

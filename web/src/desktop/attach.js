@@ -72,8 +72,6 @@ export function createAttachments({ core, has, say, onChange, onStreamRedraw, ge
 
   async function addFiles(files, spaceId = getSpace()) {
     if (!files?.length || isClosed() || !has('addAttachment')) return
-    const items = listFor(spaceId)
-    pending.set(spaceId, items)
     for (const file of files) {
       const localId = `att_local_${++seq}`
       const media_type = file.type || 'application/octet-stream'
@@ -87,7 +85,7 @@ export function createAttachments({ core, has, say, onChange, onStreamRedraw, ge
         uploading: true,
         attachment: null,
       }
-      items.push(entry)
+      pending.set(spaceId, [...listFor(spaceId), entry])
       onChange()
       try {
         const bytes = new Uint8Array(await file.arrayBuffer())
@@ -97,20 +95,12 @@ export function createAttachments({ core, has, say, onChange, onStreamRedraw, ge
           say(res?.error ? errorText(res.error) : '附件没有加上，请稍后再试。')
           continue
         }
+        // Taken away again while it was being read.
+        if (!listFor(spaceId).includes(entry)) continue
         entry.attachment = res.data.attachment
         entry.uploading = false
-        // Seed the display cache so the sent bubble renders immediately without waiting for readAttachment.
-        if (previewUrl) {
-          const blob = toBlob(bytes, entry.attachment.media_type || entry.media_type)
-          loaded.set(entry.attachment.attachment_id, {
-            url: URL.createObjectURL(blob),
-            media_type: entry.attachment.media_type || entry.media_type,
-            name: entry.attachment.name || entry.name,
-            size: entry.attachment.size ?? entry.size,
-            loading: false,
-            failed: false,
-          })
-        }
+        // The message shows the same picture at once, without asking the core for it.
+        if (previewUrl) loaded.set(entry.attachment.attachment_id, { url: previewUrl, loading: false, failed: false })
         onChange()
       } catch {
         remove(spaceId, localId)
@@ -123,6 +113,7 @@ export function createAttachments({ core, has, say, onChange, onStreamRedraw, ge
     const items = listFor(spaceId)
     const target = items.find((item) => item.localId === localId)
     if (target?.previewUrl) URL.revokeObjectURL(target.previewUrl)
+    if (target?.attachment) loaded.delete(target.attachment.attachment_id)
     const next = items.filter((item) => item.localId !== localId)
     if (next.length) pending.set(spaceId, next)
     else pending.delete(spaceId)
@@ -130,14 +121,17 @@ export function createAttachments({ core, has, say, onChange, onStreamRedraw, ge
   }
 
   function consume(spaceId) {
-    const items = listFor(spaceId)
-    const ready = items.filter((item) => !item.uploading && item.attachment)
-    for (const item of items) if (item.previewUrl) URL.revokeObjectURL(item.previewUrl)
+    const ready = listFor(spaceId).filter((item) => item.attachment).map((item) => item.attachment)
     pending.delete(spaceId)
-    return {
-      attachment_ids: ready.map((item) => item.attachment.attachment_id),
-      attachments: ready.map((item) => item.attachment),
-    }
+    return { attachment_ids: ready.map((item) => item.attachment_id), attachments: ready }
+  }
+
+  // Files of a message that was taken back stand above the input again.
+  function restore(spaceId, list) {
+    if (!list?.length) return
+    const back = list.map((attachment) => ({ localId: `att_local_${++seq}`, name: attachment.name, media_type: attachment.media_type, size: attachment.size, previewUrl: loaded.get(attachment.attachment_id)?.url || '', uploading: false, attachment }))
+    pending.set(spaceId, [...back, ...listFor(spaceId)])
+    onChange()
   }
 
   function renderBar(container, spaceId) {
@@ -183,16 +177,11 @@ export function createAttachments({ core, has, say, onChange, onStreamRedraw, ge
       files.push(...dt.files)
     }
     if (!files.length) return
-    const hasText = Boolean(dt.getData('text/plain'))
-    if (has('addAttachment')) {
-      if (!hasText) event.preventDefault()
-      addFiles(files, getSpace())
-      return
-    }
-    if (!hasText) {
-      event.preventDefault()
-      say('这一版还不能直接发截图，可以先存成图片再把路径贴进来', { duration: 4000 })
-    }
+    // Tables and documents bring a picture of themselves along; what is meant is their text.
+    if (dt.getData('text/plain')) return
+    event.preventDefault()
+    if (has('addAttachment')) addFiles(files, getSpace())
+    else say('这一版还不能直接发截图，可以先存成图片再把路径贴进来', { duration: 4000 })
   }
 
   function bindDrop(stageEl, composerBoxEl) {
@@ -329,6 +318,7 @@ export function createAttachments({ core, has, say, onChange, onStreamRedraw, ge
     addFiles,
     remove,
     consume,
+    restore,
     renderBar,
     handlePaste,
     bindDrop,

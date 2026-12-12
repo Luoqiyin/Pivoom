@@ -265,7 +265,7 @@ const ERRORS = {
   not_active: '这件事刚刚已经结束了，没什么可停的。',
   command_unconfirmed: '没收到确认，不知道有没有生效。请看最新状态。',
   invalid_input: '内容是空的，或者超过了 4000 字。',
-  attachments_lost: '应用重开后，原来的附件没有保留。请点「放回输入框」重新添加再发。',
+  attachment_missing: '附件已经不在了。放回输入框，重新加一次再发。',
   already_started: '成员已经开始处理这条了，没法撤回。可以用下面的「立刻停」或「改要求」。',
   space_archived: '这个房间已归档，重新打开后才能说话。',
   duplicate_name: '这个名字已经有人用了，换一个。',

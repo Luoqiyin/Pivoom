@@ -37,6 +37,33 @@ export function swap(region, nodes, { keepText = false } = {}) {
   if (node && selection) node.setSelectionRange(...selection)
 }
 
+// Words the user has marked stay marked although their row is drawn anew. Rows are known by data-motion.
+export function keepMarked(region, draw) {
+  const marked = getSelection()
+  const spot = (node, offset) => {
+    const row = [...region.children].find((each) => each.contains(node))
+    if (!row?.dataset.motion) return null
+    const range = document.createRange()
+    range.setStart(row, 0)
+    range.setEnd(node, offset)
+    return { key: row.dataset.motion, at: range.toString().length }
+  }
+  const ends = marked && !marked.isCollapsed && [spot(marked.anchorNode, marked.anchorOffset), spot(marked.focusNode, marked.focusOffset)]
+  draw()
+  if (!ends || !ends[0] || !ends[1]) return
+  const places = ends.map(({ key, at }) => {
+    const row = [...region.children].find((each) => each.dataset.motion === key)
+    const texts = row && document.createTreeWalker(row, NodeFilter.SHOW_TEXT)
+    let left = at
+    while (texts?.nextNode()) {
+      if (left <= texts.currentNode.length) return [texts.currentNode, left]
+      left -= texts.currentNode.length
+    }
+    return null
+  })
+  if (places[0] && places[1]) marked.setBaseAndExtent(...places[0], ...places[1])
+}
+
 const hue = (id) => [...id].reduce((sum, char) => (sum * 31 + char.charCodeAt(0)) % 360, 7)
 export const avatar = (member) => {
   const node = el('span', { className: 'desk-avatar', 'aria-hidden': 'true' }, [...member.display_name][0] || '?')

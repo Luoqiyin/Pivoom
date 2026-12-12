@@ -2,7 +2,7 @@
 // Parts the running core does not offer (has() is false) are left out entirely, never shown greyed out.
 import { LocalDraftStore, generateClientRequestId } from '../draft-store.js'
 import { extractMentionedIds } from '../mentions.js'
-import { $, avatar, button, el, swap } from './dom.js'
+import { $, avatar, button, el, keepMarked, swap } from './dom.js'
 import * as motion from './motion.js'
 import { MOTION } from './motion-tokens.js'
 import { Outbox } from './outbox.js'
@@ -354,6 +354,9 @@ export function say(text, { action = null, duration = 6000 } = {}) {
     el('span', { className: 'desk-toast__text' }, text),
     action ? el('button', { type: 'button', className: 'desk-toast__act', onclick: () => { dismissToast(); action.run() } }, action.label) : null,
   ].filter(Boolean))
+  // Above the input, however tall it is now; on a full page, near the bottom edge.
+  const input = document.querySelector('.composer-box').getBoundingClientRect()
+  toast.style.bottom = `${input.height ? Math.round(innerHeight - input.top + 10) : 24}px`
   if (toast.classList.contains('hidden')) motion.reveal('toast', toast, true, { y: MOTION.distance.nudge, fade: true, spring: 'settle' })
   hideToast(duration)
 }
@@ -708,18 +711,26 @@ function openMessageMenu(message, event) {
 
 async function withdraw(message) {
   if (!has('withdrawMessage')) return
-  const result = await core.withdrawMessage({ space_id: ui.space, message_id: message.message_id })
-  if (!result?.ok) {
-    say(errorText(result?.error))
-    await load()
-    return
-  }
-  if (message.body) {
-    $('input').value = [message.body, $('input').value].filter(Boolean).join('\n')
-    edited()
-  }
-  say('消息已撤回并放回输入框', { duration: 4000 })
+  const space_id = ui.space
+  const result = await core.withdrawMessage({ space_id, message_id: message.message_id })
+  if (result?.ok) {
+    giveBack({ ...message, space_id })
+    say('已撤回，放回输入框了', { duration: 4000 })
+  } else say(errorText(result?.error))
   await load()
+}
+
+// Words, quote and files of a message that did not go out, or was taken back, return to the input of their space.
+function giveBack({ space_id, body, attachments: files, reply_to_message_id: reply }) {
+  attachments.restore(space_id, files)
+  if (space_id !== ui.space) {
+    const draft = draftsOf(space_id).load()
+    draftsOf(space_id).save({ text: [body, draft?.text].filter(Boolean).join('\n'), replyTo: draft?.replyTo || reply })
+    return renderNav()
+  }
+  $('input').value = [body, $('input').value].filter(Boolean).join('\n')
+  ui.replyTo ||= reply || null
+  edited()
   $('input').focus()
 }
 
@@ -1070,19 +1081,16 @@ function pendingRow(entry) {
   const ready = ui.core.status === 'ready'
   const back = () => {
     outbox.remove(entry.client_request_id)
-    $('input').value = [entry.body, $('input').value].filter(Boolean).join('\n')
-    edited()
+    giveBack(entry)
     render()
-    $('input').focus()
   }
   const text = entry.error ? `没有送出。${errorText(entry.error)}` : ready ? '正在送出…' : '还没送出，核心恢复后自动送'
   // Most messages arrive at once; a line that comes and goes would only flicker.
   const soon = ready && !entry.error && justSent.has(entry.client_request_id)
-  const attNote = entry.attachments?.length ? `（含 ${entry.attachments.length} 个附件）` : entry.has_attachments ? '（原含附件）' : ''
   return el('article', { className: 'msg-row msg-row--human', data: { motion: entry.client_request_id } },
     el('div', { className: 'msg-card msg-card--human desk-pending' },
-      entry.body ? el('p', { className: 'msg-body' }, entry.body) : null,
-      attNote ? el('p', { className: 'desk-note' }, attNote) : null),
+      entry.body ? renderMarkdown(entry.body, { id: entry.client_request_id, el, onRedraw: renderStream }) : null,
+      attachments.renderMessageAttachments(entry.space_id, entry.attachments)),
     soon ? null : el('div', { className: 'desk-attempt' + (entry.error ? ' desk-attempt--warn' : '') }, el('span', {}, text), entry.error || !ready ? button('放回输入框', back, 'desk-link') : null))
 }
 
@@ -1117,7 +1125,7 @@ function renderStream() {
   const anchor = ui.follow ? kept.at(-1) : kept.find((row) => row.offsetTop + row.offsetHeight > top)
   const before = anchor && anchor.offsetTop - top
   const now = anchor && places.get(anchor.dataset.motion)
-  swap($('rows'), rows, { keepText: true })
+  keepMarked($('rows'), () => swap($('rows'), rows, { keepText: true }))
   restoreMarkdownScroll($('rows'))
   const start = landing && rowOf(landing) ? rowOf(landing).offsetTop - ABOVE : Infinity
   landing = null
@@ -1423,7 +1431,7 @@ document.addEventListener('keydown', (event) => {
     return
   }
   if (event.altKey && !event.ctrlKey && !event.shiftKey && !event.metaKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
-    if (dialog || event.defaultPrevented || $('nav').contains(event.target)) return
+    if (dialog || event.defaultPrevented || event.composedPath().includes($('nav'))) return
     event.preventDefault()
     stepSpace(event.key === 'ArrowDown' ? 1 : -1)
     return
@@ -1445,7 +1453,8 @@ document.addEventListener('keydown', (event) => {
     }
     return
   }
-  if (ui.view === 'space' && ui.amends[ui.space]) {
+  // One whose work has ended meanwhile has no form any more.
+  if (ui.view === 'space' && ui.amends[ui.space] && $('rows').querySelector('.desk-amend')) {
     event.preventDefault()
     const attemptId = ui.amends[ui.space].id
     delete ui.amends[ui.space]

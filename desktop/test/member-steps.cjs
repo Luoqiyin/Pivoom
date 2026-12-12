@@ -176,6 +176,13 @@ module.exports = async function memberSteps({ win, approval, connecting, dialog,
   await until(page, `[...document.querySelectorAll('.msg-row--agent')].filter((n) => n.textContent.includes('收到：房间里的第一句')).length === 2`, 'both answered from sessions of their own for this room')
   if (!await run(win, `document.getElementById('panel').textContent.includes('来历')`)) await run(win, `document.getElementById('panel-toggle').click()`)
   await until(page, `document.getElementById('panel').textContent.includes('来历')`, 'room panel')
+  // The summary goes through shell and core; what the core cannot do yet is not on the page at all.
+  await run(win, `(() => { const n = document.querySelector('input[aria-label="房间简介"]'); n.value = '试试简介'; n.form.requestSubmit() })()`)
+  await until(page, `document.getElementById('space-subtitle').textContent.includes('试试简介')`, 'summary changed')
+  await until(page, `document.getElementById('btn-voice').classList.contains('hidden')`, 'no voice button without voice')
+  await run(win, `document.getElementById('btn-plus').click()`)
+  await until(page, `document.querySelector('.desk-popmenu')?.textContent === '@ 成员从这里开房间'`, 'the plus menu offers only what works')
+  await run(win, `document.querySelector('.desk-popmenu').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`)
   await click('置顶')
   await click('取消置顶')
   await click('请出去')

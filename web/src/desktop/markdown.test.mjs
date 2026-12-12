@@ -72,6 +72,21 @@ test('fenced code blocks and tables parse accurately, and unclosed fence keeps o
   assert.equal(unclosed[0].lines.length, 2)
 })
 
+test('numbers stay as written across blank lines, bullets in between and either sign', () => {
+  const [list, ...rest] = parseMarkdown('1. 先看\n   - 路线\n     - 车程\n\n2) 再定\n\n\n3. 出发')
+  assert.equal(rest.length, 0)
+  assert.deepEqual(list.items.map(({ number, depth }) => [number, depth]), [[1, 0], [null, 1], [null, 2], [2, 0], [3, 0]])
+  assert.deepEqual(parseMarkdown('- [x] 好了\n- [ ] 还没\n\n正文').map((block) => block.type), ['list', 'paragraph'])
+})
+
+test('signs in sums stay, and a fence may say more than its language', () => {
+  assert.deepEqual(parseInline('3*4*5=60').map((node) => node.value), ['3*4*5=60'])
+  assert.equal(parseInline('这是*重点*。')[1].type, 'italic')
+  const [code, after] = parseMarkdown('```js title="a.js"\n1\n```\n后面')
+  assert.deepEqual([code.type, code.lang, after.type], ['codeblock', 'js', 'paragraph'])
+  assert.equal(parseMarkdown('|a|b|\n|-|:-:|\n|1|2|')[0].type, 'table')
+})
+
 test('stripMarkdown cleans formatting for quotes, search hits, and inbox summaries', () => {
   const out = stripMarkdown('## 结论\n- **优先做** `markdown.js` 见 [官网](https://pivoom.com) ![图](https://a.com/x.png)')
   assert.equal(out, '结论 优先做 markdown.js 见 官网 [图片：图]')

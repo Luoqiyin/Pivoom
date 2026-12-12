@@ -8,8 +8,9 @@ let active = null
 export function shouldSkipContextMenu(event) {
   const target = event?.target
   if (target?.closest?.('input, textarea, [contenteditable="true"]')) return true
-  const selected = window.getSelection?.()?.toString?.() || ''
-  return selected.trim().length > 0
+  // Words marked elsewhere on the page do not matter here.
+  const selected = window.getSelection()
+  return Boolean(selected && !selected.isCollapsed && selected.toString().trim() && event.currentTarget && selected.containsNode(event.currentTarget, true))
 }
 
 export function closeMenu(restoreFocus = false) {
@@ -75,10 +76,11 @@ export function openMenu({ x, y, anchor, items, opener = null, label = '操作�
 
   const onPointerDown = (event) => {
     if (node.contains(event.target)) return
-    if (anchor && anchor.contains(event.target)) {
-      event.stopPropagation()
-      closeMenu(false)
-      return
+    // Its own button closes it; the click that follows must not open it again.
+    if (anchor?.contains(event.target)) {
+      const swallow = (click) => click.stopImmediatePropagation()
+      anchor.addEventListener('click', swallow, { capture: true, once: true })
+      setTimeout(() => anchor.removeEventListener('click', swallow, true), 1000)
     }
     closeMenu(false)
   }

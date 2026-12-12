@@ -151,11 +151,12 @@ app.whenReady().then(async () => {
     mouse('mouseMove', 700, 300, false)
     await wait(80)
     seen.away = await marked()
-    seen.enter = await press('Enter')
     seen.down = await press('Down')
-    seen.up = [await press('Up'), await press('Up')]
-    await press('Down')
+    seen.up = await press('Up')
+    // With nobody marked, one Enter takes the first.
+    await run(`$('input').value = '@'; $('input').dispatchEvent(new Event('input'))`)
     await press('Enter')
+    seen.closed = await run(`return $('picker').classList.contains('hidden')`)
     seen.value = await run(`const value = $('input').value; $('input').value = ''; $('input').dispatchEvent(new Event('input')); return value`)
     return seen
   })
@@ -174,10 +175,23 @@ app.whenReady().then(async () => {
     }
     return { off, states }
   })
-  // Two rooms, one of them pinned, change places; once with words and once as icons.
+  // A pinned room stays on top, whatever is dragged where; pinned ones change places among themselves.
+  const choose = (id, words) => run(`key('s:${id}').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 80, clientY: 200 })); const entry = [...document.querySelectorAll('.desk-popmenu button')].find((node) => node.textContent === '${words}'); entry.click(); await wait(500); return !document.querySelector('.desk-popmenu')`)
+  await play('a pinned room stays on top', async () => {
+    const order = () => run(`return [...document.querySelectorAll('.desk-group[data-id="rooms"] li')].map((node) => node.dataset.id)`)
+    const before = await order()
+    const from = await middle(`document.querySelector('li[data-id="${before[1]}"]')`)
+    const to = await middle(`document.querySelector('li[data-id="${before[0]}"]')`)
+    await drag(from, to.y - 6)
+    mouse('mouseUp', from.x, to.y - 6)
+    await wait(700)
+    const after = await order()
+    const closed = await choose('room_notes', '置顶')
+    return { before, after, closed, pinned: await ids('rooms:pinned'), signs: await run(`return document.querySelectorAll('#nav .desk-sign--pin').length`), idle: await run('return idle()') }
+  })
   for (const how of ['with words', 'as icons']) await play('rooms change places ' + how, async () => {
     if (how === 'as icons') { await run(`key('rail').click()`); await wait(700) }
-    const before = await ids('rooms')
+    const before = await ids('rooms:pinned')
     const from = await middle(`document.querySelector('li[data-id="${before[1]}"]')`)
     const to = await middle(`document.querySelector('li[data-id="${before[0]}"]')`)
     const x = { ...from, x: 28 }
@@ -185,7 +199,7 @@ app.whenReady().then(async () => {
     await shot(how === 'as icons' ? 'drag-rail' : 'drag-room')
     mouse('mouseUp', x.x, to.y - 6)
     await wait(700)
-    return { before, after: await ids('rooms'), idle: await run('return idle()') }
+    return { before, after: await ids('rooms:pinned'), idle: await run('return idle()') }
   })
   await play('a group dragged as icons', async () => {
     const before = await ids('groups')
@@ -289,13 +303,43 @@ app.whenReady().then(async () => {
   await shot('opened-from')
   await step('a room from a message', `rowAt('我补一句').querySelector('[data-key^="n:"]').click(); await wait(400); const source = $('view').textContent.includes('我补一句'); $('view').querySelector('input').value = '看天气'; $('view').querySelector('form').requestSubmit(); await wait(700); const title = $('space-title').textContent; $('panel-toggle').click(); await wait(400); const out = { source, title, panel: $('panel').textContent.includes('你开的') }; button('请出去').click(); await wait(300); out.left = Boolean(button('请进来')); demo.arrive(ROOM(), 1); button('置顶').click(); await wait(400); out.pinned = Boolean(button('取消置顶')); button('暂停').click(); await wait(300); out.paused = $('notices').textContent.includes('房间已暂停'); button('归档').click(); await wait(300); out.archived = $('input').disabled; button('重新打开').click(); await wait(300); out.open = !$('input').disabled; return out`)
   await shot('room-panel')
-  await step('back in the lobby', `$('panel-toggle').click(); key('s:lobby').click(); await wait(900); return { idle: idle() }`)
+  await step('back in the lobby', `$('panel-toggle').click(); key('s:lobby').click(); await wait(900); $('jump').click(); await wait(600); return { idle: idle() }`)
   await step('a member asks', `demo.askHere('lobby'); await wait(700); const card = document.querySelector('#rows .desk-ask'); const box = card.getBoundingClientRect(); const view = $('stream').getBoundingClientRect(); const out = { seen: box.top >= view.top && box.bottom <= view.bottom, words: card.textContent, idle: idle() }; key('s:room_notes').click(); await wait(700); out.elsewhere = $('notices').textContent; key('s:lobby').click(); await wait(700); return out`)
   await shot('asks')
   await step('answered in place', `const set = (node, value) => { node.value = value; node.dispatchEvent(new Event('input')) }; const card = () => document.querySelector('#rows .desk-ask'); card().querySelector('textarea').focus(); set(card().querySelector('textarea'), '另存一份'); demo.arrive('lobby', 1); await wait(500); const out = { kept: card().querySelector('textarea').value, focus: document.activeElement === card().querySelector('textarea'), label: card().querySelector('[data-key^="no:"]').textContent }; card().querySelector('[data-key^="no:"]').click(); await wait(900); out.said = [...document.querySelectorAll('.msg-row--human')].at(-1).textContent.includes('我没同意。另存一份'); out.gone = !card(); key('s:room_notes').click(); await wait(700); out.review = Boolean(document.querySelector('.desk-ask__box')); key('s:lobby').click(); await wait(700); return { ...out, idle: idle() }`)
   const LOOK = `const look = async (words) => { $('filter').value = words; $('filter').dispatchEvent(new Event('input')); await wait(700) }`
   await step('found by its words', `${LOOK}; await look('看完目录'); const rows = document.querySelectorAll('[data-key^="h:"]'); const out = { count: rows.length }; document.querySelector('[data-key^="h:"]').click(); await wait(700); out.there = $('space-title').textContent; out.lit = Boolean(document.querySelector('.desk-flash')); await look('没有人说过这个'); out.none = $('nav').textContent.includes('没有找到'); await look(''); out.gone = !$('nav').textContent.includes('说过的话'); key('s:lobby').click(); await wait(700); return { ...out, idle: idle() }`)
   await shot('search')
+  await step('written with signs', `send('# 结论\\n\\n1. 先看\\n   - 路线\\n\\n2. 再定 **预算**\\n\\n\`\`\`js\\n' + Array.from({ length: 24 }, (_, i) => 'line(' + i + ')').join('\\n') + '\\n\`\`\`'); await wait(700); const row = () => [...document.querySelectorAll('.msg-row--human')].at(-1); const out = { numbers: [...row().querySelectorAll('li')].map((node) => [node.value, getComputedStyle(node).listStyleType]), bold: row().querySelector('strong').textContent, folded: row().querySelector('pre').textContent.split('\\n').length }; row().querySelector('.md-fold-btn').click(); await wait(100); const words = row().querySelector('strong').firstChild; getSelection().setBaseAndExtent(words, 0, words, 2); demo.redraw(); await wait(200); out.open = row().querySelector('pre').textContent.split('\\n').length; out.marked = getSelection().toString(); getSelection().removeAllRanges(); await wait(6500); return { ...out, idle: idle() }`)
+  await shot('written')
+  await step('the place and the draft are kept', `const stream = $('stream'); stream.scrollTop = 60; await wait(200); const was = stream.scrollTop; $('input').value = '写了一半'; $('input').dispatchEvent(new Event('input')); key('s:room_notes').click(); await wait(700); const tag = key('s:lobby').textContent.includes('草稿'); const empty = !$('input').value; key('s:lobby').click(); await wait(700); const out = { was, now: stream.scrollTop, tag, empty, text: $('input').value, still: key('s:lobby').textContent.includes('草稿') }; $('input').value = ''; $('input').dispatchEvent(new Event('input')); $('jump').click(); await wait(900); return { ...out, idle: idle() }`)
+  await play('spoken into the input', async () => {
+    const press = async (code) => { const at = await middle(code); mouse('mouseMove', at.x, at.y, false); mouse('mouseDown', at.x, at.y); await wait(260); mouse('mouseUp', at.x, at.y); await wait(60) }
+    const rows = await run(`return document.querySelectorAll('.msg-row--human').length`)
+    await press(`$('btn-voice')`)
+    await wait(500)
+    const during = await run(`return { words: $('voice-bar').textContent, dot: getComputedStyle(document.querySelector('.desk-voice__dot')).backgroundColor, send: $('btn-send').disabled }`)
+    await shot('voice')
+    await press(`button('说完了')`)
+    await wait(600)
+    const said = await run(`return $('input').value`)
+    await run(`$('btn-voice').click(); await wait(200); key('s:room_notes').click()`)
+    await wait(700)
+    const left = await run(`return { gone: $('voice-bar').classList.contains('hidden'), text: $('input').value }`)
+    await run(`key('s:lobby').click(); await wait(700); $('input').value = ''; $('input').dispatchEvent(new Event('input'))`)
+    return { during, said, left, sent: await run(`return document.querySelectorAll('.msg-row--human').length`) - rows, idle: await run('return idle()') }
+  })
+  await step('files go along', `const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='), (c) => c.charCodeAt(0)); const data = new DataTransfer(); for (const name of ['一.png', '二.png']) data.items.add(new File([png], name, { type: 'image/png' })); data.items.add(new File(['x'], '笔记.txt', { type: 'text/plain' })); $('input').dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })); await wait(300); const out = { waiting: $('attachments').children.length }; $('attachments').querySelector('button').click(); await wait(50); out.left = [...$('attachments').children].map((node) => node.title); $('btn-send').click(); await wait(700); const row = [...document.querySelectorAll('.msg-row--human')].at(-1); out.sent = [row.querySelectorAll('.desk-msg-img img').length, row.querySelectorAll('.desk-msg-file').length]; out.shown = row.querySelector('img').naturalWidth; out.cleared = $('attachments').classList.contains('hidden'); row.querySelector('.desk-msg-img').click(); await wait(50); out.large = Boolean(document.querySelector('.desk-lightbox')); document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); out.small = !document.querySelector('.desk-lightbox'); return { ...out, idle: idle() }`)
+  await play('the plus button', async () => {
+    const at = await middle(`$('btn-plus')`)
+    const seen = []
+    for (let i = 0; i < 3; i += 1) { mouse('mouseMove', at.x, at.y, false); mouse('mouseDown', at.x, at.y); mouse('mouseUp', at.x, at.y); await wait(120); seen.push(await run(`return Boolean(document.querySelector('.desk-popmenu'))`)) }
+    await shot('plus')
+    win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' })
+    await wait(80)
+    return { seen, gone: await run(`return !document.querySelector('.desk-popmenu')`) }
+  })
+  await step('Esc takes one thing at a time', `const esc = async () => { ($('input')).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await wait(700) }; $('panel-toggle').click(); await wait(400); document.querySelector('[data-key^="r:"]').click(); await wait(300); const look = () => [!$('quote').classList.contains('hidden'), !$('panel').classList.contains('hidden')]; const seen = [look()]; await esc(); seen.push(look()); await esc(); seen.push(look()); button('新建').click(); await wait(400); const there = Boolean($('view').querySelector('form')); document.activeElement.blur(); document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await wait(400); return { seen, there, back: !$('input').closest('.hidden') && $('space-title').textContent === '大厅', idle: idle() }`)
   await step('a member renamed', `key('m:mem_gpt').click(); await wait(500); const field = $('panel').querySelector('input[aria-label="名字"]'); const save = async (name) => { const now = $('panel').querySelector('input[aria-label="名字"]'); now.value = name; now.form.requestSubmit(); await wait(400) }; await save('小吉'); const nav = key('m:mem_gpt').textContent.includes('小吉'); await save('Claude'); const taken = $('toast').textContent; button('用默认名').click(); await wait(400); const back = key('m:mem_gpt').textContent.includes('GPT'); $('panel-toggle').click(); await wait(600); return { nav, taken, back, idle: idle() }`)
   const dialogStep = (open) => `const mark = key('settings').querySelector('.desk-mark').getBoundingClientRect(); const from = { x: mark.left + mark.width / 2, y: mark.top + mark.height / 2 }; const frames = []; let on = true; const frame = () => { const box = $('dialog').getBoundingClientRect(); if (box.width) frames.push([box.width, Math.hypot(box.left + box.width / 2 - from.x, box.top + box.height / 2 - from.y)]); if (on) requestAnimationFrame(frame) }; ${open ? "key('settings').click()" : "document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))"}; frame(); await wait(800); on = false; const end = ${open ? 'frames[0]' : 'frames.at(-1)'}; return { width: Math.round(end[0]), away: Math.round(end[1]), widest: Math.round(Math.max(...frames.map(([width]) => width))), hidden: $('dialog').classList.contains('hidden'), focus: document.activeElement.id || document.activeElement.dataset.key, behind: $('desk').inert, idle: idle() }`
   await step('settings come out', dialogStep(true))
@@ -346,9 +390,21 @@ app.whenReady().then(async () => {
   must('icons stay where they are', seen['words while the directory should fold']?.icons < 1)
   const at = seen['who is marked after @']
   must('the mark after @ follows the pointer', at && at.first === -1 && at.under.join() === '2,0,1' && at.away === -1)
-  must('the mark after @ follows the keys', at && at.enter === 0 && at.down === 1 && at.up.join() === [0, at.count - 1].join() && /^@\S.* $/.test(at.value))
+  must('the mark after @ follows the keys', at && at.down === 0 && at.up === at.count - 1 && /^@\S.* $/.test(at.value) && at.closed)
   must('everything in the folded directory is in the middle', seen['everything in the middle']?.length > 12 && seen['everything in the middle'].every((each) => Math.abs(each.middle - 28) < 0.6 && each.right < 55))
   for (const how of ['with words', 'as icons']) must('rooms change places ' + how, seen['rooms change places ' + how]?.after.join() === seen['rooms change places ' + how]?.before.toReversed().join())
+  const top = seen['a pinned room stays on top']
+  must('a pinned room stays on top', top && top.after.join() === top.before.join() && top.closed && top.pinned.join() === 'room_notes,room_trip' && top.signs === 2)
+  const written = seen['written with signs']
+  must('signs become form, and stay as they were left', written?.numbers.join('|') === '1,decimal|0,disc|2,decimal' && written.bold === '预算' && written.folded === 14 && written.open === 24 && written.marked === '预算')
+  const kept = seen['the place and the draft are kept']
+  must('the place and the draft are kept', kept && Math.abs(kept.was - kept.now) < 2 && kept.tag && kept.empty && kept.text === '写了一半' && !kept.still)
+  const spoken = seen['spoken into the input']
+  must('what is spoken only goes into the input', spoken?.during.words.includes('正在使用麦克风') && spoken.during.dot !== 'rgba(0, 0, 0, 0)' && spoken.during.send && spoken.said.length > 5 && spoken.left.gone && !spoken.left.text && spoken.sent === 0)
+  const files = seen['files go along']
+  must('files go along without words', files?.waiting === 3 && files.left.join() === '二.png,笔记.txt' && files.sent.join() === '1,1' && files.shown === 1 && files.cleared && files.large && files.small)
+  must('the plus button opens and closes its menu', seen['the plus button']?.seen.join() === 'true,false,true' && seen['the plus button'].gone)
+  must('Esc takes one thing at a time', JSON.stringify(seen['Esc takes one thing at a time']?.seen) === '[[true,true],[false,true],[false,false]]' && seen['Esc takes one thing at a time'].there && seen['Esc takes one thing at a time'].back)
   must('a group moves as icons', seen['a group dragged as icons']?.after[0] === 'direct' && seen['a group dragged as icons'].lifted === 0)
   must('every group closes and opens', seen['groups closed and opened']?.groups.length === 5 && seen['groups closed and opened'].groups.every((each) => each.then !== each.was && each.back === each.was && (calm || each.step < 40)) && seen['groups closed and opened'].off < 1 && !seen['groups closed and opened'].sorting)
   must('the chosen room keeps its background', seen['a chosen room moves with its group']?.worst < 1)

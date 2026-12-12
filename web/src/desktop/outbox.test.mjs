@@ -27,15 +27,12 @@ test('a refused message stays with its reason and does not block the next', asyn
   assert.deepEqual(box.items.map((item) => [item.client_request_id, item.error]), [['r1', 'space_archived']])
 })
 
-test('unsent messages with attachments keep their text across restart and warn instead of sending without files', () => {
+test('a message with files goes out after a restart with the ids the core gave them', async () => {
   const storage = memory()
-  const first = new Outbox(storage)
-  first.add({ client_request_id: 'r-att', body: '看这张图', attachment_ids: ['att1'], attachments: [{ bytes: [1, 2, 3] }] })
-  const saved = storage.getItem('pivoom_desktop_outbox_v1')
-  assert.ok(!saved.includes('bytes'), 'attachment bytes must never be saved to storage')
-  const reloaded = new Outbox(storage)
-  assert.equal(reloaded.items.length, 1)
-  assert.equal(reloaded.items[0].body, '看这张图')
-  assert.equal(reloaded.items[0].error, 'attachments_lost')
-  assert.equal(reloaded.items[0].attachment_ids, undefined)
+  new Outbox(storage).add({ client_request_id: 'r1', body: '', attachment_ids: ['att1'], attachments: [{ attachment_id: 'att1', name: '图.png' }] })
+  const again = new Outbox(storage)
+  assert.equal(again.items[0].attachments[0].name, '图.png')
+  let sent
+  await again.flush(async (item) => { sent = item; return { ok: true } }, unsure)
+  assert.deepEqual(sent, { client_request_id: 'r1', body: '', attachment_ids: ['att1'] })
 })
