@@ -48,9 +48,9 @@ function secondsToIso(value) {
 }
 
 function clampPercent(value) {
-  const number = Number(value)
-  if (!Number.isFinite(number)) return null
-  return Math.min(100, Math.max(0, Math.round(number * 10) / 10))
+  // ★ 先判是不是数字：Number(null) 是 0，会把「没读数」写成 0%
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null
+  return Math.min(100, Math.max(0, Math.round(value * 10) / 10))
 }
 
 /** 统一出口：一平台的读数 → 数组；读不到给一条 used_percent: null。 */
@@ -74,6 +74,14 @@ function rowsOf(platform, windows, observedAt, reason = null) {
     observed_at: at,
     reason,
   }))
+}
+
+/** 把失败归成固定代码：不带原始错误文字（那会带出本机路径）。 */
+function classifyFailure(message) {
+  const text = String(message ?? '')
+  if (/ENOENT|not recognized|找不到|not found/i.test(text)) return 'not_installed'
+  if (/超时|timeout|ETIMEDOUT/i.test(text)) return 'timeout'
+  return 'no_reading'
 }
 
 function unknown(platform, reason) {
@@ -185,7 +193,8 @@ function codexWindowsFrom(limits) {
   for (const slot of ['primary', 'secondary']) {
     const raw = limits?.[slot]
     if (!raw) continue
-    const key = codexWindowKey(Number(raw.windowDurationMins ?? raw.window_minutes))
+    const mins = raw.windowDurationMins ?? raw.window_minutes
+    const key = codexWindowKey(typeof mins === 'number' ? mins : null)
     if (!key) continue
     windows.push({
       key,
@@ -207,7 +216,8 @@ async function readCodexAppServer(options) {
       [1400, { jsonrpc: '2.0', method: 'initialized', params: {} }],
       [2400, { jsonrpc: '2.0', id: 2, method: 'account/rateLimits/read' }],
     ],
-    isDone: list => list.some(frame => frame?.id === 2 && frame.result),
+    // ★ 收到 id:2 的错误帧也要结束，不然没登录时会干等满 20 秒
+    isDone: list => list.some(frame => frame?.id === 2 && (frame.result || frame.error)),
   })
   const answer = frames.find(frame => frame?.id === 2 && frame.result)
     ?? frames.find(frame => frame?.result?.rateLimits || frame?.result?.rate_limits)
@@ -282,7 +292,7 @@ async function readCodex(options = {}) {
   const attempts = []
   try {
     const windows = await readCodexAppServer(options)
-    const reading = rowsOf('codex', windows, isoOf(now()))
+    const reading = rowsOf('codex', windows, isoOf(now()), null)
     cache.set('codex', { at: now(), reading })
     return reading
   } catch (error) {
@@ -295,8 +305,8 @@ async function readCodex(options = {}) {
     const windows = codexWindowsFrom(found.limits)
     if (windows.length) {
       // ★ 后备来源的 observed_at 用记录自己的时间，不用读取时刻
-      const reading = rowsOf('codex', windows, isoOf(Date.parse(found.at)),
-        '取自本机 Codex 会话记录里最晚的一条读数；未发起任何 Codex 回合，也不据重置时间推定恢复。主动读失败：' + attempts.join('；'))
+      // ★ reason 只给固定代码，不带原始错误文字（那会带出本机路径）
+      const reading = rowsOf('codex', windows, isoOf(Date.parse(found.at)), 'record_fallback')
       cache.set('codex', { at: now(), reading })
       return reading
     }
@@ -304,7 +314,7 @@ async function readCodex(options = {}) {
   } else {
     attempts.push('会话记录：没有找到额度读数')
   }
-  const reading = unknown('codex', '读不到 Codex 额度 —— ' + attempts.join('；'))
+  const reading = unknown('codex', classifyFailure(attempts.join('；')))
   cache.set('codex', { at: now(), reading })
   return reading
 }
@@ -319,9 +329,11 @@ function agyWindowsOf(group) {
   for (const bucket of Array.from(group?.buckets ?? [])) {
     const key = WINDOW_ALIASES[bucket?.window] ? bucket.window : null
     if (!key) continue
-    const remaining = Number(bucket.remaining_fraction)
-    // remaining_fraction 是「还剩多少」⇒ used = (1 - remaining) * 100
-    const used = Number.isFinite(remaining) ? clampPercent((1 - remaining) * 100) : null
+    // remaining_fraction 是「还剩多少」⇒ used = (1 - remaining) * 100；不是数字就是没读到
+    const remaining = bucket.remaining_fraction
+    const used = typeof remaining === 'number' && Number.isFinite(remaining)
+      ? clampPercent((1 - remaining) * 100)
+      : null
     const resetRaw = bucket.reset_time
     const resets = typeof resetRaw === 'string' && !resetRaw.startsWith('1970-01-01') && Number.isFinite(Date.parse(resetRaw))
       ? new Date(Date.parse(resetRaw)).toISOString()
@@ -343,7 +355,7 @@ async function readAntigravity(options = {}) {
     const out = await (options.runCommand ?? runCommand)({ bin, args: ['usage', '--json'] })
     payload = JSON.parse(out)
   } catch (error) {
-    const reading = unknown('antigravity', '读不到 Antigravity 额度 —— ' + scrub(error?.message ?? String(error)))
+    const reading = unknown('antigravity', classifyFailure(error?.message ?? String(error)))
     cache.set('antigravity', { at: now(), reading })
     return reading
   }
@@ -352,14 +364,12 @@ async function readAntigravity(options = {}) {
   const group = groups.find(item => item?.name === wanted)
   if (!group) {
     // 找不到成员实际在用的那一组：给未知，不拿别的组顶替
-    const names = groups.map(item => item?.name).filter(Boolean)
-    const reading = unknown('antigravity', '没有找到成员在用的组「' + wanted + '」' +
-      (names.length ? '（这次返回的组：' + names.join('、') + '）' : '（这次没有返回任何组）'))
+    const reading = unknown('antigravity', groups.length ? 'group_missing' : 'no_reading')
     cache.set('antigravity', { at: now(), reading })
     return reading
   }
   const windows = agyWindowsOf(group)
-  const reading = rowsOf('antigravity', windows, isoOf(now()), '组「' + wanted + '」')
+  const reading = rowsOf('antigravity', windows, isoOf(now()), 'group_measured')
   cache.set('antigravity', { at: now(), reading })
   return reading
 }
@@ -370,9 +380,8 @@ async function readClaude(options = {}) {
   const now = options.now ?? Date.now
   const cached = cache.get('claude')
   if (cached && now() - cached.at < CACHE_TTL_MS) return cached.reading
-  const reading = unknown('claude',
-    '这一期还没接上 Claude 的额度：读数要用订阅侧的 usage 接口或本机缓存，前者要密钥、后者位置随版本变，'
-    + '等接入时再定；现在返回没读到，不写 0。')
+  // 这一期不搬：返回没读到（不是 0%），原因给固定代码
+  const reading = unknown('claude', 'not_supported')
   cache.set('claude', { at: now(), reading })
   return reading
 }
@@ -387,15 +396,28 @@ async function readClaude(options = {}) {
  */
 export async function readQuota(platform, options = {}) {
   const name = String(platform ?? '').toLowerCase()
-  if (name === 'codex') return readCodex(options)
-  if (name === 'antigravity' || name === 'agy') return readAntigravity(options)
-  if (name === 'claude') return readClaude(options)
-  return unknown(name, '这一期不搬这个平台的额度：' + name)
+  if (name === 'codex') return once('codex', () => readCodex(options))
+  if (name === 'antigravity' || name === 'agy') return once('antigravity', () => readAntigravity(options))
+  if (name === 'claude') return once('claude', () => readClaude(options))
+  return unknown(name, 'not_supported')
 }
 
 /** 仅测试用：清缓存，避免用例互相影响。 */
 export function resetQuotaCacheForTest() {
   cache.clear()
+}
+
+/** 同一个平台同时来几次读取，共用一次（单飞）：返回同一个 Promise。 */
+const inflight = new Map()
+
+function once(platform, run) {
+  const running = inflight.get(platform)
+  if (running) return running
+  const promise = Promise.resolve()
+    .then(run)
+    .finally(() => { inflight.delete(platform) })
+  inflight.set(platform, promise)
+  return promise
 }
 
 /** 核心退出时调用：收掉所有还活着的子进程，不留尾巴。 */
@@ -406,4 +428,5 @@ export function close() {
   }
   live.clear()
   cache.clear()
+  inflight.clear()
 }

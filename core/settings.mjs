@@ -2,7 +2,7 @@
  * core/settings.mjs — 设置与名字（纯函数，不碰数据库）
  *
  * 输入「已保存的改动」，输出生效值；存取由调用方（闭崽接）负责。
- * 本模块不引用 group/（首期代码以后会退役），也不读任何文件。
+ * 本模块不引用 group/；storageInfo 默认用 node:fs，其余是纯函数。
  *
  * 已保存的形状（只存改过的）：
  *   {
@@ -11,8 +11,9 @@
  *   }
  * 名字写 null 表示恢复默认；notify 写 null 同理。没写的键 = 没改过。
  */
+import { readdirSync, statSync } from 'node:fs'
 
-/** 默认值（首期 group/state.mjs 的口径：人类默认名「我」；通知桌面开、房间圆点、成员房间关）。 */
+/** 默认值（首期口径：人类默认名「我」；通知桌面开、房间圆点、成员房间关）。 */
 export const DEFAULT_SETTINGS = Object.freeze({
   names: Object.freeze({ human: '我' }),
   notify: Object.freeze({ desktop: true, rooms: 'dot', member_rooms: false }),
@@ -44,11 +45,10 @@ function parseName(raw) {
 function parseField(path, raw) {
   if (raw === null) return { value: null }
   const rule = ruleOf(path)
+  if (!rule) return { error: 'invalid_settings' }
   if (rule.kind === 'name') return parseName(raw)
   if (rule.kind === 'bool') return typeof raw === 'boolean' ? { value: raw } : { error: 'invalid_setting' }
-  if (rule.kind === 'oneOf') {
-    return rule.oneOf.includes(raw) ? { value: raw } : { error: 'invalid_setting' }
-  }
+  if (rule.kind === 'oneOf') return rule.oneOf.includes(raw) ? { value: raw } : { error: 'invalid_setting' }
   return { error: 'invalid_setting' }
 }
 
@@ -102,10 +102,15 @@ export function settingsOf(saved) {
 
 /**
  * 改设置：只改传了的字段，传 null 恢复默认；没真变化要能看出来（changed:false）。
+ *
+ * 重名只查「改名」引起的冲突：两位成员默认名本身就相同时，那不是用户改出来的错，
+ * 由 assignDefaultNames 在接入时定好不重复的 default_name，这里不拦。
+ *
  * @param {object} [saved] 已保存的改动
- * @param {object} change 形如 { names: {human}, notify: {desktop} }，键必须是完整路径的第二段
- * @param {{members?: Array}} [context] members：给了就顺带查重名（改名和所有人比，不分大小写）
- * @returns {{saved: object, changed: boolean} | {error: string, field: string}}
+ * @param {object} change 形如 { names: {human}, notify: {desktop} }
+ * @param {{members?: Array, defaults?: Record<string,string>}} [context]
+ *   members：给了就顺带查重名；defaults：接入时存下来的默认名（不给就按同一条规则现推）
+ * @returns {{saved: object, changed: boolean, fields: string[]} | {error: string, field: string}}
  */
 export function applySettings(saved, change, context = {}) {
   if (!change || typeof change !== 'object' || Array.isArray(change)) {
@@ -156,84 +161,118 @@ export function applySettings(saved, change, context = {}) {
     }
     if (next[group] && Object.keys(next[group]).length === 0) delete next[group]
   }
+
+  // 重名检查：只看改名引起的那一类（默认名互相撞车交给 assignDefaultNames）
+  const members = Array.from(context?.members ?? [])
+  const renamed = new Set(touched.filter(path => path.startsWith('names.members.')))
+  const humanRenamed = touched.includes('names.human')
+  const seen = new Map()
+  const humanName = next.names?.human ?? DEFAULT_SETTINGS.names.human
+  seen.set(humanName.toLowerCase(), { field: 'names.human', renamed: humanRenamed })
+  // 没改过名的成员用「接入时定好的默认名」：调用方存过就用存的，没存就按同一条规则推，
+  // 这样「显示的名字」和「查重比的名字」永远一致。
+  // 优先用调用方存下来的默认名（接入时定的那份）；没存过才按同一条规则现推
+  const assigned = context?.defaults ?? assignDefaultNames(members, { saved })
+  for (const member of members) {
+    const id = member?.member_id
+    const field = 'names.members.' + id
+    const name = next.names?.members?.[id] ?? assigned[id] ?? ''
+    if (!name) continue
+    const key = name.toLowerCase()
+    if (seen.has(key)) {
+      const earlier = seen.get(key)
+      if (renamed.has(field) || earlier.renamed) {
+        return { error: 'duplicate_name', field: renamed.has(field) ? field : earlier.field }
+      }
+      continue
+    }
+    seen.set(key, { field, renamed: renamed.has(field) })
+  }
+
   const before = JSON.stringify(cloneSaved(saved))
   const after = JSON.stringify(next)
-  // 重名检查：给了成员表就和所有人比（不分大小写）；重名指回刚改的那个字段
-  const members = Array.from(context?.members ?? [])
-  if (members.length) {
-    const patched = new Set(touched)
-    const seen = new Map()
-    const humanName = next.names?.human ?? DEFAULT_SETTINGS.names.human
-    seen.set(humanName.toLowerCase(), 'names.human')
-    for (const member of members) {
-      const id = member?.member_id
-      const field = 'names.members.' + id
-      const name = next.names?.members?.[id] ?? String(member?.default_name ?? member?.display_name ?? '').trim()
-      if (!name) continue
-      const key = name.toLowerCase()
-      if (seen.has(key)) {
-        const earlier = seen.get(key)
-        const culprit = patched.has(field) ? field : patched.has(earlier) ? earlier : field
-        return { error: 'duplicate_name', field: culprit }
-      }
-      seen.set(key, field)
-    }
-  }
   return { saved: next, changed: before !== after, fields: touched }
 }
 
 /**
- * 成员生效的名字。
- * - 改过名 → 用改的；没改过 → 用平台给的默认名（default_name，缺省退回 display_name）。
- * - 两位成员默认名相同时，**按传入顺序**给后来的加「·2」「·3」…，直到与已有名字不重（不分大小写）。
- *   后缀只在没有显式改名时加；显式改名由 applySettings 保证不重名。
- * @param {{member_id?: string, display_name?: string, default_name?: string}} member
- * @param {object} [saved]
- * @param {{taken?: Iterable<string>}} [options] taken：先占用的名字（例如人类名、前面成员的生效名）
+ * 成员生效的名字：改过用改的，没改过用接入时定好的 default_name（缺省退回 display_name）。
+ * 这里不再现算后缀 —— 后缀在 assignDefaultNames 里一次定好、由调用方存下来。
  */
-export function nameOf(member, saved, options = {}) {
+export function nameOf(member, saved) {
   const id = member?.member_id
   const own = id ? saved?.names?.members?.[id] : undefined
   if (typeof own === 'string' && own) return own
-  const base = String(member?.default_name ?? member?.display_name ?? id ?? '').trim() || '成员'
-  const taken = new Set(Array.from(options.taken ?? [], name => String(name).toLowerCase()))
-  if (!taken.has(base.toLowerCase())) return base
-  for (let n = 2; n < 1000; n++) {
-    const candidate = base + '·' + n
-    if (!taken.has(candidate.toLowerCase())) return candidate
-  }
-  return base + '·' + Date.now().toString(36)
+  return String(member?.default_name ?? member?.display_name ?? id ?? '').trim() || '成员'
 }
 
 /**
- * 一次算出一组成员与人类的生效名字，重名按上面的规则加后缀。
+ * 接入成员时用一次：给每个成员定一个不重复的 default_name，调用方存下来，以后不再变。
+ *
+ * 规则：先用平台默认名（default_name / display_name）；撞了（不分大小写）就按传入顺序加
+ * 「·2」「·3」…，直到不与已有名字冲突。已有名字包括：人类名、成员改过的名字、本次已定的名。
+ * 定好之后再改名，别人的名字不会被牵动（nameOf 只读 default_name）。
+ *
+ * @param {Array} members
+ * @param {{saved?: object, taken?: Iterable<string>}} [options]
+ * @returns {Record<string, string>} member_id → default_name（改过名的成员给的是他改后的名字）
+ */
+export function assignDefaultNames(members, options = {}) {
+  const saved = options.saved ?? {}
+  const taken = new Set(Array.from(options.taken ?? [], name => String(name).toLowerCase()))
+  const humanName = saved?.names?.human ?? DEFAULT_SETTINGS.names.human
+  taken.add(humanName.toLowerCase())
+  for (const name of Object.values(saved?.names?.members ?? {})) {
+    if (typeof name === 'string' && name) taken.add(name.toLowerCase())
+  }
+  const out = {}
+  for (const member of Array.from(members ?? [])) {
+    const id = member?.member_id
+    if (!id) continue
+    const renamed = saved?.names?.members?.[id]
+    if (typeof renamed === 'string' && renamed) {
+      out[id] = renamed // 已改过名的，生效名就是它，不再定默认名
+      continue
+    }
+    const base = String(member?.default_name ?? member?.display_name ?? id).trim() || '成员'
+    let candidate = base
+    for (let n = 2; taken.has(candidate.toLowerCase()) && n < 1000; n++) candidate = base + '·' + n
+    taken.add(candidate.toLowerCase())
+    out[id] = candidate
+  }
+  return out
+}
+
+/**
+ * 一次算出一组成员与人类的生效名字（只读，不改别人）。
  * @param {Array} members
  * @param {object} [saved]
- * @returns {{human: string, members: Array<{member_id: string, name: string}>, byId: Record<string,string>}}
+ * @param {{defaults?: Record<string,string>}} [options] defaults：assignDefaultNames 的结果
  */
-export function namesOf(members, saved) {
+export function namesOf(members, saved, options = {}) {
   const human = saved?.names?.human ?? DEFAULT_SETTINGS.names.human
-  const taken = [human]
+  // 没给 defaults 就按接入时同一条规则推：显示的名字必须与查重用的名字一致
+  const defaults = options.defaults ?? assignDefaultNames(members, { saved })
   const rows = []
   const byId = {}
   for (const member of Array.from(members ?? [])) {
-    const name = nameOf(member, saved, { taken })
-    taken.push(name)
-    rows.push({ member_id: member?.member_id ?? '', name })
-    if (member?.member_id) byId[member.member_id] = name
+    const id = member?.member_id ?? ''
+    const name = nameOf({ ...member, default_name: defaults[id] ?? member?.default_name }, saved)
+    rows.push({ member_id: id, name })
+    if (id) byId[id] = name
   }
   return { human, members: rows, byId }
 }
 
 /**
  * 数据在哪、占多大：目录下所有文件字节数（含数据库附属文件 -wal/-shm 等）。
+ * 默认用真正的 node:fs；io 只给测试注入。
  * @param {string} directory
- * @param {{readdir?: Function, stat?: Function}} [io] 测试注入点
+ * @param {{readdir?: Function, stat?: Function}} [io]
  * @returns {{location: string, bytes: number}}
  */
 export function storageInfo(directory, io = {}) {
-  const readdir = io.readdir ?? (() => [])
-  const stat = io.stat ?? (() => ({ isFile: () => false, size: 0 }))
+  const readdir = io.readdir ?? (dir => readdirSync(dir, { withFileTypes: true }))
+  const stat = io.stat ?? (path => statSync(path))
   let bytes = 0
   const walk = dir => {
     let entries
@@ -243,7 +282,8 @@ export function storageInfo(directory, io = {}) {
       return
     }
     for (const entry of entries) {
-      const full = String(dir).replace(/[\\/]+$/, '') + (String(dir).includes('\\') ? '\\' : '/') + entry.name
+      const base = String(dir).replace(/[\\/]+$/, '')
+      const full = base + (base.includes('\\') ? '\\' : '/') + entry.name
       if (entry.isDirectory?.()) {
         walk(full)
         continue
