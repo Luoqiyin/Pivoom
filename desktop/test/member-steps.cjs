@@ -126,5 +126,43 @@ module.exports = async function memberSteps({ win, approval, outDir }) {
   await seen('收到：@青竹 晚到的话')
   report.reading = await run(win, `({ top: document.getElementById('stream').scrollTop, jump: document.getElementById('jump').textContent })`)
   await shot(win, 'member-done.png')
+
+  // Rooms, against the real core: opened from a message, kept apart from the lobby, paused, closed, opened again.
+  const key = (name) => `[...document.querySelectorAll('[data-key]')].find((n) => n.dataset.key === ${JSON.stringify(name)})`
+  await run(win, `document.getElementById('stream').scrollTop = 1e6`)
+  await run(win, `[...document.querySelectorAll('.msg-row')].find((n) => n.textContent.includes('谁想接都行')).querySelector('[data-key^="n:"]').click()`)
+  await until(page, `document.getElementById('view').textContent.includes('从这句话开房间')`, 'room form with its source')
+  await run(win, `(() => { const form = document.querySelector('#view form'); form.querySelector('input').value = '试一间'; form.requestSubmit() })()`)
+  await until(page, `document.getElementById('space-title').textContent === '试一间'`, 'room opened')
+  report.roomMembers = await run(win, `document.getElementById('space-subtitle').textContent`)
+  await type('房间里的第一句')
+  await seen('房间里的第一句')
+  if (!await run(win, `document.getElementById('panel').textContent.includes('来历')`)) await run(win, `document.getElementById('panel-toggle').click()`)
+  await until(page, `document.getElementById('panel').textContent.includes('来历')`, 'room panel')
+  await click('置顶')
+  await click('取消置顶')
+  await click('请出去')
+  await click('请进来')
+  await click('暂停')
+  await until(page, `document.getElementById('notices').textContent.includes('房间已暂停')`, 'paused')
+  await shot(win, 'member-room.png')
+  await click('恢复房间')
+  await click('归档')
+  await until(page, `document.getElementById('input').disabled`, 'closed')
+  await click('重新打开')
+  await until(page, `!document.getElementById('input').disabled`, 'open again')
+  await click('看原话')
+  await until(page, `document.getElementById('space-title').textContent === '大厅' && [...document.querySelectorAll('.msg-row')].some((n) => n.textContent.includes('谁想接都行') && n.textContent.includes('从这里开了房间'))`, 'back at the words it came from')
+  report.room = 'made from a message, changed, paused, closed, opened again; both places lead to each other'
+
+  // Said while the user is elsewhere: counted by the core, gone once read.
+  await run(win, key('inbox') + '.click()')
+  await run(win, `window.desktop.core.postMessage({ space_id: 'lobby', client_request_id: 'steps-away', body: '@青竹 我先走开', mentioned_member_ids: ['mem_qz'] })`)
+  await until(page, `Boolean(${key('s:lobby')}.querySelector('.desk-badge'))`, 'counted while away')
+  report.unread = await run(win, `window.desktop.core.health().then((r) => r.data.unread_count)`)
+  await run(win, key('s:lobby') + '.click()')
+  await until(page, `!${key('s:lobby')}.querySelector('.desk-badge')`, 'read')
+  await new Promise((resolve) => setTimeout(resolve, 900))
+  report.unreadAfter = await run(win, `window.desktop.core.health().then((r) => r.data.unread_count)`)
   return report
 }

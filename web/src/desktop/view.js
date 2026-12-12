@@ -16,7 +16,7 @@ export function coreText({ status, error } = {}) {
 }
 
 const MEMBER = { loading: '连接中', ready: '可以聊', busy: '正在忙', paused: '已叫停', unknown: '待确认', unavailable: '连不上' }
-export const memberState = (binding) => (binding ? (binding.reason === 'expired' ? '授权到期' : MEMBER[binding.state] || '状态不明') : '还没接入')
+export const memberState = (binding) => (binding ? (binding.reason === 'expired' ? '授权到期' : binding.reason === 'elsewhere' ? '还没连到这里' : MEMBER[binding.state] || '状态不明') : '还没接入')
 
 const UNAVAILABLE = {
   expired: (name) => `${name} 的接入授权到期了，要重新授权才能接着聊`,
@@ -24,6 +24,7 @@ const UNAVAILABLE = {
   binding_conflict: (name) => `${name} 换了会话或授权，但之前还有一件事没弄清结果。先处理那一条，再重新打开枢间`,
   load_failed: (name) => `没能打开 ${name} 的会话。确认平台能用，再重新打开枢间`,
   native_permission_mismatch: (name) => `${name} 那边实际的权限和你选的档位对不上，先不给派活。重新打开枢间会再核对一次`,
+  elsewhere: (name) => `${name} 还没连到这个房间，先在大厅找对方`,
   connection_lost: (name) => `和 ${name} 的连接断了。重新打开枢间会再连`,
 }
 
@@ -193,7 +194,24 @@ export function quotaText(entry) {
   return { label, value: `已用 ${Math.round(entry.used_percent)}%`, percent: Math.min(100, Math.max(0, entry.used_percent)), at: entry.observed_at ? `${timeText(entry.observed_at)} 读到` : '' }
 }
 
-export const INBOX = { approval: '等你批准', decision: '等你决定', problem: '出了问题', result: '有结果可看' }
+export const INBOX = { approval: '等你批准', decision: '等你决定', problem: '出了问题' }
+// The core says what kind of matter it is; the words are the page's. One broken connection is one matter, however many
+// spaces it shows in.
+export function inboxItems(items, nameOf) {
+  const told = new Set()
+  return items.flatMap((item) => {
+    const name = nameOf(item.member_id)
+    if (item.kind === 'approval') return [{ ...item, title: `${name} 有一项操作要你批准`, why: '你不回应，它就不会执行。', actions: ['review'] }]
+    if (item.kind === 'decision') return [{ ...item, title: `不确定 ${name} 有没有做完`, why: '先到对应的平台窗口看一眼，别急着重发。看过之后，在那条消息下面选「看过了，不等了」。', actions: ['open'] }]
+    const key = item.member_id + ' ' + item.reason
+    if (item.kind !== 'problem' || told.has(key)) return []
+    told.add(key)
+    return [{ ...item, item_id: 'problem ' + key, space_id: null, title: `${name} 现在用不了`, why: memberProblem({ display_name: name, state: 'unavailable', reason: item.reason }), actions: ['member'] }]
+  })
+}
+
+// Who opened a room, in words.
+export const madeBy = (space, human, nameOf) => (space.created_by === human ? '你开的' : `${nameOf(space.created_by)} 开的`)
 
 const ERRORS = {
   core_unavailable: '本机核心还没准备好。',
@@ -202,6 +220,8 @@ const ERRORS = {
   invalid_input: '内容是空的，或者超过了 4000 字。',
   space_archived: '这个房间已归档，重新打开后才能说话。',
   duplicate_name: '这个名字已经有人用了，换一个。',
+  revision_conflict: '刚刚有人先改过了，请看最新的样子再改。',
+  not_found: '找不到了，可能刚刚有变化。',
   invalid_name: '名字要 1 到 20 个字，不能有 @。',
 }
 // Nothing came back, so the request may have landed. Retrying a message reuses its id and is safe.

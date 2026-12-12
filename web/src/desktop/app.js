@@ -7,9 +7,10 @@ import * as motion from './motion.js'
 import { MOTION } from './motion-tokens.js'
 import { Outbox } from './outbox.js'
 import { Order } from './order.js'
+import { merge, readAt } from './reading.js'
 import { panels, settingsView, views } from './panels.js'
 import { sortable, topIn } from './sorter.js'
-import { UNSURE, coreText, deliveryRows, errorText, memberProblem, memberState, pausedAttempt, routeText, timeText } from './view.js'
+import { UNSURE, coreText, deliveryRows, errorText, inboxItems, memberProblem, memberState, pausedAttempt, routeText, timeText } from './view.js'
 
 const core = window.desktop.core
 const ALL = { member_id: '*', display_name: '所有人' }
@@ -21,9 +22,10 @@ export const ui = {
   // core: what the shell says right now. link: the same, but a short dropout never reaches it (door, banner).
   core: { status: 'connecting' }, link: 'ready',
   human: { member_id: 'mem_jia', display_name: '我' },
-  spaces: [], roster: [], members: [], messages: [], attempts: [], inbox: [],
+  // older: where the next page further up starts; null when the first message is here.
+  spaces: [], roster: [], members: [], messages: [], older: null, attempts: [], inbox: [],
   space: 'lobby', view: 'space', panel: null, loaded: false,
-  waiting: 0, hint: '', replyTo: null, amend: null, follow: true, filter: '', open: unfolded(),
+  waiting: 0, hint: '', replyTo: null, amend: null, follow: true, filter: '', open: unfolded(), source: null,
 }
 const outbox = new Outbox(window.localStorage)
 const order = new Order(window.localStorage)
@@ -37,7 +39,8 @@ const phone = matchMedia('(max-width: 720px)')
 
 export const has = (name) => typeof core[name] === 'function'
 export const spaceOf = (id = ui.space) => ui.spaces.find((entry) => entry.space_id === id)
-export const memberOf = (id) => ui.members.find((entry) => entry.member_id === id) || ui.roster.find((entry) => entry.member_id === id)
+// As the member is here; without a session here, as in the lobby.
+export const memberOf = (id) => ui.members.find((entry) => entry.member_id === id && entry.reason !== 'elsewhere') || ui.roster.find((entry) => entry.member_id === id)
 export const nameOf = (id) => (id === ui.human.member_id ? ui.human.display_name : memberOf(id)?.display_name || '成员')
 export const titleOf = (space) => (!space || space.kind === 'lobby' ? '大厅' : space.title)
 const drafts = () => new LocalDraftStore('v2:' + ui.space)
@@ -45,86 +48,136 @@ const drafts = () => new LocalDraftStore('v2:' + ui.space)
 export async function load() {
   const mine = ++generation
   const space = ui.space
-  const [list, snapshot, native, waiting, inbox] = await Promise.all([
-    core.listSpaces(), core.snapshot({ space_id: space }), core.native({ space_id: space }), core.getWaiting(), has('listInbox') ? core.listInbox() : null,
+  const [list, snapshot, native, lobby, waiting, inbox] = await Promise.all([
+    core.listSpaces(), core.snapshot({ space_id: space }), core.native({ space_id: space }), space === 'lobby' ? null : core.native({ space_id: 'lobby' }), core.getWaiting(), core.listInbox(),
   ])
   // A newer load or a switch of space has already taken over.
   if (mine !== generation) return
   if (list.ok) {
     ui.spaces = list.data.spaces
     ui.human = list.data.human || ui.human
+    // The list carries the names; how everyone is doing comes from the lobby, where all of them are.
+    const there = (lobby || native).ok ? (lobby || native).data.members : ui.roster
     ui.roster = list.data.members.filter((member) => member.member_id !== ui.human.member_id)
+      .map((member) => ({ ...member, ...there.find((entry) => entry.member_id === member.member_id), at: 'lobby' }))
   }
   if (snapshot.ok) {
+    const { space: here, messages, next_before: before } = snapshot.data
     const known = new Set(ui.messages.map((message) => message.message_id))
-    const added = ui.loaded ? snapshot.data.messages.filter((message) => !known.has(message.message_id)) : []
-    if (ui.view !== 'space' && added.some((message) => message.author_id !== ui.human.member_id)) knock()
-    ui.messages = snapshot.data.messages
-    ui.loaded = true
+    if (ui.view !== 'space' && ui.loaded && messages.some((message) => !known.has(message.message_id) && message.author_id !== ui.human.member_id)) knock()
+    // Back at the newest message, a long past need not be carried along.
+    const joined = merge(ui.follow && !away && ui.messages.length > LONG ? [] : ui.messages, messages)
+    if (!joined.kept) ui.older = before
+    Object.assign(ui, { messages: joined.messages, loaded: true })
+    // Of one piece with these messages, unlike the list.
+    ui.spaces = ui.spaces.map((entry) => (entry.space_id === here.space_id ? here : entry))
+    if (away && ui.view === 'space' && here.first_unread_message_id && !await reach(here.first_unread_message_id, false) && ui.space === space) Object.assign(ui, { messages, older: before })
+    if (target) await reach(target, false)
+    if (mine !== generation) return
     tally()
   }
   if (native.ok) {
     ui.attempts = native.data.attempts
-    // The roster carries names and places; the live state of the members here comes from this call.
-    ui.members = (native.data.members || []).map((member) => ({ ...ui.roster.find((entry) => entry.member_id === member.member_id), ...member }))
+    const here = native.data.members.map((member) => ({ ...ui.roster.find((entry) => entry.member_id === member.member_id), ...member, at: space }))
+    // Members of a room the core has not connected to it yet.
+    const others = spaceOf()?.kind === 'room' ? ui.roster.filter((member) => spaceOf().member_ids.includes(member.member_id) && !here.some((entry) => entry.member_id === member.member_id)) : []
+    ui.members = [...here, ...others.map((member) => ({ ...member, state: 'unavailable', reason: 'elsewhere' }))]
   }
   ui.waiting = waiting
-  ui.inbox = inbox?.ok ? inbox.data.items : localInbox()
+  if (inbox.ok) ui.inbox = inboxItems(inbox.data.items, nameOf)
   render()
   quiet = false
-  const here = spaceOf()
-  if (ui.view === 'space' && has('markRead') && (here?.unread || here?.dot) && ui.follow && !document.hidden) {
-    Object.assign(here, { unread: 0, dot: false })
-    renderNav()
-    core.markRead({ space_id: space })
-  }
+  if (target) { const id = target; target = null; jump(id) }
+  tell()
+}
+
+// ---- older messages ----
+
+const LONG = 600
+const PAGES = 5 // how far back one click goes by itself: a thousand messages
+const loaded = (id) => ui.messages.some((message) => message.message_id === id)
+let target = null // the message to show once its space has been loaded
+
+let fetching = null
+const earlier = (draw = true) => (fetching ??= fetchEarlier(draw).finally(() => { fetching = null }))
+async function fetchEarlier(draw) {
+  const { space, older } = ui
+  if (!older) return false
+  const page = await core.snapshot({ space_id: space, before: older })
+  if (!page.ok || ui.space !== space || ui.older !== older) return false
+  ui.messages = [...page.data.messages, ...ui.messages]
+  ui.older = page.data.next_before
+  if (draw && ui.view === 'space') renderStream()
+  return true
+}
+async function reach(id, draw) {
+  for (let i = 0; i < PAGES && id && !loaded(id); i += 1) if (!await earlier(draw)) break
+  return loaded(id)
+}
+
+export function openMessage(spaceId, id) {
+  if (ui.space === spaceId && ui.view === 'space') return jump(id)
+  target = id
+  openSpace(spaceId)
 }
 
 // ---- read and unread ----
 
-// The newest message of each space that has been on screen, kept on this computer.
-const SEEN = 'pivoom_desktop_seen_v1'
-let seen = {}
-try { seen = { ...JSON.parse(localStorage.getItem(SEEN)) } } catch { /* unreadable: nothing known */ }
+// The core keeps the place. What is read here is told to it a moment later, so scrolling makes no storm of calls.
+const reached = {} // the newest message of each space that has been on screen
+const untold = new Map()
+let telling = null
 let away = true // another space, another page or a hidden window since the messages were last looked at
 let landing = null // the first message that came in meanwhile: coming back starts there
 let line = null // the message that "以下是未读" stands above
+let caughtUp = true // nothing was left unread since the line was drawn; until then it stays where it is
 
-const seenAt = () => ui.messages.findLastIndex((message) => message.message_id === seen[ui.space])
+const seenAt = () => readAt(ui.messages, spaceOf(), reached[ui.space])
 function read(index) {
   const id = ui.messages[index]?.message_id
   if (!id || index <= seenAt()) return
-  seen[ui.space] = id
-  try { localStorage.setItem(SEEN, JSON.stringify(seen)) } catch { /* still held in memory */ }
+  reached[ui.space] = id
+  if (!unread().length) caughtUp = true
+  untold.set(ui.space, id)
+  tell()
 }
-function unread() {
-  const others = (list) => list.filter((message) => message.author_id !== ui.human.member_id)
-  const at = seenAt()
-  if (at >= 0) return others(ui.messages.slice(at + 1))
-  const count = spaceOf()?.unread || 0
-  return count ? others(ui.messages).slice(-count) : []
+function tell() {
+  if (!untold.size || telling) return
+  telling = setTimeout(async () => {
+    for (const [space_id, message_id] of [...untold]) {
+      const result = await core.markRead({ space_id, message_id })
+      // Not delivered: kept for the next load. Refused: repeating it would not help.
+      if ((result.ok || result.status) && untold.get(space_id) === message_id) untold.delete(space_id)
+    }
+    telling = null
+  }, MOTION.delay.slowVisible)
+}
+const unread = () => ui.messages.slice(seenAt() + 1).filter((message) => message.author_id !== ui.human.member_id)
+// The directory does not count what has just been read.
+function settleCount() {
+  const here = spaceOf()
+  if (here && ui.messages.length && !unread().length) Object.assign(here, { unread: 0, activity: false })
 }
 
 // After the messages were loaded: what is new to the reader?
 function tally() {
-  if (ui.view !== 'space' || document.hidden) { away = true; return }
+  if (ui.view !== 'space' || document.hidden) { away = true; return settleCount() }
   const fresh = unread()
-  if (fresh.length && (away || !ui.follow) && ui.messages.findIndex((message) => message.message_id === line) <= seenAt()) line = fresh[0].message_id
-  if (fresh.length && away && ui.follow) landing = fresh[0].message_id
+  const first = spaceOf()?.first_unread_message_id
+  // Further up than one click goes: the line waits there, and the newest messages are shown.
+  const far = seenAt() < 0 && Boolean(ui.older && first) && !loaded(first)
+  if (!fresh.length) caughtUp = true
+  else if (away || (!ui.follow && caughtUp)) { line = far ? first : fresh[0].message_id; caughtUp = false }
+  if (fresh.length && away && ui.follow && !far && !target) landing = fresh[0].message_id
   away = false
-  if (ui.follow && !landing) read(ui.messages.length - 1)
-}
-
-// Until the core keeps this list itself: the two kinds the shell already knows about.
-function localInbox() {
-  const items = ui.waiting ? [{ item_id: 'approval', kind: 'approval', title: `有 ${ui.waiting} 个操作等你批准`, why: '你不回应，它就不会执行。', actions: ['review'] }] : []
-  return items.concat(ui.members.filter((member) => member.state === 'unavailable').map((member) => ({ item_id: member.member_id, kind: 'problem', member_id: member.member_id, title: `${member.display_name} 现在用不了`, why: memberProblem(member), actions: ['member'] })))
+  if (ui.follow && !landing && !target) read(ui.messages.length - 1)
+  settleCount()
 }
 
 export function openSpace(id) {
   saveDraft()
   if (motion.offset('stream').y) motion.to('stream', $('rows'), {}, { shift: { y: -motion.offset('stream').y } })
-  if (ui.space !== id) Object.assign(ui, { messages: [], members: [], attempts: [], loaded: false, panel: null })
+  if (ui.space !== id) Object.assign(ui, { messages: [], older: null, members: [], attempts: [], loaded: false, panel: null })
   if (ui.space !== id || ui.view !== 'space') { away = true; landing = line = null }
   Object.assign(ui, { view: 'space', space: id, follow: true, hint: '', amend: null })
   closeNav()
@@ -175,7 +228,14 @@ function hideToast(after) {
 
 // Runs one core call, reports a refusal in words, and reloads.
 export async function act(name, input) {
-  const result = await core[name](input)
+  const edit = name === 'updateSpace' && !input.action
+  const call = (revision) => core[name](edit ? { ...input, revision } : input)
+  let result = await call(spaceOf(input.space_id)?.revision)
+  // Anything said in a room changes its revision as well: read it again and ask once more.
+  if (edit && result.error === 'revision_conflict') {
+    const list = await core.listSpaces()
+    if (list.ok) result = await call(list.data.spaces.find((space) => space.space_id === input.space_id)?.revision)
+  }
   // Pinning puts a room first; from there it can be dragged like any other.
   const list = name === 'updateSpace' && input.pinned && result?.ok !== false && ['rooms', 'inner'].find((each) => shown[each]?.includes(input.space_id))
   if (list) order.set(list, shown[list], [input.space_id, ...shown[list].filter((id) => id !== input.space_id)])
@@ -321,7 +381,7 @@ function item({ label, lead, state, badge, dot, current, onclick, key, main }) {
     badge ? el('span', { className: 'desk-badge', data: { motion: 'badge:' + key }, 'aria-label': `${badge} 条` }, String(badge)) : null))
 }
 
-const spaceItem = (space, lead) => item({ main: true, label: titleOf(space), lead, state: space.state === 'paused' ? '已暂停' : '', badge: space.unread, dot: !space.quiet && space.dot, current: ui.view === 'space' && space.space_id === ui.space, key: 's:' + space.space_id, onclick: () => openSpace(space.space_id) })
+const spaceItem = (space, lead) => item({ main: true, label: titleOf(space), lead, state: space.state === 'paused' ? '已暂停' : '', badge: space.unread, dot: !space.quiet && space.activity, current: ui.view === 'space' && space.space_id === ui.space, key: 's:' + space.space_id, onclick: () => openSpace(space.space_id) })
 
 // The heading of a group opens and closes it. Closed, it says when something new is inside.
 function section(key, title, rows, { action, closed = false, empty } = {}) {
@@ -386,7 +446,7 @@ function renderNav() {
   const match = (space) => !ui.filter || titleOf(space).toLowerCase().includes(ui.filter.toLowerCase())
   const rooms = ui.spaces.filter((space) => space.kind === 'room' && match(space))
   const open = rooms.filter((space) => space.state !== 'archived')
-  const people = order.sort('members', ui.roster.map((entry) => memberOf(entry.member_id)), (member) => member.member_id)
+  const people = order.sort('members', ui.roster, (member) => member.member_id)
   // Pinned rooms come first until someone drags them elsewhere.
   const arranged = (name, spaces, lead) => order.sort(name, spaces.toSorted((a, b) => Number(b.pinned) - Number(a.pinned)), (space) => space.space_id)
     .map((space) => [space.space_id, spaceItem(space, lead(space))])
@@ -397,7 +457,7 @@ function renderNav() {
   const direct = arranged('direct', ui.spaces.filter((space) => space.kind === 'direct' && match(space)), (space) => avatar({ member_id: space.member_ids?.[0] || space.space_id, display_name: space.title }))
   const crew = people.map((member) => [member.member_id, item({ label: member.display_name, lead: avatar(member), state: member.state ? memberState(member) : '', current: ui.panel?.kind === 'member' && ui.panel.id === member.member_id, key: 'm:' + member.member_id, onclick: () => openPanel('member', member.member_id) })])
   const groups = [
-    ['rooms', section('rooms', '房间', rows(shared), { action: has('createRoom') && button('新建', () => openView('newRoom'), 'desk-link', { 'aria-label': '新建房间' }) }), shared],
+    ['rooms', section('rooms', '房间', rows(shared), { action: button('新建', () => { ui.source = null; openView('newRoom') }, 'desk-link', { 'aria-label': '新建房间' }) }), shared],
     ['inner', section('inner', '仅成员', rows(inner), { closed: true }), inner],
     ['direct', section('direct', '私聊', rows(direct)), direct],
     ['members', section('members', '成员', rows(crew), { action: has('connectMember') && button('接入', () => openView('connect'), 'desk-link', { 'aria-label': '接入成员' }), empty: el('p', { className: 'desk-note' }, '还没有成员') }), crew],
@@ -461,7 +521,7 @@ function setCore(state, first = false) {
 const notice = (key, text, action) => el('div', { className: 'notice-card notice-card--warn', data: { motion: 'notice:' + key } }, el('span', {}, text), el('div', { className: 'notice-card__actions' }, action ? [action] : []))
 
 function spaceNotices(space) {
-  const change = (label, state) => has('updateSpace') && button(label, () => act('updateSpace', { space_id: space.space_id, state }))
+  const change = (label, action) => button(label, () => act('updateSpace', { space_id: space.space_id, action }))
   const notices = ui.waiting ? [notice('approval', `有 ${ui.waiting} 个操作等你批准。你不回应，它就不会执行。`, button('去处理', () => core.reviewPermissions()))] : []
   for (const member of ui.members) {
     if (member.state === 'paused') {
@@ -470,8 +530,8 @@ function spaceNotices(space) {
       notices.push(notice(member.member_id, `你叫停了 ${member.display_name}。恢复后才接新消息。停下的那件事不会自动重做，恢复后可以点它下面的「接着做」。`, resume && button('恢复', resume)))
     } else if (memberProblem(member) && space?.kind === 'direct') notices.push(notice(member.member_id, memberProblem(member)))
   }
-  if (space?.state === 'paused') notices.push(notice('space', '房间已暂停：成员不会自己在这里继续，你说话照常有人看。', change('恢复房间', 'active')))
-  if (space?.state === 'archived') notices.push(notice('space', '房间已归档，内容都还在，只能看。', change('重新打开', 'active')))
+  if (space?.state === 'paused') notices.push(notice('space', '房间已暂停：成员不会在这里继续。你说的话先排着，恢复后他们才看到。', change('恢复房间', 'resume')))
+  if (space?.state === 'archived') notices.push(notice('space', '房间已归档，内容都还在，只能看。', change('重新打开', 'reopen')))
   return notices
 }
 
@@ -535,7 +595,8 @@ function bodyNodes(message) {
 }
 
 let flash = null
-function jump(messageId) {
+async function jump(messageId) {
+  if (!await reach(messageId)) return say('那条消息太早了，没有直接找到。往上翻可以看到。')
   flash = { id: messageId, at: performance.now() }
   renderStream()
   $('stream').querySelector(`[data-message="${CSS.escape(messageId)}"]`)?.scrollIntoView({ block: 'center' })
@@ -550,6 +611,8 @@ function messageRow(message) {
   const at = ui.messages.indexOf(message)
   // An answer right under its question needs no quote.
   const quoted = message.reply_to_message_id && ui.messages.slice(0, mine ? at : at - 1).find((entry) => entry.message_id === message.reply_to_message_id)
+  const further = message.reply_to_message_id && ui.older && !loaded(message.reply_to_message_id)
+  const opened = (message.room_ids || []).map((id) => spaceOf(id)).filter(Boolean)
   const author = memberOf(message.author_id) || { member_id: message.author_id, display_name: message.author_name || '成员' }
   const since = flash?.id === message.message_id ? performance.now() - flash.at : Infinity
   const lit = since < MOTION.duration.highlight
@@ -559,10 +622,13 @@ function messageRow(message) {
         el('span', { className: 'msg-author' }, mine ? null : avatar(author), el('span', { className: 'author-name' }, mine ? ui.human.display_name : author.display_name)),
         el('span', { className: 'msg-meta-right' }, timeText(message.created_at))),
       quoted ? el('button', { type: 'button', className: 'msg-quote', data: { key: 'q:' + message.message_id }, onclick: () => jump(quoted.message_id) }, el('span', { className: 'msg-quote__author' }, nameOf(quoted.author_id)), el('span', { className: 'msg-quote__text' }, quoted.body)) : null,
+      further ? el('button', { type: 'button', className: 'msg-quote', data: { key: 'q:' + message.message_id }, onclick: () => jump(message.reply_to_message_id) }, el('span', { className: 'msg-quote__text' }, '引用了更早的一条，点这里去看')) : null,
       el('p', { className: 'msg-body' }, bodyNodes(message))),
     deliveryRows(message, { ...ui, nameOf, offline: ui.link !== 'ready' }).map(progress),
+    opened.length ? el('div', { className: 'desk-attempt' }, el('span', {}, '从这里开了房间'), opened.map((room) => button(titleOf(room), () => openSpace(room.space_id), 'desk-link', { data: { key: `o:${message.message_id}:${room.space_id}` } }))) : null,
     el('div', { className: 'desk-tools' },
       spaceOf()?.state === 'archived' ? null : button('引用', () => { ui.replyTo = message.message_id; saveDraft(); renderComposer(); $('input').focus() }, 'desk-link', { data: { key: 'r:' + message.message_id } }),
+      button('开房间', () => { ui.source = message; openView('newRoom') }, 'desk-link', { data: { key: 'n:' + message.message_id } }),
       button('依据', () => openPanel('message', message.message_id), 'desk-link', { data: { key: 'e:' + message.message_id } })))
 }
 
@@ -631,6 +697,7 @@ function toggleLine(id, open, options) {
 }
 
 const ABOVE = 56 // px left over the first unread message, for the line that says so
+const EDGE = 600 // px from the top where the next older page is fetched
 const rowOf = (id) => $('rows').querySelector(`[data-message="${CSS.escape(id)}"]`)
 // The first unread message, while it is still further down than what is on screen.
 function ahead() {
@@ -807,6 +874,7 @@ $('stream').addEventListener('scroll', () => {
   ui.follow = atBottom()
   renderJump()
   if (ui.follow && !before) load()
+  if (!ui.follow && $('stream').scrollTop < EDGE) earlier()
 })
 new ResizeObserver(() => { if (ui.follow) pin() }).observe($('stream'))
 $('filter').addEventListener('input', (event) => { ui.filter = event.target.value.trim(); renderNav() })

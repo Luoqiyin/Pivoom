@@ -1,8 +1,9 @@
 // Side panels (member, space, message) and full views (inbox, settings, new room, connect).
-import { act, has, memberOf, nameOf, openDirect, openPanel, openSpace, openView, render, say, spaceOf, titleOf, ui } from './app.js'
+import { generateClientRequestId } from '../draft-store.js'
+import { act, has, memberOf, nameOf, openDirect, openMessage, openPanel, openSpace, openView, render, say, spaceOf, titleOf, ui } from './app.js'
 import { avatar, button, el } from './dom.js'
 import * as motion from './motion.js'
-import { INBOX, TIERS, deliveryDetail, errorText, platformName, memberProblem, memberState, nativeText, quotaText, timeText } from './view.js'
+import { INBOX, TIERS, deliveryDetail, errorText, madeBy, platformName, memberProblem, memberState, nativeText, quotaText, timeText } from './view.js'
 
 const core = window.desktop.core
 const block = (title, ...nodes) => el('section', { className: 'desk-block' }, title ? el('h3', {}, title) : null, ...nodes)
@@ -13,7 +14,7 @@ const row = (...nodes) => el('div', { className: 'desk-row' }, ...nodes)
 // ---- member ----
 
 function tierPicker(member) {
-  const choose = async (tier) => { await act('askTier', { space_id: ui.space, member_id: member.member_id, tier }); render() }
+  const choose = async (tier) => { await act('askTier', { space_id: member.at, member_id: member.member_id, tier }); render() }
   return el('div', { role: 'radiogroup', 'aria-label': `${member.display_name} 的权限` }, TIERS.map((tier) => {
     const on = tier.id === member.tier
     return el('label', { className: 'desk-tier' + (on ? ' desk-tier--on' : '') },
@@ -58,21 +59,37 @@ function member(id) {
 
 // ---- space ----
 
+function titleForm(here) {
+  const field = el('input', { value: here.title, maxLength: 40, 'aria-label': '房间名称', className: 'desk-field' })
+  const save = (event) => {
+    event.preventDefault()
+    const title = field.value.trim()
+    field.blur()
+    if (title && title !== here.title) act('updateSpace', { space_id: here.space_id, title })
+  }
+  return el('form', { className: 'desk-row', onsubmit: save }, field, el('button', { type: 'submit', className: 'btn-secondary' }, '改名'))
+}
+
 function space(id) {
   const here = spaceOf(id)
   if (!here) return null
   const room = here.kind === 'room'
+  const closed = here.state === 'archived'
+  const outside = room && !closed ? ui.roster.filter((entry) => !here.member_ids.includes(entry.member_id)) : []
   const change = (label, fields) => button(label, () => act('updateSpace', { space_id: id, ...fields }))
+  const move = (label, action, entry) => button(label, () => act('updateSpace', { space_id: id, action, member_id: entry.member_id }), 'desk-link', { 'aria-label': `${label}：${entry.display_name}`, data: { key: `${action}:${entry.member_id}` } })
+  const person = (entry, state, action) => el('li', { className: 'desk-person' }, el('button', { type: 'button', className: 'desk-item', data: { key: 'p:' + entry.member_id }, onclick: () => openPanel('member', entry.member_id) }, avatar(entry), el('span', { className: 'desk-item__name' }, entry.display_name), state ? el('span', { className: 'desk-item__state' }, state) : null), action)
   return {
     title: titleOf(here),
     nodes: [
       here.summary ? block('', el('p', {}, here.summary)) : null,
-      block('成员', ui.members.length ? el('ul', { className: 'desk-list' }, ui.members.map((entry) => el('li', {}, el('button', { type: 'button', className: 'desk-item', data: { key: 'p:' + entry.member_id }, onclick: () => openPanel('member', entry.member_id) }, avatar(entry), el('span', { className: 'desk-item__name' }, entry.display_name), el('span', { className: 'desk-item__state' }, memberState(entry)))))) : note('还没有成员')),
-      room ? block('房间', facts([['谁能看', here.visibility === 'members' ? '房间里的成员和你' : '所有成员'], ['来历', here.source]])) : null,
-      room && has('updateSpace') ? block('提醒', el('label', { className: 'desk-check' }, el('input', { type: 'checkbox', checked: !here.quiet, data: { key: 'quiet' }, onchange: (event) => act('updateSpace', { space_id: id, quiet: !event.target.checked }) }), '有新动静时在目录里提示'), note('要你批准或决定的事不受影响，照常提醒。')) : null,
-      room && has('updateSpace') ? block('管理', row(change(here.pinned ? '取消置顶' : '置顶', { pinned: !here.pinned }),
-        here.state === 'archived' ? change('重新打开', { state: 'active' }) : [here.state === 'paused' ? change('恢复', { state: 'active' }) : change('暂停', { state: 'paused' }), change('归档', { state: 'archived' })]),
-      note('暂停：成员不再自己在这里继续，手上正在做的用消息下面的按钮停。归档：只能看，随时可以重新打开，记录不会删。')) : null,
+      block('成员', ui.members.length ? el('ul', { className: 'desk-list' }, ui.members.map((entry) => person(entry, memberState(entry), room && !closed ? move('请出去', 'leave', entry) : null))) : note('还没有成员')),
+      outside.length ? block('不在这里', el('ul', { className: 'desk-list' }, outside.map((entry) => person(entry, '', move('请进来', 'invite', entry)))), note('请进来以后，能看到这里说过的话。')) : null,
+      room ? block('房间', facts([['谁能看', here.visibility === 'members' ? '房间里的成员和你' : '所有成员'], ['来历', [madeBy(here, ui.human.member_id, nameOf), here.source ? button('看原话', () => openMessage(here.source.space_id, here.source.message_id), 'desk-link') : null]]]),
+        closed ? null : titleForm(here)) : null,
+      room && !closed ? block('提醒', el('label', { className: 'desk-check' }, el('input', { type: 'checkbox', checked: !here.quiet, data: { key: 'quiet' }, onchange: (event) => act('updateSpace', { space_id: id, quiet: !event.target.checked }) }), '有新动静时在目录里提示'), note('要你批准或决定的事不受影响，照常提醒。')) : null,
+      room ? block('管理', row(closed ? change('重新打开', { action: 'reopen' }) : [change(here.pinned ? '取消置顶' : '置顶', { pinned: !here.pinned }), here.state === 'paused' ? change('恢复', { action: 'resume' }) : change('暂停', { action: 'pause' }), change('归档', { action: 'archive' })]),
+      note('暂停：成员不再在这里继续，手上正在做的用消息下面的按钮停。归档：只能看，随时可以重新打开，记录不会删。')) : null,
       room ? null : note('大厅一直都在。事情多了可以开房间单独说。'),
     ],
   }
@@ -100,7 +117,7 @@ export const panels = { member, space, message }
 const INBOX_ACTION = {
   review: () => button('去处理', () => core.reviewPermissions(), 'btn-primary'),
   member: (item) => button('看看', () => { ui.panel = { kind: 'member', id: item.member_id }; render() }),
-  open: (item) => button('打开', () => openSpace(item.space_id)),
+  open: (item) => button('去看那条', () => openMessage(item.space_id, item.message_id), 'btn-primary'),
 }
 
 const inbox = {
@@ -193,6 +210,7 @@ export const settingsView = {
   },
 }
 
+let asked = { text: '', id: '' } // the same request sent twice must not open two rooms
 const newRoom = {
   title: '新建房间',
   subtitle: '把一件事单独拿出来说',
@@ -201,14 +219,21 @@ const newRoom = {
     const summary = el('input', { className: 'desk-field', maxLength: 200, placeholder: '要做什么，一句话' })
     const people = ui.roster.map((entry) => el('label', { className: 'desk-check' }, el('input', { type: 'checkbox', value: entry.member_id, checked: true }), avatar(entry), entry.display_name))
     const closed = el('input', { type: 'checkbox' })
+    const { source } = ui
     const submit = async (event) => {
       event.preventDefault()
       const member_ids = people.map((label) => label.firstElementChild).filter((box) => box.checked).map((box) => box.value)
       document.activeElement?.blur()
-      const result = await act('createRoom', { title: title.value.trim(), summary: summary.value.trim(), visibility: closed.checked ? 'members' : 'all', member_ids })
-      if (result.ok) openSpace(result.data.space.space_id)
+      const wanted = { title: title.value.trim(), summary: summary.value.trim(), visibility: closed.checked ? 'members' : 'all', member_ids, ...(source ? { source: { space_id: source.space_id, message_id: source.message_id } } : {}) }
+      if (asked.text !== JSON.stringify(wanted)) asked = { text: JSON.stringify(wanted), id: generateClientRequestId() }
+      const result = await act('createRoom', { client_request_id: asked.id, ...wanted })
+      if (!result.ok) return
+      asked = { text: '', id: '' }
+      ui.source = null
+      openSpace(result.data.space.space_id)
     }
     return [el('form', { className: 'desk-form', onsubmit: submit },
+      source ? el('div', {}, el('p', { className: 'desk-excerpt' }, source.body), note('从这句话开房间。原话留在原处，那里会有进房间的入口。')) : null,
       el('label', {}, '名称', title), el('label', {}, '简介（可以不填）', summary),
       el('fieldset', {}, el('legend', {}, '请谁进来'), people),
       el('label', { className: 'desk-check' }, closed, '只有房间里的成员能看到'),

@@ -305,8 +305,22 @@ const CORE_TRAY = { connecting: 'connecting', ready: 'normal', stopped: 'stopped
 
 // A waiting approval outranks the core's own state, because only the user can move it on.
 function refreshTray() {
-  setTrayState(core.permissions.length ? 'attention' : CORE_TRAY[core.state.status])
+  setTrayState(core.permissions.length ? 'attention' : unread && core.state.status === 'ready' ? 'unread' : CORE_TRAY[core.state.status])
   buildTrayMenu()
+}
+
+// Lobby and direct messages not read yet. Asked for a moment after something changed: what arrives on an open page is
+// read at once and needs no mark.
+let unread = 0
+let counting = null
+function countUnread() {
+  counting ??= setTimeout(async () => {
+    counting = null
+    const health = await core.call('health')
+    if (!health.ok || health.data.unread_count === unread) return
+    unread = health.data.unread_count
+    refreshTray()
+  }, 1500)
 }
 
 function spawnCore() {
@@ -339,7 +353,7 @@ function startCore() {
     refreshTray()
     toPage('core:state', state)
   })
-  core.on('event', (event) => toPage('core:event', event))
+  core.on('event', (event) => { toPage('core:event', event); if (event.type !== 'draining') countUnread() })
   ipcMain.handle('core:call', async (event, name, input) => {
     if (!fromOurPage(event)) return { ok: false, status: 0, error: 'forbidden' }
     const result = await core.call(name, input)

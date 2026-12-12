@@ -1,5 +1,6 @@
-// A complete stand-in for window.desktop.core, kept in memory. It follows the approved interface plan, not the
-// current core, so every screen can be built and reviewed before the core catches up. Everything here is invented.
+// A complete stand-in for window.desktop.core, kept in memory. Spaces, rooms, paging, reading and the list of matters
+// behave as the core does; settings, names, quota and connecting still follow the approved plan only. Everything here
+// is invented.
 // Only web/desktop-demo.html loads it; it must not be part of the installed application.
 
 const HUMAN = 'mem_human'
@@ -16,14 +17,14 @@ const members = [
   member('mem_deepseek', 'DeepSeek', 'DSH', { state: 'unavailable', reason: 'connection_lost', quota: [{ window: 'month', used_percent: 58, observed_at: ago(40) }] }),
 ]
 const everyone = members.map((entry) => entry.member_id)
-const space = (id, kind, title, extra = {}) => ({ space_id: id, kind, title, summary: '', visibility: 'all', state: 'active', pinned: false, quiet: false, unread: 0, member_ids: everyone, source: '', ...extra })
+const space = (id, kind, title, extra = {}) => ({ space_id: id, kind, title, summary: '', visibility: 'all', state: 'active', pinned: false, quiet: false, member_ids: everyone, created_by: HUMAN, source: null, revision: 1, read: null, ...extra })
 const spaces = [
   space('lobby', 'lobby', '大厅'),
-  space('room_trip', 'room', '周末去哪玩', { pinned: true, summary: '挑个地方，把路线和花费列出来', member_ids: ['mem_claude', 'mem_gemini'], source: '从大厅开出' }),
-  space('room_notes', 'room', '读书笔记整理', { summary: '把散在各处的笔记归成一份', member_ids: ['mem_claude', 'mem_gpt'], dot: true, source: 'GPT 开的' }),
-  space('room_inner', 'room', '校对分工', { visibility: 'members', quiet: true, member_ids: ['mem_gpt', 'mem_gemini'], source: 'GPT 开的' }),
+  space('room_trip', 'room', '周末去哪玩', { pinned: true, summary: '挑个地方，把路线和花费列出来', member_ids: ['mem_claude', 'mem_gemini'], created_by: 'mem_claude' }),
+  space('room_notes', 'room', '读书笔记整理', { summary: '把散在各处的笔记归成一份', member_ids: ['mem_claude', 'mem_gpt'], created_by: 'mem_gpt' }),
+  space('room_inner', 'room', '校对分工', { visibility: 'members', quiet: true, member_ids: ['mem_gpt', 'mem_gemini'], created_by: 'mem_gpt' }),
   space('room_old', 'room', '上个月的清单', { state: 'archived', member_ids: ['mem_claude'] }),
-  space('direct_claude', 'direct', 'Claude', { member_ids: ['mem_claude'], unread: 1 }),
+  space('direct_claude', 'direct', 'Claude', { member_ids: ['mem_claude'] }),
 ]
 let seq = 100
 const next = (prefix) => `${prefix}${++seq}`
@@ -38,11 +39,20 @@ const messages = [
   say('room_inner', 'mem_gpt', '前半份我来校，后半份你来。', 50),
   say('direct_claude', 'mem_claude', '你昨天说的那本书我看完目录了，想聊的时候叫我。', 90),
 ]
+spaces[1].source = { space_id: 'lobby', message_id: messages[0].message_id }
+for (const entry of spaces.slice(0, 2)) entry.read = messages.findLast((message) => message.space_id === entry.space_id).message_id
+// What the core works out for every space: how far it has been read and what came after.
+function describe({ read, ...entry }) {
+  const here = messages.filter((message) => message.space_id === entry.space_id)
+  const fresh = here.slice(here.findIndex((message) => message.message_id === read) + 1).filter((message) => message.author_id !== HUMAN)
+  const room = entry.kind === 'room'
+  return { ...entry, read_message_id: read, first_unread_message_id: fresh[0]?.message_id ?? null, unread: room ? 0 : fresh.length, activity: room && fresh.length > 0 }
+}
 const attempt = (id, message_id, member_id, state) => ({ attempt_id: id, message_id, member_id, state, reason: null, control: null, amendment_state: null, checkpoint: null, reply_message_id: null })
 const attempts = [attempt('x1', messages[0].message_id, 'mem_claude', 'replied'), attempt('x0', messages[0].message_id, 'mem_gpt', 'legitimate_silence'), attempt('x2', messages[4].message_id, 'mem_gemini', 'running')]
 let inbox = [
-  { item_id: 'i1', kind: 'approval', space_id: 'room_notes', member_id: 'mem_gpt', title: 'GPT 想运行一条命令', why: '现在是「信任」，运行命令仍要你点头。你不回应，它就不会执行。', actions: ['review'], created_at: ago(3) },
-  { item_id: 'i2', kind: 'problem', space_id: 'lobby', member_id: 'mem_deepseek', title: '和 DeepSeek 的连接断了', why: '断开前没有没做完的事。别的成员照常。', actions: ['member'], created_at: ago(12) },
+  { item_id: 'i1', kind: 'approval', reason: 'permission_requested', space_id: 'room_notes', member_id: 'mem_gpt', attempt_id: null, message_id: null, created_at: ago(3) },
+  { item_id: 'i2', kind: 'problem', reason: 'connection_lost', space_id: 'lobby', member_id: 'mem_deepseek', attempt_id: null, message_id: null, created_at: ago(12) },
 ]
 const defaults = { autonomy: { unattended_proactive_enabled: false, quiet_hours: null, hard_cap_percent: 90, budget_mode: 'pace', budget_floor_percent: 5, stale_minutes: 15, idle_first_minutes: 10, idle_max_minutes: 240 }, notify: { desktop: true, rooms: 'dot', member_rooms: false }, names: { human: '我' }, app: { open_at_login: false, close_to_tray: true } }
 const settings = copy(defaults)
@@ -50,7 +60,7 @@ const settings = copy(defaults)
 const listeners = { state: new Set(), event: new Set(), waiting: new Set() }
 const subscribe = (kind) => (fn) => { listeners[kind].add(fn); return () => listeners[kind].delete(fn) }
 const tell = (kind, payload) => listeners[kind].forEach((fn) => fn(payload))
-const changed = (space_id) => tell('event', { type: 'space.changed', space_id })
+const changed = (space_id) => { const at = find(spaces, 'space_id', space_id); if (at) at.revision += 1; tell('event', { type: 'space.changed', space_id }) }
 const waiting = () => inbox.filter((item) => item.kind === 'approval').length
 const find = (list, key, id) => list.find((entry) => entry[key] === id)
 let state = { status: 'ready' }
@@ -113,17 +123,31 @@ const core = {
   onEvent: subscribe('event'),
   onWaiting: subscribe('waiting'),
   getWaiting: async () => waiting(),
-  listSpaces: async () => ok({ human: { member_id: HUMAN, display_name: settings.names.human }, spaces, members }),
-  snapshot: async ({ space_id }) => ok({ messages: messages.filter((message) => message.space_id === space_id) }),
+  listSpaces: async () => ok({ human: { member_id: HUMAN, display_name: settings.names.human }, spaces: spaces.map(describe), members }),
+  snapshot: async ({ space_id, before }) => {
+    const here = messages.filter((message) => message.space_id === space_id)
+    const end = before ? here.findIndex((message) => message.message_id === before) : here.length
+    const page = here.slice(Math.max(0, end - 200), end).map((message) => {
+      const room_ids = spaces.filter((entry) => entry.source?.message_id === message.message_id).map((entry) => entry.space_id)
+      return room_ids.length ? { ...message, room_ids } : message
+    })
+    return ok({ space: describe(find(spaces, 'space_id', space_id)), messages: page, tasks: [], next_before: end > 200 ? page[0].message_id : null, next_after: null })
+  },
   native: async ({ space_id }) => {
     const here = find(spaces, 'space_id', space_id)
     return ok({ members: members.filter((entry) => here.member_ids.includes(entry.member_id)), attempts: attempts.filter((entry) => find(messages, 'message_id', entry.message_id)?.space_id === space_id) })
   },
-  markRead: async ({ space_id }) => { Object.assign(find(spaces, 'space_id', space_id), { unread: 0, dot: false }); return ok() },
+  markRead: async ({ space_id, message_id }) => {
+    const here = find(spaces, 'space_id', space_id)
+    const at = (id) => messages.findIndex((message) => message.message_id === id)
+    if (at(message_id) > at(here.read)) here.read = message_id
+    changed(space_id)
+    return ok({ space: describe(here) })
+  },
   openDirect: async ({ peer_id }) => {
     let found = spaces.find((entry) => entry.kind === 'direct' && entry.member_ids[0] === peer_id)
     if (!found) spaces.push(found = space(next('direct_'), 'direct', find(members, 'member_id', peer_id).display_name, { member_ids: [peer_id] }))
-    return ok({ space: found })
+    return ok({ space: describe(found) })
   },
   postMessage: async ({ space_id, client_request_id, body, mentioned_member_ids = [], reply_to_message_id = null }) => {
     if (state.status !== 'ready') return { ok: false, status: 0, error: 'core_unavailable' }
@@ -160,12 +184,22 @@ const core = {
     return ok({ tier })
   },
   listInbox: async () => ok({ items: inbox }),
-  createRoom: async ({ title, summary, visibility, member_ids }) => {
-    const made = space(next('room_'), 'room', title, { summary, visibility, member_ids, quiet: visibility === 'members', source: '你开的' })
-    spaces.push(made)
-    return ok({ space: made })
+  createRoom: async ({ client_request_id, title, summary, visibility, member_ids, source = null }) => {
+    let made = find(spaces, 'request', client_request_id)
+    if (!made) spaces.push(made = space(next('room_'), 'room', title, { request: client_request_id, summary, visibility, member_ids, quiet: visibility === 'members', source }))
+    changed(made.space_id)
+    return ok({ space: describe(made), deduplicated: false })
   },
-  updateSpace: async ({ space_id, ...change }) => { Object.assign(find(spaces, 'space_id', space_id), change); return ok() },
+  updateSpace: async ({ space_id, revision, action, member_id, ...fields }) => {
+    const here = find(spaces, 'space_id', space_id)
+    if (!action && revision !== here.revision) return fail('revision_conflict')
+    if (here.state === 'archived' && action !== 'reopen') return fail('space_archived')
+    if (action === 'invite') here.member_ids = [...new Set([...here.member_ids, member_id])]
+    else if (action === 'leave') here.member_ids = here.member_ids.filter((id) => id !== member_id)
+    else Object.assign(here, action ? { state: { pause: 'paused', archive: 'archived' }[action] || 'active' } : fields)
+    changed(space_id)
+    return ok({ space: describe(here) })
+  },
   updateMember: async ({ member_id, display_name, paused }) => {
     const who = find(members, 'member_id', member_id)
     if (display_name !== undefined) {
@@ -205,8 +239,8 @@ if (query.has('down')) {
 const demo = {
   redraw: () => changed(),
   link: (status) => { state = { status }; tell('state', state) },
-  arrive: (space_id, count) => { for (let i = 0; i < count; i += 1) messages.push(say(space_id, 'mem_claude', `第 ${demo.count += 1} 条，示例内容。`, 0)); const at = find(spaces, 'space_id', space_id); if (at.kind === 'direct') at.unread += count; else at.dot = true; changed(space_id) },
-  ask: (title) => { inbox.push({ item_id: next('i'), kind: 'decision', space_id: 'lobby', title, why: '示例。', actions: ['open'], created_at: ago(0) }); changed() },
+  arrive: (space_id, count) => { for (let i = 0; i < count; i += 1) messages.push(say(space_id, 'mem_claude', `第 ${demo.count += 1} 条，示例内容。`, 0)); changed(space_id) },
+  ask: () => { inbox.push({ item_id: next('i'), kind: 'decision', reason: 'connection_lost', space_id: 'lobby', member_id: 'mem_gpt', attempt_id: null, message_id: messages[0].message_id, created_at: ago(0) }); changed() },
   done: (id) => { inbox = inbox.filter((item) => item.item_id !== id); changed() },
   failNext: () => { failNext = true },
   count: 0,

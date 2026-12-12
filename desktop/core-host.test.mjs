@@ -86,8 +86,26 @@ test('only listed calls with valid input are proxied', async (t) => {
   assert.equal((await host.call('snapshot', null)).error, 'invalid_input')
   assert.equal((await host.call('postMessage', { space_id: 'lobby', client_request_id: 'bad id', body: 'x' })).field, 'client_request_id')
   assert.equal((await host.call('postMessage', { space_id: 'lobby', client_request_id: 'r', body: 'x'.repeat(4001) })).field, 'body')
+  for (const before of ['', '..', 'a&limit=1', 5]) assert.equal((await host.call('snapshot', { space_id: 'lobby', before })).error, 'invalid_input')
+  const room = { client_request_id: 'r', title: 't', visibility: 'all', member_ids: [] }
+  for (const [field, value] of [['title', ' '], ['visibility', 'everyone'], ['member_ids', 'a'], ['member_ids', ['a/b']], ['source', { space_id: 'lobby' }]]) assert.equal((await host.call('createRoom', { ...room, [field]: value })).field, field)
+  for (const change of [{ action: 'read' }, { action: 'constructor' }, { pinned: true }, { revision: 1, pinned: 'yes' }, { revision: 1, title: '' }, { action: 'invite', member_id: '../x' }]) assert.equal((await host.call('updateSpace', { space_id: 'room', ...change })).error, 'invalid_input')
   const redirected = await host.call('snapshot', { space_id: 'elsewhere' })
   assert.deepEqual([redirected.ok, redirected.status], [false, 302], 'redirects are not followed')
+})
+
+test('rooms, reading and older messages reach the core as it expects them, with known fields only', async (t) => {
+  const { host } = setup(t)
+  host.start()
+  await ready(host)
+  const sent = async (name, input) => { const { data } = await host.call(name, { ...input, actor: 'someone else' }); return data.body ? [data.asked, data.body] : data.asked }
+  assert.equal(await sent('snapshot', { space_id: 'lobby', before: 'm1' }), '/spaces/lobby/snapshot?before=m1')
+  assert.deepEqual(await sent('markRead', { space_id: 'room', message_id: 'm2' }), ['/spaces/room/read', { message_id: 'm2' }])
+  const room = { client_request_id: 'r', title: ' 计划 ', summary: '', visibility: 'members', member_ids: ['a'] }
+  assert.deepEqual(await sent('createRoom', { ...room, source: { space_id: 'lobby', message_id: 'm1', body: '原话' } }), ['/rooms', { ...room, title: '计划', source: { space_id: 'lobby', message_id: 'm1' } }])
+  assert.deepEqual(await sent('updateSpace', { space_id: 'room', revision: 3, pinned: true }), ['/spaces/room/edit', { revision: 3, pinned: true }])
+  assert.deepEqual(await sent('updateSpace', { space_id: 'room', action: 'invite', member_id: 'a' }), ['/spaces/room/invite', { member_id: 'a' }])
+  assert.deepEqual(await sent('updateSpace', { space_id: 'room', action: 'pause' }), ['/spaces/room/pause', {}])
 })
 
 test('a crashing core is restarted three times, then stays stopped until a manual retry', async (t) => {

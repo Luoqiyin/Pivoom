@@ -52,28 +52,64 @@ function requestId(value) {
   return value
 }
 
+function names(value, field) {
+  check(Array.isArray(value) && value.length <= 100, field)
+  return value.map((id) => opaque(id, field))
+}
+
+const inSpace = (input, tail) => `/spaces/${encodeURIComponent(opaque(input.space_id, 'space_id'))}/${tail}`
+const MOVES = new Set(['invite', 'join', 'leave', 'pause', 'resume', 'archive', 'reopen'])
+
 // The whole surface the page can reach. Each builder copies known fields only.
 const CALLS = {
   health: () => ({ method: 'GET', path: '/health' }),
   listSpaces: () => ({ method: 'GET', path: '/spaces' }),
-  snapshot: (input) => ({ method: 'GET', path: `/spaces/${encodeURIComponent(opaque(input.space_id, 'space_id'))}/snapshot` }),
+  // The newest messages, or the ones before a given message.
+  snapshot: (input) => ({ method: 'GET', path: inSpace(input, 'snapshot') + (input.before == null ? '' : '?before=' + encodeURIComponent(opaque(input.before, 'before'))) }),
+  markRead: (input) => ({ method: 'POST', path: inSpace(input, 'read'), body: { message_id: opaque(input.message_id, 'message_id') } }),
+  createRoom: (input) => {
+    check(['all', 'members'].includes(input.visibility), 'visibility')
+    const body = {
+      client_request_id: requestId(input.client_request_id),
+      title: text(input.title, 100, 'title'),
+      summary: input.summary ? text(input.summary, 1000, 'summary') : '',
+      visibility: input.visibility,
+      member_ids: names(input.member_ids, 'member_ids'),
+    }
+    if (input.source != null) body.source = { space_id: opaque(input.source.space_id, 'source'), message_id: opaque(input.source.message_id, 'source') }
+    return { method: 'POST', path: '/rooms', body }
+  },
+  // Either one of the named moves, or new values for a room's own fields.
+  updateSpace: (input) => {
+    if (input.action !== undefined) {
+      check(MOVES.has(input.action), 'action')
+      return { method: 'POST', path: inSpace(input, input.action), body: input.member_id == null ? {} : { member_id: opaque(input.member_id, 'member_id') } }
+    }
+    check(Number.isInteger(input.revision), 'revision')
+    const body = { revision: input.revision }
+    if (input.title !== undefined) body.title = text(input.title, 100, 'title')
+    for (const key of ['pinned', 'quiet']) {
+      if (input[key] === undefined) continue
+      check(typeof input[key] === 'boolean', key)
+      body[key] = input[key]
+    }
+    return { method: 'POST', path: inSpace(input, 'edit'), body }
+  },
+  listInbox: () => ({ method: 'GET', path: '/attention' }),
   openDirect: (input) => ({ method: 'POST', path: '/spaces', body: { peer_id: opaque(input.peer_id, 'peer_id') } }),
   // Posts to the space. Who is woken is the core's decision, from the mentions and its own rules.
   postMessage: (input) => {
     const body = { client_request_id: requestId(input.client_request_id), body: text(input.body, 4000, 'body'), mentioned_member_ids: [] }
     if (input.reply_to_message_id != null) body.reply_to_message_id = opaque(input.reply_to_message_id, 'reply_to_message_id')
-    if (input.mentioned_member_ids != null) {
-      check(Array.isArray(input.mentioned_member_ids) && input.mentioned_member_ids.length <= 100, 'mentioned_member_ids')
-      body.mentioned_member_ids = input.mentioned_member_ids.map((id) => opaque(id, 'mentioned_member_ids'))
-    }
-    return { method: 'POST', path: `/spaces/${encodeURIComponent(opaque(input.space_id, 'space_id'))}/messages`, body }
+    if (input.mentioned_member_ids != null) body.mentioned_member_ids = names(input.mentioned_member_ids, 'mentioned_member_ids')
+    return { method: 'POST', path: inSpace(input, 'messages'), body }
   },
   registerTask: (input) => ({
     method: 'POST',
-    path: `/spaces/${encodeURIComponent(opaque(input.space_id, 'space_id'))}/tasks`,
+    path: inSpace(input, 'tasks'),
     body: { client_request_id: requestId(input.client_request_id), title: text(input.title, 200, 'title') },
   }),
-  native: (input) => ({ method: 'GET', path: `/spaces/${encodeURIComponent(opaque(input.space_id, 'space_id'))}/native` }),
+  native: (input) => ({ method: 'GET', path: inSpace(input, 'native') }),
 }
 
 // Immediate controls the page may ask for. Approvals are deliberately absent: they go through

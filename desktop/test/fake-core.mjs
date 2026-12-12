@@ -52,6 +52,14 @@ const server = http.createServer((req, res) => {
     })
     return
   }
+  // Says back what it was asked, so the checks see what the shell really sends.
+  if (path.startsWith('/spaces/lobby/snapshot?')) return reply(200, { asked: path })
+  if (path === '/rooms' || /^\/spaces\/room\/\w+$/.test(path)) {
+    let raw = ''
+    req.on('data', (chunk) => { raw += chunk })
+    req.on('end', () => reply(200, { asked: path, body: JSON.parse(raw) }))
+    return
+  }
   if (path === '/spaces/elsewhere/snapshot') { res.writeHead(302, { Location: 'http://127.0.0.1:1/stolen' }); return res.end('{}') }
   return reply(404, { error: 'not_found' })
 })

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { TIERS, attemptView, coreText, deliveryDetail, deliveryRows, errorText, memberProblem, memberState, pausedAttempt, quotaText, routeText, timeText, nativeText } from './view.js'
+import { TIERS, attemptView, coreText, deliveryDetail, deliveryRows, errorText, inboxItems, madeBy, memberProblem, memberState, pausedAttempt, quotaText, routeText, timeText, nativeText } from './view.js'
 
 const base = { state: 'running', control: null, amendment_state: null, checkpoint: null }
 const a = { member_id: 'a', display_name: '深白', state: 'ready' }
@@ -142,4 +142,21 @@ test('unsure results are not reported as failures', () => {
   assert.match(coreText({ status: 'stopped', error: 'already_running' }), /另一处/)
   assert.equal(pausedAttempt([{ control: null }, { control: 'stop_now', attempt_id: 'a' }]).attempt_id, 'a')
   assert.equal(timeText('bad'), '')
+})
+
+test('matters waiting for the user are put in words; one broken connection is told once', () => {
+  const item = (kind, reason, space_id) => ({ item_id: kind + space_id, kind, reason, space_id, member_id: 'a', attempt_id: null, message_id: 'm', created_at: '2026-12-12T00:00:00Z' })
+  const seen = inboxItems([item('approval', 'permission_requested', 's1'), item('problem', 'expired', 's1'), item('problem', 'expired', 's2'), item('problem', 'load_failed', 's2'), item('decision', 'platform_failed', 's1'), item('later', 'x', 's1')], nameOf)
+  assert.deepEqual(seen.map((entry) => [entry.kind, entry.actions[0]]), [['approval', 'review'], ['problem', 'member'], ['problem', 'member'], ['decision', 'open']])
+  assert.equal(new Set(seen.map((entry) => entry.item_id)).size, 4)
+  assert.match(seen[1].why, /深白 的接入授权到期/)
+  assert.ok(!JSON.stringify(seen.map(({ title, why }) => [title, why])).includes('platform_failed'), 'codes are not shown')
+})
+
+test('a member without a session in this room is not called ready', () => {
+  const there = { ...a, state: 'unavailable', reason: 'elsewhere' }
+  assert.equal(memberState(there), '还没连到这里')
+  assert.match(memberProblem(there), /先在大厅找对方/)
+  assert.equal(madeBy({ created_by: 'a' }, 'me', nameOf), '深白 开的')
+  assert.equal(madeBy({ created_by: 'me' }, 'me', nameOf), '你开的')
 })
