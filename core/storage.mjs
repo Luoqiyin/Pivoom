@@ -116,7 +116,7 @@ function initialize(db, legacyPath) {
         seed(db, document)
       })
     } else {
-      if (![1, 2, 3, 4, 5, 6, 7].includes(version) || db.prepare('PRAGMA application_id').get().application_id !== 1347833165) {
+      if (![1, 2, 3, 4, 5, 6, 7, 8, 9].includes(version) || db.prepare('PRAGMA application_id').get().application_id !== 1347833165) {
         throw Error('unsupported_schema')
       }
       if (document !== undefined && db.prepare('SELECT source_hash FROM imports').get()?.source_hash !== digest(document)) {
@@ -148,7 +148,25 @@ function initialize(db, legacyPath) {
       UPDATE deliveries SET wake=mode WHERE batch IS NOT NULL;
       PRAGMA user_version=6;
     `))
-    if (version < 7) atomic(db, () => db.exec(readFileSync(new URL('./spaces.sql', import.meta.url), 'utf8')))
+    if (version < 7) atomic(db, () => {
+      db.exec(readFileSync(new URL('./spaces.sql', import.meta.url), 'utf8'))
+      // Pre-v7 stores and v1 imports had no unread concept. Start at the
+      // latest readable old row, once, without advancing later read marks.
+      db.prepare(`INSERT OR IGNORE INTO read_marks
+        SELECT m.space_id,?,m.message_id FROM messages m
+        WHERE m.rowid IN (SELECT max(old.rowid) FROM messages old
+          JOIN readers r USING(space_id,message_id)
+          JOIN grants g USING(space_id,member_id)
+          WHERE r.member_id=? AND g.can_read=1 GROUP BY old.space_id)`).run(operator,operator)
+    })
+    if (version < 8) atomic(db, () => db.exec(readFileSync(new URL('./install.sql', import.meta.url), 'utf8')))
+    if (version < 9) atomic(db, () => db.exec(`
+      CREATE TABLE IF NOT EXISTS room_revisions (
+        space_id TEXT PRIMARY KEY REFERENCES spaces, version INTEGER NOT NULL
+      ) STRICT;
+      INSERT OR IGNORE INTO room_revisions SELECT space_id,revision FROM spaces WHERE kind='room';
+      PRAGMA user_version=9;
+    `))
     if (db.prepare('PRAGMA quick_check').get().quick_check !== 'ok' ||
         db.prepare('PRAGMA foreign_key_check').get()) throw Error('damaged')
   } catch {

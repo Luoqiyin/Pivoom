@@ -5,6 +5,11 @@ import { Ledger } from './ledger.mjs'
 import { Dispatch } from './dispatch.mjs'
 import { CoreError, openStorage } from './storage.mjs'
 
+import { Preferences } from './preferences.mjs'
+import { readQuota, close as closeQuota } from './quota.mjs'
+import { Connections } from './connections.mjs'
+import { Platforms } from './platforms.mjs'
+
 const loopback = '127.0.0.1'
 const prefix = '/api/v2'
 const token = () => randomBytes(32).toString('base64url')
@@ -70,8 +75,8 @@ function events(instance_id) {
       send(res, 'snapshot.reset', {})
       send(res, 'health.changed', { health })
     },
-    changed({ space_id, revision }, reason) {
-      for (const stream of streams) send(stream, 'space.changed', { space_id, revision, reason })
+    changed({ space_id, revision, stream_revision }, reason) {
+      for (const stream of streams) send(stream, 'space.changed', { space_id, revision:stream_revision??revision, reason })
     },
     stop(health) {
       clearInterval(heartbeat)
@@ -83,7 +88,7 @@ function events(instance_id) {
   }
 }
 
-export async function openHost({ data_dir, legacy_path, agy, bindings, routing }, { factory, timing, notify = () => {} } = {}) {
+export async function openHost({ data_dir, legacy_path, agy, bindings, routing, platform_paths }, { factory, timing, platforms, quota, notify = () => {} } = {}) {
   const storage = openStorage(data_dir, legacy_path)
   const ledger = new Ledger(storage.db)
   const keys = { instance_id: randomUUID(), read_token: token(), write_token: token() }
@@ -92,6 +97,13 @@ export async function openHost({ data_dir, legacy_path, agy, bindings, routing }
     available_native_count: 0, unread_count: 0 }
   const changed = (space, reason) => stream.changed(space, reason)
   const native = new Dispatch(ledger, changed, data => notify({ ...data, instance_id: keys.instance_id }), factory, timing, routing)
+  const preferences=new Preferences(ledger,data_dir,changed,quota??(factory?null:readQuota))
+  const provider=platforms??(factory?{
+    list:async()=>({installed:false}),executable:()=>null,
+    create:async()=>({session_ref:randomUUID(),cwd:data_dir}),
+  }:new Platforms(data_dir,platform_paths))
+  const connections=new Connections(native,provider)
+  const refresh=()=>Promise.all([...new Set([...native.sessions.values()].map(s=>s.binding.platform))].map(p=>preferences.refresh(p)))
   const currentHealth = () => ({ ...health,
     unread_count: ledger.list().spaces.reduce((sum,s)=>sum+s.unread,0),
     available_native_count: health.status === 'running' ? native.count : 0,
@@ -104,8 +116,23 @@ export async function openHost({ data_dir, legacy_path, agy, bindings, routing }
     if (req.method === 'GET') {
       if (url === prefix + '/health') return json(res, 200, currentHealth())
       if (url === prefix + '/events') return stream.subscribe(res, currentHealth())
+      if (url===prefix+'/settings') return json(res,200,preferences.get())
+      if (url===prefix+'/storage') return json(res,200,preferences.storage())
+      if (url===prefix+'/platforms') return json(res,200,await connections.discover())
+      if (url===prefix+'/quota') {
+        await refresh()
+        return json(res,200,{members:native.members('lobby').map(({member_id,quota})=>({member_id,quota}))})
+      }
+      if (url.startsWith(prefix+'/search?')) {
+        const params=Object.fromEntries(new URLSearchParams(url.slice((prefix+'/search?').length)))
+        if (Object.keys(params).some(k=>!['q','space_id','limit'].includes(k))) throw new CoreError('invalid_input',400)
+        return json(res,200,ledger.search(params))
+      }
       if (url === prefix + '/attention') return json(res,200,native.attention())
-      if (url === prefix + '/spaces') return json(res, 200, ledger.list())
+      if (url === prefix + '/spaces') {
+        void refresh()
+        return json(res, 200, ledger.list())
+      }
       const nativeRead = /^\/api\/v2\/spaces\/([\w-]{1,100})\/native$/.exec(url)
       if (nativeRead) {
         ledger.space(nativeRead[1])
@@ -116,6 +143,7 @@ export async function openHost({ data_dir, legacy_path, agy, bindings, routing }
     } else {
       const input = await readJSON(req)
       if (health.status !== 'running') throw new CoreError('draining', 503)
+      if (url===prefix+'/settings') return json(res,200,preferences.save(input))
       const turn = /^\/api\/v2\/spaces\/([\w-]{1,100})\/turns$/.exec(url)
       if (turn) {
         ledger.space(turn[1], true)
@@ -148,6 +176,7 @@ export async function openHost({ data_dir, legacy_path, agy, bindings, routing }
       const match = /^\/api\/v2\/spaces\/([\w-]{1,100})\/(message|task)s$/.exec(url)
       if (match) {
         const [, id, kind] = match
+        if (kind==='message' && input?.local_only!==true) connections.prepare(id)
         const result = ledger.submit(id, kind, input)
         if (!result.deduplicated) {
           stream.changed(ledger.space(id), kind)
@@ -165,11 +194,11 @@ export async function openHost({ data_dir, legacy_path, agy, bindings, routing }
     route(req, res).catch(err => {
       if (res.headersSent || res.destroyed) return res.destroy()
       const safe = err instanceof CoreError ? err : new CoreError('internal_error')
-      json(res, safe.status, { error: safe.message })
+      json(res, safe.status, { error: safe.message, field:safe.field })
     })
   })
   try {
-    for (const b of bindings ?? (agy ? [agy] : [])) native.add(b)
+    connections.restore(bindings??(agy?[agy]:[]))
     server.listen(0, loopback)
     await once(server, 'listening')
     keys.port = server.address().port
@@ -182,12 +211,15 @@ export async function openHost({ data_dir, legacy_path, agy, bindings, routing }
   let closing
   return { keys, async command(msg) {
     if (health.status !== 'running' || msg.instance_id !== keys.instance_id) throw new CoreError('forbidden', 403)
+    if (['member.connect','member.disconnect'].includes(msg.type)) return connections.command(msg)
     return native.command(msg)
   }, close() {
     if (!closing) {
       health.status = 'draining'
       stream.stop(health)
-      closing = Promise.all([native.close(), new Promise(resolve => {
+      preferences.closed=true
+      if (!factory && !quota) closeQuota()
+      closing = Promise.all([connections.close(),native.close(), new Promise(resolve => {
         const timer = setTimeout(() => server.closeAllConnections(), 1000)
         server.close(() => { clearTimeout(timer); resolve() })
       })]).finally(() => storage.close())

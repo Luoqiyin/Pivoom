@@ -1,3 +1,4 @@
+import { Turns } from './turns.mjs'
 import { operator } from '../group/state.mjs'
 import { randomUUID } from 'node:crypto'
 import { NativeSession } from './native.mjs'
@@ -43,14 +44,24 @@ export class Dispatch {
     ledger.dispatch = this
   }
 
-  add(config) {
+  add(config,lifecycle={}) {
     const id = key(config.space_id, config.member_id)
-    if (this.sessions.has(id)) return
+    if (this.sessions.has(id) && !lifecycle.replace) return
     const session = new NativeSession(this.ledger, config, (space, reason) => {
       this.changed(space, reason)
       this.schedule()
-    }, this.notify, this.factory)
+    }, this.notify, this.factory,lifecycle)
+    if (lifecycle.save && session.status==='unavailable') throw new CoreError('binding_conflict',409)
     this.sessions.set(id, session)
+    return session
+  }
+
+  root(member) { return this.sessions.get(key('lobby',member)) }
+  get(space,member) { return this.sessions.get(key(space,member)) }
+
+  async remove(s) {
+    this.sessions.delete(key(s.binding.space_id,s.binding.member_id))
+    await s.close()
   }
 
   start() {
@@ -65,11 +76,12 @@ export class Dispatch {
   }
 
   get count() {
-    return [...this.sessions.values()].filter(s => ['ready','busy'].includes(s.status)).length
+    return new Set([...this.sessions.values()].filter(s=>['ready','busy'].includes(s.status)).map(s=>s.binding.member_id)).size
   }
 
   members(space) {
-    return [...this.sessions.values()].map(s => s.member(space)).filter(Boolean)
+    return [...this.sessions.values()].filter(s=>s.binding.space_id===space &&
+      (space==='lobby'||this.ledger.allowed(space,s.binding.member_id))).map(s=>s.member(space))
   }
 
   roster(space) {
@@ -82,6 +94,9 @@ export class Dispatch {
       const {space_id,member_id}=s.binding
       if (!this.ledger.allowed(space_id,operator)) continue
       const m=s.member(space_id)
+      const quota=this.ledger.preferences?.quotas.get(m.platform)
+      if (space_id==='lobby' && quota?.rows===null) items.push({item_id:'quota-'+member_id,kind:'problem',
+        reason:'quota_unavailable',space_id,member_id,attempt_id:null,message_id:null,created_at:quota.since})
       if (m.state==='unavailable') items.push({item_id:JSON.stringify(['problem',space_id,member_id,m.reason]),
         kind:'problem',reason:m.reason,space_id,member_id,attempt_id:null,message_id:null,created_at:s.problemSince()})
       items.push(...s.approvals())
@@ -97,7 +112,23 @@ export class Dispatch {
 
   view(space) {
     const members = this.members(space)
-    const attempts = this.sessions.values().next().value?.turns.view(space) ?? []
+    // Show the whole roster before a conversation exists. Virtual rows are
+    // read-only projections, never a route or proof of native permissions.
+    const roster=this.ledger.describe(this.ledger.space(space)).member_ids
+    for (const member_id of roster) {
+      const existing=members.find(m=>m.member_id===member_id)
+      if (existing && !this.get(space,member_id)?.deferred) continue
+      const root=this.root(member_id)?.member('lobby')
+      const ready=root?.tier && root.state!=='unavailable'
+      const row=this.ledger.preferences.decorate({member_id,space_id:space,platform:root?.platform??null,
+        state:ready?'ready':'unavailable',reason:ready?null:root?.reason??'not_connected',tier:root?.tier??null,
+        permission_scope:'platform_requests_only',tier_pending:false,native_permissions:null,
+        binding:null,binding_rev:root?.binding_rev??null,policy_rev:root?.policy_rev??null,
+        deferred:!!ready,steer:'UNKNOWN',cancel:'UNKNOWN',tools:null})
+      if (existing) Object.assign(existing,row)
+      else members.push(row)
+    }
+    const attempts = Turns.view(this.ledger,space)
     // Waiting is a live signal. A restart or disconnect must not replay it.
     for (const attempt of attempts) {
       const session = this.sessions.get(key(space,attempt.member_id))
@@ -111,6 +142,9 @@ export class Dispatch {
   command(msg) {
     let space = msg.space_id
     let member = msg.member_id
+    if (msg.type==='permission.mode' && this.root(member) &&
+        (space===undefined || (this.ledger.joined(space,member)||this.db.prepare('SELECT 1 FROM spaces WHERE space_id=? AND peer_id=?').get(space,member)) &&
+          (!this.get(space,member)||this.get(space,member).deferred))) space='lobby'
     if (msg.type !== 'permission.mode') {
       const row = this.db.prepare('SELECT space_id,member_id FROM native_turns WHERE attempt_id=?')
         .get(typeof msg.attempt_id === 'string' ? msg.attempt_id : '')
@@ -188,7 +222,7 @@ export class Dispatch {
       else if (mentions.includes(m.member_id)) wake.set(m.member_id,'mention')
       else if (owner === m.member_id) wake.set(m.member_id,'owner')
     }
-    const undirected = current.state==='active' && !direct && !replyAudience && !mentions.length && !owner && fact?.kind !== 'broadcast'
+    const undirected = !direct && !replyAudience && !mentions.length && !owner && fact?.kind !== 'broadcast'
     // All-busy fallback reserves one future look. It neither claims work
     // nor changes the rules for a conversation with available participants.
     const waiting = online.every(m => ['busy','paused'].includes(m.state))
@@ -266,7 +300,10 @@ export class Dispatch {
     if (this.closed) return
     let next = Infinity
     for (const s of this.sessions.values()) {
-      if (s.status !== 'ready' || this.ledger.space(s.binding.space_id).state!=='active') continue
+      if (s.deferred && !s.held && this.ledger.space(s.binding.space_id).state!=='archived' &&
+          this.db.prepare("SELECT 1 FROM deliveries WHERE space_id=? AND member_id=? AND state='queued' AND batch IS NOT NULL")
+            .get(s.binding.space_id,s.binding.member_id)) s.activate()
+      if (s.status !== 'ready' || this.ledger.space(s.binding.space_id).state==='archived') continue
       const b = s.binding
       const row = this.db.prepare("SELECT min(due_ms) due FROM deliveries WHERE space_id=? AND member_id=? AND state='queued'")
         .get(b.space_id,b.member_id)
@@ -278,7 +315,7 @@ export class Dispatch {
   flush() {
     if (this.closed) return
     for (const s of this.sessions.values()) {
-      if (s.status !== 'ready' || this.ledger.space(s.binding.space_id).state!=='active') continue
+      if (s.status !== 'ready' || this.ledger.space(s.binding.space_id).state==='archived') continue
       const b = s.binding
       const rows = this.db.prepare("SELECT d.rowid AS pos,d.*,m.author_name,m.body,m.client_request_id FROM deliveries d " +
         "JOIN messages m USING(space_id,message_id) WHERE d.space_id=? AND d.member_id=? AND d.state='queued' " +

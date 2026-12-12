@@ -28,14 +28,13 @@ export class Turns {
     this.binding = binding
   }
 
-  // The exclusive owner has just started. Even a rejected replacement binding
-  // must not leave the previous process's interrupted turn marked as running.
+  // Only this route is opening. Other rooms may still be running.
   recoverInterrupted() {
     this.db.prepare(`UPDATE native_turns SET state='unknown_outcome',reason='interrupted'
-      WHERE state IN ('submitted','running')`).run()
+      WHERE state IN ('submitted','running') AND space_id=? AND member_id=?`).run(this.binding.space_id,this.binding.member_id)
   }
 
-  install() {
+  install(save) {
     const b = this.binding
     validateBinding(b)
     const db = this.db
@@ -88,8 +87,30 @@ export class Turns {
         record(db, b.space_id, 'binding.selected', b.member_id,
           { binding_rev: b.binding_rev, policy_rev: b.policy_rev, purpose: b.purpose })
       }
+      if (!prior && b.space_id!=='lobby') {
+        const parent=db.prepare("SELECT tier FROM native_bindings WHERE space_id='lobby' AND member_id=? AND platform=? ORDER BY binding_rev DESC LIMIT 1")
+          .get(b.member_id,b.platform)
+        if (parent) db.prepare('UPDATE native_bindings SET tier=? WHERE space_id=? AND member_id=? AND binding_rev=?')
+          .run(parent.tier,b.space_id,b.member_id,b.binding_rev)
+      }
       this.check()
+      save?.(db)
     })
+  }
+
+  materialize(binding,save) {
+    validateBinding(binding)
+    atomic(this.db,()=>{
+      this.check()
+      const hash=sameSession(binding)
+      if (this.db.prepare('SELECT 1 FROM native_bindings WHERE session_hash=? AND platform=?').get(hash,binding.platform)) {
+        throw new CoreError('binding_conflict',409)
+      }
+      this.db.prepare('UPDATE native_bindings SET session_hash=?,runtime_hash=? WHERE space_id=? AND member_id=? AND binding_rev=?')
+        .run(hash,runtimeHash(binding),binding.space_id,binding.member_id,binding.binding_rev)
+      save(this.db)
+    })
+    this.binding=binding
   }
 
   check() {
@@ -112,9 +133,11 @@ export class Turns {
       ORDER BY rowid DESC LIMIT 1`).get(this.binding.space_id, this.binding.member_id)
   }
 
-  view(space) {
-    this.ledger.space(space)
-    return this.db.prepare(`SELECT attempt_id,message_id,member_id,space_id,state,reason,control,reply_message_id,
+  view(space) { return Turns.view(this.ledger,space) }
+
+  static view(ledger,space) {
+    ledger.space(space)
+    return ledger.db.prepare(`SELECT attempt_id,message_id,member_id,space_id,state,reason,control,reply_message_id,
       checkpoint,binding_rev,created_at,amendment_state,usage,
       CASE WHEN attempt_id IN (SELECT subject_id FROM receipts WHERE space_id=? AND kind='permission.incomplete')
         THEN 'approval_incomplete' END AS approval_reason
@@ -146,8 +169,9 @@ export class Turns {
     const key = randomUUID()
     const focus = rows.find(r => r.wake)
     const inputs = rows.map(r => r.message_id)
-    const prompt = project(this.binding, key, {
+    const prompt = project(this.ledger.preferences?.decorate(this.binding)??this.binding, key, {
       members: this.ledger.dispatch.roster(b.space_id),
+      ...(b.space_id==='lobby'?{room_options:this.ledger.optionsFor(b.member_id)}:{}),
       messages: rows.map(r => ({
         message_id: r.message_id, author: r.author_name, mode: r.mode, wake: r.wake,
         text: r.mode === 'full' ? r.body : r.body.replace(/\s+/gu, ' ').slice(0, 100),
@@ -188,7 +212,7 @@ export class Turns {
       if (status !== 'ready' || binding.paused_by || this.pending()) throw new CoreError('not_ready', 409)
       const key = randomUUID()
       const attempt = randomUUID()
-      const prompt = project(b, attempt, body)
+      const prompt = project(this.ledger.preferences?.decorate(b)??b, attempt, body)
       const at = now()
       this.db.prepare('INSERT INTO requests VALUES(?,?,?,?,?,?,?)').run(space, operator, req, 'turn', hash, key, at)
       const name = this.db.prepare('SELECT display_name FROM members WHERE member_id=?').get(operator).display_name
@@ -243,6 +267,7 @@ export class Turns {
 
   finish(id, result, source) {
     const b = this.binding
+    let mayAct=false
     atomic(this.db, () => {
       const turn = this.get(id)
       if (turn.reply_message_id || !['submitted','running','unknown_outcome','withheld'].includes(turn.state)) return
@@ -269,7 +294,7 @@ export class Turns {
       let reply = null
       if (result.kind === 'reply') {
         reply = randomUUID()
-        this.writeMessage(reply, null, b.member_id, b.display_name, result.reply, turn.message_id)
+        this.writeMessage(reply, null, b.member_id, this.ledger.preferences?.decorate(b).display_name??b.display_name, result.reply, turn.message_id)
         if (inputs.length) {
           for (const input of inputs) this.db.prepare('INSERT OR IGNORE INTO sources VALUES(?,?,?)')
             .run(b.space_id, reply, input)
@@ -285,7 +310,18 @@ export class Turns {
       this.db.prepare('UPDATE native_turns SET state=?,reason=?,reply_message_id=?,checkpoint=? WHERE attempt_id=?')
         .run(state, reason, reply, checkpoint && JSON.stringify(checkpoint), id)
       record(this.db, b.space_id, 'turn.' + state, id, { source, reply, kind: result.kind, reason })
+      mayAct=!!result.room_action && source==='session.prompt' && !turn.mixed && !turn.control &&
+        !b.paused_by && !result.redacted && this.ledger.space(b.space_id).state==='active'
       this.bump()
     })
+    if (mayAct) {
+      try {
+        const room=this.ledger.act(b,id,result.room_action)
+        record(this.db,b.space_id,'room.action_applied',id)
+        this.ledger.dispatch.changed(this.ledger.space(room),'membership')
+      } catch {
+        record(this.db,b.space_id,'room.action_denied',id)
+      }
+    }
   }
 }

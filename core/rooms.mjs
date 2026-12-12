@@ -25,8 +25,9 @@ export class Rooms extends History {
 
   space(id, write=false, actor=operator) {
     if (!validId(id) || !this.allowed(id,actor)) throw missing()
-    const row=this.query(`SELECT space_id,kind,title,revision,coalesce(state,'active') AS state
-      FROM spaces LEFT JOIN room_info USING(space_id) WHERE space_id=?`).get(id)
+    const row=this.query(`SELECT space_id,kind,title,coalesce(version,revision) AS revision,revision AS stream_revision,
+      coalesce(state,'active') AS state,paused_by
+      FROM spaces LEFT JOIN room_info USING(space_id) LEFT JOIN room_revisions USING(space_id) WHERE space_id=?`).get(id)
     if (write && !this.query('SELECT 1 FROM grants WHERE space_id=? AND member_id=? AND can_write=1')
       .get(id,actor)) throw missing()
     return row
@@ -53,7 +54,7 @@ export class Rooms extends History {
     const members=this.query(`SELECT DISTINCT m.* FROM members m JOIN grants g USING(member_id)
       JOIN grants own USING(space_id) WHERE own.member_id=? AND own.can_read=1 AND g.can_read=1
       ORDER BY m.rowid`).all(actor)
-    return {spaces,members}
+    return {spaces,members:this.preferences&&actor===operator?members.map(m=>this.preferences.decorate(m)):members}
   }
 
   ensureMember(actor,id) {
@@ -101,7 +102,8 @@ export class Rooms extends History {
       const id=randomUUID()
       createSpace(this.db,id,'room',title,[operator])
       this.query(`INSERT INTO room_info(space_id,summary,visibility,created_by,quiet,source_space,source_message)
-        VALUES(?,?,?,?,?,?,?)`).run(id,summary,visibility,actor,+(visibility==='members'),source?.space_id??null,source?.message_id??null)
+        VALUES(?,?,?,?,?,?,?)`).run(id,summary,visibility,actor,+(visibility==='members' && !this.preferences?.get().settings.notify.member_rooms),source?.space_id??null,source?.message_id??null)
+      this.query('INSERT INTO room_revisions VALUES(?,1)').run(id)
       this.invite(id,actor,actor,true)
       for (const m of members) this.invite(id,m,actor,actor===operator)
       this.query('INSERT INTO requests VALUES(?,?,?,?,?,?,?)').run(id,actor,req,'room',hash,id,now())
@@ -149,11 +151,40 @@ export class Rooms extends History {
         const paused=action==='pause'?actor:action==='resume'?null:r.paused_by
         const state=action==='archive'?'archived':paused?'paused':'active'
         db.prepare('UPDATE room_info SET state=?,paused_by=? WHERE space_id=?').run(state,paused,id)
+        if (state!=='active') {
+          // A pause blocks pending continuations, never the operator's own words.
+          db.prepare(`UPDATE deliveries SET state='blocked' WHERE space_id=? AND state='queued'
+            AND message_id IN (SELECT message_id FROM messages WHERE space_id=? AND author_id<>?)`).run(id,id,operator)
+        }
       } else throw invalid()
+      db.prepare('UPDATE room_revisions SET version=version+1 WHERE space_id=?').run(id)
       db.prepare('UPDATE spaces SET revision=revision+1 WHERE space_id=?').run(id)
       record(db,id,'room.'+action,actor,{member_id:member})
       return {space:this.allowed(id,actor)?this.describe(this.space(id,false,actor),actor):null}
     })
+  }
+
+  optionsFor(actor) {
+    return this.query(`SELECT r.space_id,r.visibility,p.role FROM room_info r
+      LEFT JOIN room_people p ON p.space_id=r.space_id AND p.member_id=?
+      WHERE (r.visibility='all' OR p.role IS NOT NULL) AND r.state='active'`).all(actor)
+      .filter(r=>r.role==='invited'||this.allowed(r.space_id,actor))
+  }
+
+  // A final answer can request one bounded room operation, never a generic command.
+  act(binding,attempt,data) {
+    const {member_id:actor,space_id:origin}=binding
+    const {action,space_id:id,...body}=data
+    const room=this.space(origin,false,actor)
+    if (room.state!=='active'||room.kind==='direct') throw missing()
+    if (action==='create' && origin==='lobby' && id===undefined) {
+      check(body,['title','summary','visibility','member_ids'])
+      return this.createRoom({...body,client_request_id:attempt},actor).space.space_id
+    }
+    if (!['join','leave','invite'].includes(action)||!validId(id)||(origin!=='lobby'&&origin!==id)) throw missing()
+    check(body,action==='invite'?['member_id']:[])
+    this.changeRoom(id,action,body,actor)
+    return id
   }
 
   read(id,data,actor=operator) {
