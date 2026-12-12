@@ -203,7 +203,24 @@ export function quotaText(entry) {
 const ASKS = { read: '读取', search: '搜索', create: '新建文件', edit: '修改文件', delete: '删除', move: '移动', file_change: '改动文件', write: '写入文件', permissions: '用一组权限', execute: '运行命令', network: '联网', fetch: '联网读取' }
 export const askText = (ask, name) => ({ text: `${name} 想${ASKS[ask.tool] || '做一个操作'}，等你批准`, note: ask.note ? `它的说明：${ask.note}` : '', title: ask.title, why: '你不回应，它就不会执行。' })
 
-export const INBOX = { approval: '等你批准', decision: '等你决定', problem: '出了问题' }
+// A matter left to the user. OWN: none of the options, the words alone.
+export const OWN = -1
+export const ASK = {
+  choice: { name: '要你定', hint: '可以补一句，也可以自己写', send: '就这么定', title: (name) => `${name} 要你定一件事` },
+  question: { name: '要你补充', hint: '写在这里', send: '告诉它', title: (name) => `${name} 要你补充一点` },
+  review: { name: '请你过目', hint: '哪里要改，写在这里', send: '可以，就这样', title: (name) => `${name} 请你过目` },
+}
+// What the answer says, in full: the others in the room only see this. Empty while there is no answer yet.
+export function answerText(ask, { pick, text }) {
+  const words = text.trim()
+  const option = ask.options[pick]
+  if (option) return `就按「${option.label}」来${words ? '。' + words : '。'}`
+  return words || (ask.kind === 'review' ? '可以，就这样。' : '')
+}
+// Words written beside a decision about a request.
+export const besideText = ({ refused, words }) => (refused ? `刚才那个操作我没同意。${words}` : words)
+
+export const INBOX = { approval: '等你批准', question: '等你决定', decision: '等你决定', problem: '出了问题' }
 // The core says what kind of matter it is; the words are the page's. One broken connection is one matter, however many
 // spaces it shows in.
 export function inboxItems(items, nameOf) {
@@ -211,6 +228,7 @@ export function inboxItems(items, nameOf) {
   return items.flatMap((item) => {
     const name = nameOf(item.member_id)
     if (item.kind === 'approval') return [{ ...item, title: `${name} 有一项操作要你批准`, why: '你不回应，它就不会执行。', actions: ['review'] }]
+    if (item.kind === 'question') return [{ ...item, title: (ASK[item.reason] || ASK.question).title(name), why: item.question, actions: ['open'] }]
     if (item.kind === 'decision') return [{ ...item, title: `不确定 ${name} 有没有做完`, why: '先到对应的平台窗口看一眼，别急着重发。看过之后，在那条消息下面选「看过了，不等了」。', actions: ['open'] }]
     if (item.reason === 'quota_unavailable') return [{ ...item, space_id: null, title: `读不到 ${name} 的额度`, why: '不影响聊天。用了多少，可以到对应的平台里看。', actions: ['member'] }]
     const key = item.member_id + ' ' + item.reason
@@ -228,6 +246,7 @@ export const madeBy = (space, human, nameOf) => (space.created_by === human ? '�
 
 const ERRORS = {
   core_unavailable: '本机核心还没准备好。',
+  request_closed: '这个操作刚刚已经有结果了。',
   not_active: '这件事刚刚已经结束了，没什么可停的。',
   command_unconfirmed: '没收到确认，不知道有没有生效。请看最新状态。',
   invalid_input: '内容是空的，或者超过了 4000 字。',

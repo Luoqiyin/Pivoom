@@ -12,6 +12,7 @@ const { app, BrowserWindow, dialog, ipcMain, Tray, Menu, Notification, nativeIma
 const path = require('node:path')
 const fs = require('node:fs')
 const { pathToFileURL } = require('node:url')
+const { randomUUID } = require('node:crypto')
 const { CoreHost, TIERS } = require('./core-host.cjs')
 const { readBindings } = require('./binding.cjs')
 const { platformPaths } = require('./platform-paths.cjs')
@@ -230,9 +231,9 @@ function showApproval() {
   }
   approvalWin = new BrowserWindow({
     width: 560,
-    height: 480,
+    height: 560,
     minWidth: 400,
-    minHeight: 400,
+    minHeight: 480,
     show: !SELFTEST,
     maximizable: false,
     fullscreenable: false,
@@ -252,15 +253,28 @@ function permissionList() {
   return core.permissions.map((request) => ({ ...request, member_name: memberNames.get(request.member_id) }))
 }
 
-// What the page may show about them. It can point at a request; what allows one never leaves this process.
+// What the page may show about them. It can point at a request and turn it down; what allows one never leaves this process.
+const refs = new WeakMap()
+const refOf = (request) => { if (!refs.has(request)) refs.set(request, randomUUID()); return refs.get(request) }
 const clip = (text) => Array.from(String(text)).slice(0, 300).join('')
-const waitingList = () => core.permissions.map(({ attempt_id, member_id, space_id, tool, title }) => {
+const waitingList = () => core.requests.map((request) => {
+  const { attempt_id, member_id, space_id, tool, title } = request
   // Codex adds its own reason at the end, quoted. It says in words what the command before it does.
   const [, quoted] = / · 平台说明 ("(?:[^"\\]|\\.)*")$/.exec(String(title)) || []
   let note = ''
   try { note = quoted ? clip(JSON.parse(quoted)) : '' } catch { /* the title still holds it */ }
-  return { attempt_id, member_id, space_id, tool, note, title: clip(title) }
+  return { ref: refOf(request), attempt_id, member_id, space_id, tool, note, title: clip(title) }
 })
+
+// The answer comes first. Only once it has been delivered do the user's words follow, as a message in the same space.
+async function answer(request, allow, words, keep = false) {
+  if (!request) return { ok: false, error: 'request_closed' }
+  const said = typeof words === 'string' ? words.trim().slice(0, 2000) : ''
+  const result = await core.decide(request.challenge, allow)
+  // From the approval window, which is about to close, even undelivered words go to the page, to be kept there.
+  if (said && (result.ok || keep)) toPage('core:words', { space_id: request.space_id, member_id: request.member_id, refused: !allow, delivered: result.ok, words: said })
+  return result
+}
 
 const memberNames = new Map()
 
@@ -427,7 +441,7 @@ function countUnread() {
     unread = health.data.unread_count
     if (changed) refreshTray()
     const inbox = await core.call('listInbox')
-    const open = inbox.ok ? inbox.data.items.filter((item) => item.kind === 'decision').map((item) => item.item_id) : [...decisions]
+    const open = inbox.ok ? inbox.data.items.filter((item) => ['decision', 'question'].includes(item.kind)).map((item) => item.item_id) : [...decisions]
     const asked = open.some((id) => !decisions.has(id))
     decisions = new Set(open)
     // Approvals open their own window. Nothing that was said is put on the screen of a computer left alone.
@@ -492,7 +506,8 @@ function startCore() {
     else connectWin.close()
   })
   ipcMain.handle('permission:list', (event) => (fromApproval(event) ? permissionList() : []))
-  ipcMain.handle('permission:decide', (event, challenge, allow) => (fromApproval(event) ? core.decide(challenge, allow) : { ok: false, error: 'forbidden' }))
+  ipcMain.handle('permission:decide', (event, challenge, allow, words) => (fromApproval(event) ? answer(core.requests.find((request) => request.challenge === challenge), allow, words, true) : { ok: false, error: 'forbidden' }))
+  ipcMain.handle('core:refuse', (event, ref, words) => (fromOurPage(event) ? answer(core.requests.find((request) => refOf(request) === ref), false, words) : { ok: false, error: 'forbidden' }))
   ipcMain.handle('core:state', (event) => (fromOurPage(event) ? core.state : null))
   core.start()
 }

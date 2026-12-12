@@ -113,6 +113,14 @@ li.is-lifted .desk-item::before, .desk-group.is-lifted::before { background: var
 .desk-ask__title { max-height: 8em; margin: 8px 0; overflow: hidden; font-size: 14px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 .desk-ask__title--raw { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 13px; color: var(--ink-secondary); }
 .desk-ask__foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; font-size: 13px; color: var(--ink-secondary); }
+.desk-ask__acts { display: flex; gap: 8px; margin-left: auto; }
+.desk-ask__words { display: block; box-sizing: border-box; width: 100%; max-height: 9em; margin: 8px 0; line-height: 1.5; resize: none; field-sizing: content; }
+.desk-ask__box { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border-hairline); }
+.desk-ask__question { display: flex; align-items: baseline; gap: 8px; margin: 0 0 6px; font-size: 14px; font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; }
+.desk-ask__question .desk-kind { flex: none; font-weight: 400; }
+.desk-ask__best { margin-left: 8px; font-size: 12px; color: var(--ink-secondary); }
+.desk-ask__box .desk-tier__text { min-width: 0; overflow-wrap: anywhere; }
+.desk-ask__done { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border-hairline); font-size: 13px; color: var(--ink-secondary); overflow-wrap: anywhere; }
 .desk-tools { display: flex; gap: 6px; margin-bottom: -16px; opacity: 0; }
 .msg-row:hover .desk-tools, .msg-row:focus-within .desk-tools { opacity: 1; }
 .msg-row:hover .desk-tools { transition: opacity var(--motion-instant) linear; }
@@ -147,7 +155,7 @@ li.is-lifted .desk-item::before, .desk-group.is-lifted::before { background: var
 .desk-card p { color: var(--ink-secondary); }
 .desk-card .desk-row > .desk-item__state { margin-left: auto; }
 .desk-kind { padding: 1px 8px; border-radius: var(--radius-pill); background: var(--status-neutral-bg); color: var(--status-neutral); font-size: 12px; }
-.desk-kind--approval, .desk-kind--decision { background: var(--status-warn-bg); color: var(--status-warn); }
+.desk-kind--approval, .desk-kind--question, .desk-kind--decision { background: var(--status-warn-bg); color: var(--status-warn); }
 .desk-kind--problem { background: var(--status-guard-bg); color: var(--status-guard); }
 .desk-view .desk-block, .desk-dialog .desk-block { padding: 14px 16px; border: 1px solid var(--border-hairline); border-radius: var(--radius-md); background: var(--bg-surface); }
 .desk-setting { padding: 10px 0; border-top: 1px solid var(--border-hairline); }

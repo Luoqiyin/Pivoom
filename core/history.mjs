@@ -68,12 +68,13 @@ export class History {
     const status=row.posted?'posted':this.query(`SELECT 1 FROM native_turns
       WHERE space_id=? AND message_id=? AND inputs='[]'`).get(id,key)?'submitted':
       this.query('SELECT 1 FROM native_turns WHERE space_id=? AND reply_message_id=?').get(id,key)?'native_reply':row.status
+    const ask=actor===operator&&this.questions.of(id,key)
     const rooms=this.query('SELECT space_id FROM room_info WHERE source_space=? AND source_message=?').all(id,key)
       .filter(r=>this.allowed(r.space_id,actor)).map(r=>r.space_id)
     return {space_id:id,message_id:key,body,created_at,author_id,author_name,status,
       client_request_id:actor===operator?row.client_request_id:null,mentioned_member_ids:JSON.parse(mentions),
       reply_to_message_id:reply && this.canRead(id,actor,reply)?reply:null,
-      ...(rooms.length?{room_ids:rooms}:{}),
+      ...(rooms.length?{room_ids:rooms}:{}),...(ask?{ask}:{}),
       deliveries:actor===operator?this.dispatch?.deliveries(id,key)??[]:[]}
   }
 

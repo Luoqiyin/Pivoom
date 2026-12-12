@@ -3,6 +3,7 @@ import { operator } from '../group/state.mjs'
 import { atomic, CoreError, createSpace, digest, now, record, validId } from './storage.mjs'
 
 import { Rooms } from './rooms.mjs'
+import { Questions } from './questions.mjs'
 
 const missing = () => new CoreError('not_found', 404)
 const invalid = () => new CoreError('invalid_input', 400)
@@ -32,6 +33,8 @@ function normalize(kind, data) {
 
 // The only HTTP principal in P0 is the local operator. No caller-provided identity.
 export class Ledger extends Rooms {
+  questions = new Questions(this)
+
   direct(data) {
     fields(data, ['peer_id'])
     if (!validId(data.peer_id)) throw invalid()
@@ -43,6 +46,16 @@ export class Ledger extends Rooms {
       const id = randomUUID()
       createSpace(this.db, id, 'direct', peer.display_name, [operator, data.peer_id], data.peer_id)
       return { space: this.space(id), created: true }
+    })
+  }
+
+  // The user needs no longer to be asked. Nobody is told and nothing runs.
+  dismiss(id, key) {
+    return atomic(this.db, () => {
+      const before = this.message(id,key)
+      if (!before.ask) throw missing()
+      if (this.questions.dismiss(id,key)) this.db.prepare('UPDATE spaces SET revision=revision+1 WHERE space_id=?').run(id)
+      return { message:this.message(id,key), space:this.space(id) }
     })
   }
 
@@ -107,6 +120,7 @@ export class Ledger extends Rooms {
           db.prepare('UPDATE messages SET posted=1 WHERE space_id=? AND message_id=?').run(id,key)
           result.status = 'posted'
           this.share(id,key)
+          if (input.quote) this.questions.answer(id,input.quote,key)
           this.dispatch.route(id,key,input.mentions)
         }
         result.deliveries = this.dispatch?.deliveries(id,key) ?? []

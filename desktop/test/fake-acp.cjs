@@ -1,7 +1,7 @@
 // Synthetic ACP agent for end-to-end shell checks; no model, no platform. Copy it as acp.js into an
 // empty folder, then bind executable = node.exe and cwd = that folder: "node acp --stdio" runs it.
 // The user text picks the behaviour: 慢 waits for cancel, 批准 asks for permission
-// first, 断 fails without an outcome, 超长 stops at the token limit.
+// first, 拿不准 and 看看成果 ask the user something, 断 fails without an outcome, 超长 stops at the token limit.
 'use strict'
 
 const lines = require('node:readline').createInterface({ input: process.stdin })
@@ -10,8 +10,8 @@ const waiting = new Map()
 let turn = null
 let seq = 1000
 
-function say(sessionId, attempt, reply, change) {
-  const text = JSON.stringify({ attempt, kind: 'reply', reply, progress: '已完成', next: '无', ...(change ? { change } : {}) })
+function say(sessionId, attempt, reply, change, more) {
+  const text = JSON.stringify({ attempt, kind: 'reply', reply, progress: '已完成', next: '无', ...(change ? { change } : {}), ...more })
   send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } } } })
 }
 
@@ -43,7 +43,9 @@ async function prompt({ id, params: { sessionId, prompt: [{ text }] } }) {
     send({ id: request, method: 'session/request_permission', params: { sessionId, toolCall: { toolCallId: 't1', kind: 'delete', title: titleFor(user), locations: [{ path: 'demo/tmp.txt' }] }, options: [{ optionId: 'yes', kind: 'allow_once', name: 'y' }, { optionId: 'no', kind: 'reject_once', name: 'n' }] } })
     reply = (await outcome).optionId === 'yes' ? '已经执行' : '没有执行'
   }
-  say(sessionId, attempt, reply)
+  // 拿不准 leaves a choice to the user, 看看 a result.
+  const ask = user.includes('拿不准') ? { kind: 'choice', question: '走<b>哪条</b>路？', options: [{ label: '大路', note: '稳' }, { label: '小路', note: '快' }], recommended: 1 } : user.includes('看看成果') ? { kind: 'review', question: '这样行吗？' } : null
+  say(sessionId, attempt, reply, null, ask ? { ask } : {})
   send({ id, result: { stopReason: 'end_turn' } })
 }
 

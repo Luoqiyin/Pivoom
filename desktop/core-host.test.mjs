@@ -85,6 +85,7 @@ test('only listed calls with valid input are proxied', async (t) => {
   for (const space_id of ['..', '../health', 'a/b', 'a?b', '', null, 5]) assert.equal((await host.call('snapshot', { space_id })).error, 'invalid_input')
   assert.equal((await host.call('snapshot', null)).error, 'invalid_input')
   assert.equal((await host.call('postMessage', { space_id: 'lobby', client_request_id: 'bad id', body: 'x' })).field, 'client_request_id')
+  assert.equal((await host.call('dismissQuestion', { space_id: 'lobby', message_id: '../x' })).field, 'message_id')
   assert.equal((await host.call('postMessage', { space_id: 'lobby', client_request_id: 'r', body: 'x'.repeat(4001) })).field, 'body')
   for (const before of ['', '..', 'a&limit=1', 5]) assert.equal((await host.call('snapshot', { space_id: 'lobby', before })).error, 'invalid_input')
   const room = { client_request_id: 'r', title: 't', visibility: 'all', member_ids: [] }

@@ -107,6 +107,7 @@ export class Dispatch {
         items.push({...row,item_id:'decision-'+row.attempt_id,kind:'decision'})
       }
     }
+    items.push(...this.ledger.questions.attention())
     return {items:items.sort((a,b)=>b.created_at.localeCompare(a.created_at))}
   }
 

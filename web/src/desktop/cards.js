@@ -1,0 +1,93 @@
+// What a member needs from the user, answered right where it was said. Every card takes the user's own words; what was
+// typed stays until it is sent, however often the page is drawn anew.
+import { act, keep, memberOf, nameOf, post, render, say, spaceOf, ui } from './app.js'
+import { avatar, button, el } from './dom.js'
+import { ASK, OWN, answerText, askText, errorText } from './view.js'
+
+const core = window.desktop.core
+const draft = (key) => (ui.answers[key] ??= { pick: null, text: '' })
+
+// Labels that depend on the text change without drawing the page again, so typing is never interrupted.
+function words(key, hint, changed, submit) {
+  const state = draft(key)
+  return el('textarea', {
+    className: 'desk-field desk-ask__words', rows: 1, maxLength: 2000, value: state.text, placeholder: hint, 'aria-label': hint, data: { key: 'words:' + key },
+    oninput: (event) => { state.text = event.target.value; changed() },
+    onkeydown: (event) => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.isComposing) { event.preventDefault(); submit() } },
+  })
+}
+
+function closed(message, jump) {
+  const { question, state, answer_message_id: at } = message.ask
+  const done = { answered: '你已经答复', dismissed: '你说不用答了', settled: '已经说定了' }[state]
+  return el('div', { className: 'desk-ask__done' }, el('span', {}, `${question} · ${done}`), at ? button('看答复', () => jump(at), 'desk-link', { data: { key: 'answer:' + message.message_id } }) : null)
+}
+
+export function questionCard(message, { jump, sending }) {
+  const { ask } = message
+  if (ask.state !== 'open') return closed(message, jump)
+  if (sending) return el('div', { className: 'desk-ask__done' }, el('span', {}, `${ask.question} · 正在送出`))
+  const key = message.message_id
+  const state = draft(key)
+  const kind = ASK[ask.kind]
+  const space = spaceOf()
+  if (space?.state === 'archived') return el('div', { className: 'desk-ask__done' }, el('span', {}, `${ask.question} · 还没答复，房间已归档`))
+
+  const send = el('button', { type: 'button', className: 'btn-primary', data: { key: 'send:' + key } })
+  const label = () => {
+    const body = answerText(ask, state)
+    send.disabled = !body
+    send.textContent = ask.kind === 'review' && state.text.trim() ? '按这个改' : kind.send
+  }
+  const submit = () => {
+    const body = answerText(ask, state)
+    if (!body) return
+    delete ui.answers[key]
+    post({ member_id: message.author_id, body, reply_to_message_id: key })
+  }
+  send.addEventListener('click', submit)
+  const field = words(key, kind.hint, () => {
+    // Writing without having picked anything means the user's own answer.
+    if (ask.kind === 'choice' && state.pick === null && state.text.trim()) { state.pick = OWN; mark() }
+    label()
+  }, submit)
+
+  const rows = ask.options.map((option, i) => [i, option.label, option.note, i === ask.recommended])
+  if (rows.length) rows.push([OWN, '都不合适，我自己说', '', false])
+  const radios = rows.map(([i, name, note, best]) => {
+    const input = el('input', { type: 'radio', name: 'pick:' + key, checked: state.pick === i, data: { key: `pick:${key}:${i}` }, onchange: () => { state.pick = i; mark(); label(); if (i === OWN) field.focus() } })
+    return el('label', { className: 'desk-tier' }, input, el('span', { className: 'desk-tier__text' }, el('strong', {}, name), best ? el('span', { className: 'desk-ask__best' }, '推荐') : null, note ? el('span', { className: 'desk-tier__more' }, note) : null))
+  })
+  const mark = () => radios.forEach((row, n) => { const on = rows[n][0] === state.pick; row.classList.toggle('desk-tier--on', on); row.firstChild.checked = on })
+  mark()
+  label()
+  return el('section', { className: 'desk-ask__box', 'aria-label': kind.name },
+    el('p', { className: 'desk-ask__question' }, el('span', { className: 'desk-kind desk-kind--question' }, kind.name), ask.question),
+    radios.length ? el('div', { role: 'radiogroup', 'aria-label': ask.question }, radios) : null,
+    field,
+    el('div', { className: 'desk-ask__foot' }, button('不用答了', () => act('dismissQuestion', { space_id: ui.space, message_id: key }), 'desk-link', { data: { key: 'drop:' + key } }), send))
+}
+
+// A request for permission comes like a message from the member. Turning it down is possible right here; allowing it
+// is only possible in the window of its own, which shows everything.
+export function approvalCard(ask) {
+  const { text, note, title, why } = askText(ask, nameOf(ask.member_id))
+  const author = memberOf(ask.member_id) || { member_id: ask.member_id, display_name: nameOf(ask.member_id) }
+  const state = draft(ask.ref)
+  const refuse = async () => {
+    const result = await core.refuse(ask.ref, state.text)
+    if (!result.ok) { say(errorText(result.error)); keep(ask.space_id, state.text) }
+    delete ui.answers[ask.ref]
+    render()
+  }
+  const no = button('不允许', refuse, 'btn-secondary', { data: { key: 'no:' + ask.ref } })
+  const label = () => { no.textContent = state.text.trim() ? '不允许，让它改' : '不允许' }
+  label()
+  return el('article', { className: 'msg-row msg-row--agent', data: { motion: 'ask:' + ask.ref } },
+    el('div', { className: 'msg-card msg-card--agent desk-ask' },
+      el('div', { className: 'msg-header' }, el('span', { className: 'msg-author' }, avatar(author), el('span', { className: 'author-name' }, text))),
+      note ? el('p', { className: 'desk-ask__title' }, note) : null,
+      el('p', { className: 'desk-ask__title' + (note ? ' desk-ask__title--raw' : '') }, title),
+      words(ask.ref, '不同意的话，写一句让它改做什么', label, refuse),
+      el('div', { className: 'desk-ask__foot' }, el('span', {}, why), el('span', { className: 'desk-ask__acts' }, no, button('去处理', () => core.reviewPermissions(), 'btn-primary', { data: { key: 'ask:' + ask.ref } })))))
+}

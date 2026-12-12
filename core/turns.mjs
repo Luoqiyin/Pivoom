@@ -185,9 +185,11 @@ export class Turns {
     const key = randomUUID()
     const focus = rows.find(r => r.wake)
     const inputs = rows.map(r => r.message_id)
+    const asked = this.ledger.questions.open(b.space_id,b.member_id).map(q => q.question)
     const prompt = project(this.ledger.preferences?.decorate(this.binding)??this.binding, key, {
       members: this.ledger.dispatch.roster(b.space_id),
       ...(b.space_id==='lobby'?{room_options:this.ledger.optionsFor(b.member_id)}:{}),
+      ...(asked.length?{waiting_for_user:asked}:{}),
       messages: rows.map(r => ({
         message_id: r.message_id, author: r.author_name, mode: r.mode, wake: r.wake,
         text: r.mode === 'full' ? r.body : r.body.replace(/\s+/gu, ' ').slice(0, 100),
@@ -311,6 +313,7 @@ export class Turns {
       if (result.kind === 'reply') {
         reply = randomUUID()
         this.writeMessage(reply, null, b.member_id, this.ledger.preferences?.decorate(b).display_name??b.display_name, result.reply, turn.message_id)
+        if (!stop) this.ledger.questions.take(b.space_id,b.member_id,reply,result)
         if (inputs.length) {
           for (const input of inputs) this.db.prepare('INSERT OR IGNORE INTO sources VALUES(?,?,?)')
             .run(b.space_id, reply, input)

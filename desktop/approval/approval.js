@@ -22,6 +22,8 @@ for (const key of FIELDS) $(key).addEventListener('scroll', look)
 addEventListener('resize', look)
 
 let armTimer = null
+const label = () => { $('deny').textContent = $('words').value.trim() ? '不允许，让它改' : '不允许' }
+$('words').addEventListener('input', label)
 
 function show(list) {
   const next = list[0]
@@ -34,6 +36,8 @@ function show(list) {
   for (const key of ['title', 'tool', 'impact']) $(key).textContent = layout(String(next[key] ?? '平台没有说明'))
   $('tool').textContent = KIND[next.tool] || $('tool').textContent
   $('error').textContent = ''
+  $('words').value = ''
+  label()
   $('deny').disabled = false
   armed = false
   for (const key of FIELDS) { $(key).scrollTop = 0; unseen.add(key) }
@@ -49,7 +53,7 @@ async function answer(allow) {
   armed = false
   clearTimeout(armTimer)
   $('deny').disabled = $('allow').disabled = true
-  const result = await window.approval.decide(challenge, allow)
+  const result = await window.approval.decide(challenge, allow, $('words').value)
   if (!result.ok && current === challenge) $('error').textContent = '没有确认送达，请回到主窗口看最新状态。'
 }
 

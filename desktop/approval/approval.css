@@ -6,8 +6,11 @@ h1 { margin: 0; font-size: 17px; overflow-wrap: anywhere; }
 dl { margin: 0; display: grid; grid-template-columns: 72px 1fr; gap: 8px 12px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
 dt { color: var(--soft); }
 dd { margin: 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
-#title { max-height: max(5em, calc(100vh - 330px)); }
+#title { max-height: max(5em, calc(100vh - 410px)); }
 #impact { max-height: 5em; }
+.say { display: grid; gap: 4px; color: var(--soft); font-size: 12px; }
+.say textarea { font: inherit; font-size: 14px; color: CanvasText; background: Canvas; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; resize: none; }
+.say textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .more { color: var(--warn); margin: 8px 0 0; }
 .more[hidden] { display: block; visibility: hidden; } /* keeps the buttons from jumping */
 .note { color: var(--soft); font-size: 12px; }

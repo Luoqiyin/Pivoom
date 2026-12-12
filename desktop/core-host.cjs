@@ -129,6 +129,8 @@ const CALLS = {
     if (input.mentioned_member_ids != null) body.mentioned_member_ids = names(input.mentioned_member_ids, 'mentioned_member_ids')
     return { method: 'POST', path: inSpace(input, 'messages'), body }
   },
+  // Closes a member's question without an answer.
+  dismissQuestion: (input) => ({ method: 'POST', path: inSpace(input, `messages/${encodeURIComponent(opaque(input.message_id, 'message_id'))}/dismiss`), body: {} }),
   registerTask: (input) => ({
     method: 'POST',
     path: inSpace(input, 'tasks'),
@@ -265,6 +267,9 @@ class CoreHost extends EventEmitter {
   }
 
   // Waiting requests, oldest first. Text in them comes from a platform: show it as plain text.
+  // The requests themselves, for the main process; the same object as long as a request is open.
+  get requests() { return [...this.#permissions.values()] }
+
   get permissions() {
     return [...this.#permissions.values()].map((request) => ({ ...request }))
   }

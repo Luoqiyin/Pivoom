@@ -10,7 +10,8 @@ import { Order } from './order.js'
 import { merge, readAt } from './reading.js'
 import { panels, settingsView, views } from './panels.js'
 import { sortable, topIn } from './sorter.js'
-import { UNSURE, askText, coreText, deliveryRows, errorText, inboxItems, memberProblem, memberState, pausedAttempt, routeText, timeText } from './view.js'
+import { approvalCard, questionCard } from './cards.js'
+import { UNSURE, besideText, coreText, deliveryRows, errorText, inboxItems, memberProblem, memberState, pausedAttempt, routeText, timeText } from './view.js'
 
 const core = window.desktop.core
 const ALL = { member_id: '*', display_name: '所有人' }
@@ -25,7 +26,7 @@ export const ui = {
   // older: where the next page further up starts; null when the first message is here.
   spaces: [], roster: [], members: [], messages: [], older: null, attempts: [], inbox: [],
   space: 'lobby', view: 'space', panel: null, loaded: false,
-  waiting: [], hint: '', replyTo: null, amend: null, follow: true, filter: '', open: unfolded(), source: null, rejoin: null,
+  waiting: [], hint: '', replyTo: null, amend: null, answers: {}, follow: true, filter: '', open: unfolded(), source: null, rejoin: null,
 }
 const outbox = new Outbox(window.localStorage)
 const order = new Order(window.localStorage)
@@ -587,13 +588,23 @@ function renderTop() {
 const ACTION = { stop_now: '立刻停', stop_checkpoint: '做到检查点再停', amend: '改要求', settle: '看过了，不等了', go_on: '接着做' }
 
 // Going on with something stopped is a new message that quotes it, sent by the user like any other.
-function goOn({ member_id, message_id, next }) {
-  const direct = spaceOf()?.kind === 'direct'
-  outbox.add({ space_id: ui.space, client_request_id: generateClientRequestId(), body: `${direct ? '' : `@${nameOf(member_id)} `}接着做${next ? '：' + next : '上面这件'}`, mentioned_member_ids: direct ? [] : [member_id], reply_to_message_id: message_id })
-  ui.follow = true
+// Words that could not be sent go back where the user can see them.
+export function keep(space_id, words) {
+  if (!words.trim()) return
+  if (space_id !== ui.space) return say(`没有送出：${words}`)
+  $('input').value = [$('input').value, words].filter(Boolean).join('\n')
+  edited()
+}
+
+// Says something to one member, as the user.
+export function post({ space_id = ui.space, member_id, body, reply_to_message_id = null }) {
+  const direct = spaceOf(space_id)?.kind === 'direct'
+  outbox.add({ space_id, client_request_id: generateClientRequestId(), body: `${direct ? '' : `@${nameOf(member_id)} `}${body}`, mentioned_member_ids: direct ? [] : [member_id], reply_to_message_id })
+  if (space_id === ui.space) ui.follow = true
   render()
   flush()
 }
+const goOn = ({ member_id, message_id, next }) => post({ member_id, body: `接着做${next ? '：' + next : '上面这件'}`, reply_to_message_id: message_id })
 
 function progress(row) {
   const sent = outbox.items.some((entry) => entry.reply_to_message_id === row.message_id)
@@ -651,25 +662,14 @@ function messageRow(message) {
         el('span', { className: 'msg-meta-right' }, timeText(message.created_at))),
       quoted ? el('button', { type: 'button', className: 'msg-quote', data: { key: 'q:' + message.message_id }, onclick: () => jump(quoted.message_id) }, el('span', { className: 'msg-quote__author' }, nameOf(quoted.author_id)), el('span', { className: 'msg-quote__text' }, quoted.body)) : null,
       further ? el('button', { type: 'button', className: 'msg-quote', data: { key: 'q:' + message.message_id }, onclick: () => jump(message.reply_to_message_id) }, el('span', { className: 'msg-quote__text' }, '引用了更早的一条，点这里去看')) : null,
-      el('p', { className: 'msg-body' }, bodyNodes(message))),
+      el('p', { className: 'msg-body' }, bodyNodes(message)),
+      message.ask ? questionCard(message, { jump, sending: outbox.items.some((entry) => !entry.error && entry.reply_to_message_id === message.message_id) }) : null),
     deliveryRows(message, { ...ui, nameOf, human: ui.human.member_id, outside: outsiders().map((member) => member.member_id), offline: ui.link !== 'ready' }).map(progress),
     opened.length ? el('div', { className: 'desk-attempt' }, el('span', {}, '从这里开了房间'), opened.map((room) => button(titleOf(room), () => openSpace(room.space_id), 'desk-link', { data: { key: `o:${message.message_id}:${room.space_id}` } }))) : null,
     el('div', { className: 'desk-tools' },
       spaceOf()?.state === 'archived' ? null : button('引用', () => { ui.replyTo = message.message_id; saveDraft(); renderComposer(); $('input').focus() }, 'desk-link', { data: { key: 'r:' + message.message_id } }),
       button('开房间', () => { ui.source = message; openView('newRoom') }, 'desk-link', { data: { key: 'n:' + message.message_id } }),
       button('依据', () => openPanel('message', message.message_id), 'desk-link', { data: { key: 'e:' + message.message_id } })))
-}
-
-// A request for permission comes like a message from the member. The answer is given in a window of its own.
-function askRow(ask, i) {
-  const { text, note, title, why } = askText(ask, nameOf(ask.member_id))
-  const author = memberOf(ask.member_id) || { member_id: ask.member_id, display_name: nameOf(ask.member_id) }
-  return el('article', { className: 'msg-row msg-row--agent', data: { motion: `ask:${ask.attempt_id}:${ask.title}:${i}` } },
-    el('div', { className: 'msg-card msg-card--agent desk-ask' },
-      el('div', { className: 'msg-header' }, el('span', { className: 'msg-author' }, avatar(author), el('span', { className: 'author-name' }, text))),
-      note ? el('p', { className: 'desk-ask__title' }, note) : null,
-      el('p', { className: 'desk-ask__title' + (note ? ' desk-ask__title--raw' : '') }, title),
-      el('div', { className: 'desk-ask__foot' }, el('span', {}, why), button('去处理', () => core.reviewPermissions(), 'btn-primary', { data: { key: `ask:${ask.attempt_id}:${i}` } }))))
 }
 
 function pendingRow(entry) {
@@ -695,17 +695,24 @@ function emptyRow() {
   return el('div', { className: 'desk-empty' }, el('p', {}, '这里是大厅，你和成员都在这里说话。先接入一位成员，就能聊起来。'), has('connectMember') ? button('接入成员', () => openView('connect'), 'btn-primary') : null)
 }
 
+let composing = false
+let late = false
+$('rows').addEventListener('compositionstart', () => { composing = true })
+$('rows').addEventListener('compositionend', () => { composing = false; if (late) { late = false; setTimeout(renderStream) } })
+
 let drawn = null // the space on screen; its first drawing never moves
 const met = new Set()
 
 // At the newest message the column rises to make room; while reading further up nothing on screen moves.
 function renderStream() {
+  // Drawing anew would break off a word still being composed.
+  if (composing) { late = true; return }
   const stream = $('stream')
   const top = stream.scrollTop
   const still = quiet || !ui.loaded || drawn !== ui.space
   drawn = ui.loaded ? ui.space : null
   const waiting = outbox.items.filter((entry) => entry.space_id === ui.space && !ui.messages.some((message) => message.client_request_id === entry.client_request_id))
-  const rows = [...ui.messages.flatMap((message) => (message.message_id === line ? [el('div', { className: 'desk-line', role: 'separator', data: { motion: 'line' } }, '以下是未读'), messageRow(message)] : [messageRow(message)])), ...waiting.map(pendingRow), ...(ui.loaded ? ui.waiting.filter((ask) => ask.space_id === ui.space) : []).map(askRow)]
+  const rows = [...ui.messages.flatMap((message) => (message.message_id === line ? [el('div', { className: 'desk-line', role: 'separator', data: { motion: 'line' } }, '以下是未读'), messageRow(message)] : [messageRow(message)])), ...waiting.map(pendingRow), ...(ui.loaded ? ui.waiting.filter((ask) => ask.space_id === ui.space) : []).map(approvalCard)]
   const places = new Map(rows.map((row) => [row.dataset.motion, row]))
   const kept = [...$('rows').children].filter((row) => row.dataset.motion !== 'line' && places.has(row.dataset.motion))
   const anchor = ui.follow ? kept.at(-1) : kept.find((row) => row.offsetTop + row.offsetHeight > top)
@@ -958,6 +965,11 @@ document.addEventListener('keydown', (event) => {
 core.onState((state) => { setCore(state); render(); if (state.status === 'ready') { load(); flush() } })
 core.onEvent((event) => { if (event.type !== 'draining') load() })
 core.onWaiting(() => load())
+core.onWords?.((said) => {
+  if (said.delivered) return post({ space_id: said.space_id, member_id: said.member_id, body: besideText(said) })
+  // Nothing is known to have been decided, so nothing is said either.
+  keep(said.space_id, said.words)
+})
 readDraft()
 placeRail()
 setCore(await core.getState() || ui.core, true)

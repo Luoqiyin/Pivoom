@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { openHost } from './host.mjs'
 import { decide } from './permissions.mjs'
+import { question } from './questions.mjs'
 
 async function until(check) {
   for (let i=0;i<150;i++) {
@@ -34,9 +35,9 @@ async function fixture(t, routing = [], ids = ['a','b'], tweak = b => b, load) {
       const attempt = JSON.parse(text.split('\n').find(x=>x.startsWith('{"attempt"'))).attempt
       const input = JSON.parse(text.split('\n').at(-1).slice('用户正文 '.length))
       return new Promise(resolve => calls.push({ binding, cb, input, attempt,
-        finish(reply='',mentions=[]) {
+        finish(reply='',mentions=[],extra={}) {
           cb.update({sessionUpdate:'agent_message_chunk',content:{type:'text',text:JSON.stringify({
-            attempt, kind:reply?'reply':'silence', reply, mentioned_member_ids:mentions,
+            attempt, kind:reply?'reply':'silence', reply, mentioned_member_ids:mentions, ...extra,
           })}})
           resolve({stopReason:'end_turn'})
         },
@@ -416,4 +417,62 @@ test('Codex permission selection comes from the trusted command and expires on a
   assert.equal((await f.view()).attempts[0].approval_reason,null)
   await f.restart()
   assert.equal((await f.view()).attempts[0].reason,'outcome_unconfirmed')
+})
+
+const trip = { kind:'choice', question:'周六  去哪\u200b？', options:[{label:'海边',note:'远一点'},'爬山'], recommended:0 }
+
+test('a question stays with the user until answered by a quoted message, dismissed or settled by the member',async t=>{
+  const f = await fixture(t,[],['a'])
+  const matters = async()=> (await f.req('/../attention')).items.filter(i=>i.kind==='question')
+  const turn = async(body,extra,quote) => {
+    const n = f.calls.length
+    const sent = (await f.req('/lobby/messages',{body,mentioned_member_ids:['a'],client_request_id:randomUUID(),...(quote?{reply_to_message_id:quote}:{})})).message
+    await until(()=>f.calls.length===n+1)
+    const call = f.calls[n]
+    call.finish('答 '+body,[],extra)
+    await until(async()=> (await f.snapshot()).some(m=>m.body==='答 '+body))
+    return { sent, call, reply:(await f.snapshot()).find(m=>m.body==='答 '+body) }
+  }
+  const { reply } = await turn('一',{ask:trip})
+  assert.deepEqual(reply.ask,{kind:'choice',question:'周六 去哪？',options:[{label:'海边',note:'远一点'},{label:'爬山',note:''}],
+    recommended:0,state:'open',answer_message_id:null})
+  const [item] = await matters()
+  assert.deepEqual([item.reason,item.question,item.message_id,item.member_id],['choice','周六 去哪？',reply.message_id,'a'])
+  await f.restart()
+  assert.equal((await matters()).length,1)
+
+  // Words without a quote leave it open, and the member is reminded. The same question is not opened twice.
+  const again = await turn('二',{ask:trip})
+  assert.deepEqual(again.call.input.waiting_for_user,['周六 去哪？'])
+  assert.equal(again.reply.ask,undefined)
+  assert.equal((await matters()).length,1)
+  const answered = await turn('就按「海边」来',{ask:{kind:'review',question:'路线行吗'}},reply.message_id)
+  assert.equal(answered.call.input.waiting_for_user,undefined)
+  const old = (await f.snapshot()).find(m=>m.message_id===reply.message_id)
+  assert.deepEqual([old.ask.state,old.ask.answer_message_id],['answered',answered.sent.message_id])
+  assert.deepEqual((await matters()).map(i=>i.reason),['review'])
+  await turn('三',{ask_done:true})
+  assert.equal((await matters()).length,0)
+
+  const last = await turn('四',{ask:{kind:'question',question:'几个人'}})
+  const calls = f.calls.length
+  const path = '/lobby/messages/'+last.reply.message_id+'/dismiss'
+  assert.equal((await f.req(path,{})).message.ask.state,'dismissed')
+  assert.equal((await f.req(path,{})).message.ask.state,'dismissed')
+  await assert.rejects(f.req('/lobby/messages/'+last.sent.message_id+'/dismiss',{}),/not_found/)
+  await sleep(150)
+  assert.equal(f.calls.length,calls)
+  assert.equal((await matters()).length,0)
+})
+
+test('what cannot be shown as it is never becomes a question',()=>{
+  assert.equal(question({...trip,options:['一']}),null)
+  assert.equal(question({...trip,options:['同','同']}),null)
+  assert.equal(question({...trip,options:['a','b','c','d','e','f','g']}),null)
+  assert.equal(question({...trip,options:['a','password: x']}),null)
+  assert.equal(question({...trip,question:' '}),null)
+  assert.equal(question({...trip,kind:'approve'}),null)
+  assert.equal(question({...trip,recommended:5}).recommended,null)
+  assert.deepEqual(question({kind:'review',question:'看看',options:['a']}).options,[])
+  for (const value of [null,[],'x',1]) assert.equal(question(value),null)
 })

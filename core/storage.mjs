@@ -116,7 +116,7 @@ function initialize(db, legacyPath) {
         seed(db, document)
       })
     } else {
-      if (![1, 2, 3, 4, 5, 6, 7, 8, 9].includes(version) || db.prepare('PRAGMA application_id').get().application_id !== 1347833165) {
+      if (![1, 2, 3, 4, 5, 6, 7, 8, 9, 10].includes(version) || db.prepare('PRAGMA application_id').get().application_id !== 1347833165) {
         throw Error('unsupported_schema')
       }
       if (document !== undefined && db.prepare('SELECT source_hash FROM imports').get()?.source_hash !== digest(document)) {
@@ -166,6 +166,16 @@ function initialize(db, legacyPath) {
       ) STRICT;
       INSERT OR IGNORE INTO room_revisions SELECT space_id,revision FROM spaces WHERE kind='room';
       PRAGMA user_version=9;
+    `))
+    if (version < 10) atomic(db, () => db.exec(`
+      CREATE TABLE IF NOT EXISTS questions (
+        space_id TEXT NOT NULL, message_id TEXT NOT NULL, member_id TEXT NOT NULL REFERENCES members,
+        asked TEXT NOT NULL CHECK(json_valid(asked)),
+        state TEXT NOT NULL CHECK(state IN ('open','answered','dismissed','settled')),
+        answer_message_id TEXT, created_at TEXT NOT NULL, closed_at TEXT,
+        PRIMARY KEY(space_id,message_id), FOREIGN KEY(space_id,message_id) REFERENCES messages
+      ) STRICT;
+      PRAGMA user_version=10;
     `))
     if (db.prepare('PRAGMA quick_check').get().quick_check !== 'ok' ||
         db.prepare('PRAGMA foreign_key_check').get()) throw Error('damaged')

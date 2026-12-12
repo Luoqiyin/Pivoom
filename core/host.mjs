@@ -176,6 +176,12 @@ export async function openHost({ data_dir, legacy_path, agy, bindings, routing, 
         native.schedule()
         return json(res,200,result)
       }
+      const closed=/^\/api\/v2\/spaces\/([\w-]{1,100})\/messages\/([\w-]{1,100})\/dismiss$/.exec(url)
+      if (closed) {
+        const {message,space}=ledger.dismiss(closed[1],closed[2])
+        changed(space,'question')
+        return json(res,200,{message})
+      }
       if (url === prefix + '/spaces') {
         const { space, created } = ledger.direct(input)
         if (created) stream.changed(space, 'created')

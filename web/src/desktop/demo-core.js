@@ -29,15 +29,16 @@ const spaces = [
 let seq = 100
 const next = (prefix) => `${prefix}${++seq}`
 const say = (space_id, author_id, body, minutes, extra = {}) => ({ space_id, message_id: next('m'), author_id, author_name: members.find((entry) => entry.member_id === author_id)?.display_name || '我', body, created_at: ago(minutes), reply_to_message_id: null, mentioned_member_ids: [], deliveries: [], status: author_id === HUMAN ? 'posted' : 'native_reply', ...extra })
+const asking = (kind, question, options = [], recommended = null) => ({ ask: { kind, question, options: options.map(([label, note = '']) => ({ label, note })), recommended, state: 'open', answer_message_id: null } })
 const messages = [
   say('lobby', HUMAN, '周末想出去走走，别太远，两天来回。有什么主意？', 38, { deliveries: [{ member_id: 'mem_claude', mode: 'summary', wake: 'conversation', state: 'replied', attempt_id: 'x1' }, { member_id: 'mem_gpt', mode: 'summary', wake: 'conversation', state: 'legitimate_silence', attempt_id: 'x0' }, { member_id: 'mem_gemini', mode: 'summary', wake: null, state: 'included', attempt_id: null }] }),
   say('lobby', 'mem_claude', '可以看看山里的小镇，车程两小时以内的有三处。我开了个房间「周末去哪玩」，路线和花费放那里比。', 36),
   say('lobby', 'mem_gemini', '我补一句：周日下午有雨，行程最好把户外的排在周六。', 35),
-  say('room_trip', 'mem_claude', '三处都列好了，住一晚的花费差不多，差别主要在路上的时间。', 30),
+  say('room_trip', 'mem_claude', '三处都列好了，住一晚的花费差不多，差别主要在路上的时间。', 30, asking('choice', '去哪一处？', [['溪口镇', '最近，一小时二十分，周六人多'], ['云上村', '风景最好，山路要开两小时'], ['老码头', '吃的多，住宿贵一点']], 0)),
   say('room_trip', HUMAN, '@Gemini 把每处适合拍照的地方也标一下', 4, { mentioned_member_ids: ['mem_gemini'], deliveries: [{ member_id: 'mem_gemini', mode: 'full', wake: 'mention', state: 'running', attempt_id: 'x2' }, { member_id: 'mem_claude', mode: 'summary', wake: null, state: 'queued', attempt_id: null }] }),
-  say('room_notes', 'mem_gpt', '重复的笔记有十一条，我先按主题并成四组，原来的都留着。', 22),
+  say('room_notes', 'mem_gpt', '重复的笔记有十一条，我先按主题并成四组，原来的都留着。', 22, asking('review', '四组这样分行不行？')),
   say('room_inner', 'mem_gpt', '前半份我来校，后半份你来。', 50),
-  say('direct_claude', 'mem_claude', '你昨天说的那本书我看完目录了，想聊的时候叫我。', 90),
+  say('direct_claude', 'mem_claude', '你昨天说的那本书我看完目录了，想聊的时候叫我。', 90, asking('question', '那本书你打算读到哪一章为止？')),
 ]
 spaces[1].source = { space_id: 'lobby', message_id: messages[0].message_id }
 for (const entry of spaces.slice(0, 2)) entry.read = messages.findLast((message) => message.space_id === entry.space_id).message_id
@@ -57,11 +58,11 @@ let inbox = [
 const defaults = { autonomy: { unattended_proactive_enabled: false, quiet_hours: null, hard_cap_percent: 90, budget_mode: 'pace', budget_floor_percent: 5, stale_minutes: 15, idle_first_minutes: 10, idle_max_minutes: 240 }, notify: { desktop: true, rooms: 'dot', member_rooms: false }, names: { human: '我', members: {} }, app: { open_at_login: false, close_to_tray: true } }
 const settings = copy(defaults)
 
-const listeners = { state: new Set(), event: new Set(), waiting: new Set() }
+const listeners = { state: new Set(), event: new Set(), waiting: new Set(), words: new Set() }
 const subscribe = (kind) => (fn) => { listeners[kind].add(fn); return () => listeners[kind].delete(fn) }
 const tell = (kind, payload) => listeners[kind].forEach((fn) => fn(payload))
 const changed = (space_id) => { const at = find(spaces, 'space_id', space_id); if (at) at.revision += 1; tell('event', { type: 'space.changed', space_id }) }
-const waiting = () => inbox.filter((item) => item.kind === 'approval').map(({ attempt_id, member_id, space_id }) => ({ attempt_id, member_id, space_id, tool: 'create', note: '把刚才聊的整理成一份笔记', title: 'File 读书笔记.md' }))
+const waiting = () => inbox.filter((item) => item.kind === 'approval').map(({ item_id: ref, attempt_id, member_id, space_id }) => ({ ref, attempt_id, member_id, space_id, tool: 'create', note: '把刚才聊的整理成一份笔记', title: 'File 读书笔记.md' }))
 const find = (list, key, id) => list.find((entry) => entry[key] === id)
 let state = { status: 'ready' }
 let failNext = false
@@ -157,9 +158,22 @@ const core = {
     if (here.state === 'archived') return fail('space_archived')
     const message = say(space_id, HUMAN, body, 0, { client_request_id, mentioned_member_ids, reply_to_message_id })
     messages.push(message)
+    const asked = messages.find((entry) => entry.message_id === reply_to_message_id)?.ask
+    if (asked?.state === 'open') Object.assign(asked, { state: 'answered', answer_message_id: message.message_id })
     route(message, here)
     changed(space_id)
     return ok({ message, deduplicated: false })
+  },
+  dismissQuestion: async ({ space_id, message_id }) => { const message = messages.find((entry) => entry.message_id === message_id); message.ask.state = 'dismissed'; changed(space_id); return ok({ message }) },
+  onWords: subscribe('words'),
+  refuse: async (ref, words) => {
+    const item = inbox.find((entry) => entry.item_id === ref)
+    if (!item) return fail('request_closed')
+    inbox = inbox.filter((entry) => entry !== item)
+    tell('waiting', waiting())
+    changed(item.space_id)
+    if (words.trim()) tell('words', { space_id: item.space_id, member_id: item.member_id, refused: true, delivered: true, words: words.trim() })
+    return ok()
   },
   control: async ({ attempt_id, action, text }) => {
     const entry = find(attempts, 'attempt_id', attempt_id)
@@ -183,7 +197,7 @@ const core = {
     changed()
     return ok({ tier })
   },
-  listInbox: async () => ok({ items: inbox }),
+  listInbox: async () => ok({ items: [...inbox, ...messages.filter((message) => message.ask?.state === 'open').map(({ message_id, space_id, author_id, created_at, ask }) => ({ item_id: 'q' + message_id, kind: 'question', reason: ask.kind, question: ask.question, space_id, member_id: author_id, attempt_id: null, message_id, created_at }))] }),
   createRoom: async ({ client_request_id, title, summary, visibility, member_ids, source = null }) => {
     let made = find(spaces, 'request', client_request_id)
     if (!made) spaces.push(made = space(next('room_'), 'room', title, { request: client_request_id, summary, visibility, member_ids, quiet: visibility === 'members', source }))

@@ -6,7 +6,8 @@ const fs = require('node:fs')
 const path = require('node:path')
 
 module.exports = async function memberSteps({ win, approval, connecting, dialog, outDir }) {
-  const run = (target, code) => target.webContents.executeJavaScript(code)
+  // A window may close by itself on the very click that was asked of it; what comes next shows whether it took effect.
+  const run = (target, code) => target.webContents.executeJavaScript(code).catch((error) => { if (!/disposed|destroyed/.test(String(error)) || target === win) throw error })
   const until = async (target, code, what) => {
     for (let i = 0; i < 100; i += 1) {
       const window = target()
@@ -82,7 +83,7 @@ module.exports = async function memberSteps({ win, approval, connecting, dialog,
   for (const [allow, expected] of [[false, '没有执行'], [true, '已经执行']]) {
     await type('@青竹 需要批准的事')
     await until(approval, `document.getElementById('title').textContent.includes('<b>')`, 'approval window')
-    await until(page, `(() => { const card = document.querySelector('#rows .desk-ask'); return card && card.textContent.includes('青竹') && card.textContent.includes('等你批准') && card.textContent.includes('<b>') && !card.querySelector('b') && [...card.querySelectorAll('button')].map((b) => b.textContent).join() === '去处理' })()`, 'card in the conversation, as plain text')
+    await until(page, `(() => { const card = document.querySelector('#rows .desk-ask'); return card && card.textContent.includes('青竹') && card.textContent.includes('等你批准') && card.textContent.includes('<b>') && !card.querySelector('b') && [...card.querySelectorAll('button')].map((b) => b.textContent).join() === '不允许,去处理' })()`, 'card in the conversation, as plain text')
     if (allow) await shot(win, 'member-asks.png')
     report.allowArmedAtOnce = await run(approval(), `!document.getElementById('allow').disabled`)
     if (allow) await until(approval, `!document.getElementById('allow').disabled`, 'allow armed')
@@ -94,6 +95,38 @@ module.exports = async function memberSteps({ win, approval, connecting, dialog,
     await free()
   }
   report.approval = 'deny and allow both reached the agent'
+
+  // Turned down in the conversation, then in the window, each with a word on what to do instead.
+  await type('@青竹 需要批准的第三件')
+  await until(page, `(() => { const f = document.querySelector('#rows .desk-ask textarea'); if (!f) return false; f.value = '先备份'; f.dispatchEvent(new Event('input')); return true })()`, 'words in the card')
+  await shot(win, 'member-asks-words.png')
+  await click('不允许，让它改')
+  await last('收到：@青竹 刚才那个操作我没同意。先备份')
+  await free()
+  await type('@青竹 需要批准的第四件')
+  await until(approval, `(() => { const f = document.getElementById('words'); if (!document.getElementById('title').textContent.includes('<b>')) return false; f.value = '换个文件'; f.dispatchEvent(new Event('input')); return document.getElementById('deny').textContent === '不允许，让它改' })()`, 'words in the window')
+  await shot(approval(), 'approval-words.png')
+  await run(approval(), `document.getElementById('deny').click()`)
+  await last('收到：@青竹 刚才那个操作我没同意。换个文件')
+  await free()
+  report.turnedDown = 'twice with words; nothing was executed: ' + await run(win, `[...document.querySelectorAll('.msg-row--agent')].filter((n) => n.textContent.includes('已经执行')).length === 1`)
+
+  // Left to the user: picked with a word added, then answered in the user's own words.
+  await type('@青竹 有件事拿不准')
+  await until(page, `(() => { const box = document.querySelector('.desk-ask__box'); return box && box.textContent.includes('走<b>哪条</b>路？') && !box.querySelector('b') })()`, 'question as plain text')
+  await free()
+  report.askedInInbox = await run(win, `window.desktop.core.listInbox().then((r) => r.data.items.map((item) => item.kind + ' ' + item.reason))`)
+  await run(win, `(() => { document.querySelectorAll('.desk-ask__box input')[1].click(); const f = document.querySelector('.desk-ask__box textarea'); f.value = '迟点走也行'; f.dispatchEvent(new Event('input')) })()`)
+  await shot(win, 'member-question.png')
+  await click('就这么定')
+  await last('收到：@青竹 就按「小路」来。迟点走也行')
+  await until(page, `document.querySelector('.desk-ask__done')?.textContent.includes('你已经答复')`, 'question closed')
+  await free()
+  await type('@青竹 看看成果')
+  await click('可以，就这样')
+  await last('收到：@青竹 可以，就这样。')
+  await free()
+  report.questions = 'picked with a word added; a result accepted; both closed'
 
   // A long command: "allow" stays off until it has been scrolled to the end, then works.
   await type('@青竹 需要批准的长命令')
@@ -119,7 +152,7 @@ module.exports = async function memberSteps({ win, approval, connecting, dialog,
   await run(win, `document.querySelector('[data-key="tier:observe"]').click()`)
   await until(page, `document.querySelector('.desk-tier--on')?.textContent.startsWith('观察')`, 'observe in force')
   await type('@青竹 还是需要批准的事')
-  await until(page, `[...document.querySelectorAll('.msg-row--agent')].filter((n) => n.textContent.includes('没有执行')).length === 3`, 'refused without asking')
+  await until(page, `[...document.querySelectorAll('.msg-row--agent')].filter((n) => n.textContent.includes('没有执行')).length === 5`, 'refused without asking')
   report.observe = 'refused without asking the user'
   // Reading older messages: new ones are counted and never move the page.
   await free()

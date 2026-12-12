@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { TIERS, askText, attemptView, coreText, deliveryDetail, deliveryRows, errorText, inboxItems, madeBy, memberProblem, memberState, pausedAttempt, platformState, quotaText, routeText, timeText, nativeText } from './view.js'
+import { OWN, TIERS, answerText, askText, besideText, attemptView, coreText, deliveryDetail, deliveryRows, errorText, inboxItems, madeBy, memberProblem, memberState, pausedAttempt, platformState, quotaText, routeText, timeText, nativeText } from './view.js'
 
 const base = { state: 'running', control: null, amendment_state: null, checkpoint: null }
 const a = { member_id: 'a', display_name: '深白', state: 'ready' }
@@ -185,4 +185,19 @@ test('a disconnected member is not called broken, and who opened a room is told'
   assert.match(memberProblem(there), /说过的话都还在/)
   assert.equal(madeBy({ created_by: 'a' }, 'me', nameOf), '深白 开的')
   assert.equal(madeBy({ created_by: 'me' }, 'me', nameOf), '你开的')
+})
+
+test('an answer says in full what was decided, and nothing is sent without one', () => {
+  const choice = { kind: 'choice', question: '去哪', options: [{ label: '海边', note: '' }, { label: '爬山', note: '' }] }
+  assert.equal(answerText(choice, { pick: null, text: ' ' }), '')
+  assert.equal(answerText(choice, { pick: OWN, text: '' }), '')
+  assert.equal(answerText(choice, { pick: OWN, text: ' 在家 ' }), '在家')
+  assert.equal(answerText(choice, { pick: 1, text: '' }), '就按「爬山」来。')
+  assert.equal(answerText(choice, { pick: 0, text: '早点走' }), '就按「海边」来。早点走')
+  assert.equal(answerText({ kind: 'review', options: [] }, { pick: null, text: '' }), '可以，就这样。')
+  assert.equal(answerText({ kind: 'question', options: [] }, { pick: null, text: '' }), '')
+  assert.match(besideText({ refused: true, words: '先备份' }), /没同意。先备份/)
+  assert.equal(besideText({ refused: false, words: '先备份' }), '先备份')
+  const [item] = inboxItems([{ item_id: 'q', kind: 'question', reason: 'choice', question: '去哪', space_id: 's', member_id: 'a', message_id: 'm' }], nameOf)
+  assert.deepEqual([item.title, item.why, item.actions], ['深白 要你定一件事', '去哪', ['open']])
 })

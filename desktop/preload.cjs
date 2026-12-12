@@ -33,11 +33,16 @@ contextBridge.exposeInMainWorld('desktop', Object.freeze({
     updateSettings: call('updateSettings'),
     openDirect: call('openDirect'),
     postMessage: call('postMessage'),
+    dismissQuestion: call('dismissQuestion'),
     registerTask: call('registerTask'),
     native: call('native'),
     // stop_now | stop_checkpoint | amend | resume | settle. Resolves to { ok, data } or { ok: false, error }.
     control: (input) => ipcRenderer.invoke('core:control', input),
-    // Only opens the shell's own windows; the page can neither answer a request nor change a member's permissions.
+    // The page can turn a request down, with a word on what to do instead. It can neither allow one nor change a
+    // member's permissions: for that it only opens the shell's own windows.
+    refuse: (ref, words) => ipcRenderer.invoke('core:refuse', ref, words),
+    // What the user wrote beside a decision, to be posted by the page like any other message.
+    onWords: subscribe('core:words'),
     reviewPermissions: () => ipcRenderer.invoke('core:review-permissions'),
     askTier: (input) => ipcRenderer.invoke('core:ask-tier', input),
     // These open a window or a dialog of the shell; nothing happens until the user confirms there.
