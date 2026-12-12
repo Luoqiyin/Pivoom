@@ -274,7 +274,7 @@ async function selftest() {
   for (let i = 0; i < 100 && core.state.status === 'connecting'; i += 1) await new Promise((resolve) => setTimeout(resolve, 100))
   report.core = core.state
   // Goes through the real preload and IPC; with test/fake-core.mjs the core behind it is synthetic.
-  report.coreBridge = await win.webContents.executeJavaScript("(async () => { const c = window.desktop.core; const spaces = await c.listSpaces(); const bad = await c.snapshot({ space_id: '../health' }); let direct = 'reached'; try { await fetch('http://127.0.0.1:9/') } catch { direct = 'blocked' } return { state: await c.getState(), spaces: spaces.ok ? spaces.data.spaces.length : spaces.error, badInput: bad.error, api: Object.keys(c), directFetch: direct } })()")
+  report.coreBridge = await win.webContents.executeJavaScript("(async () => { const c = window.desktop.core; const spaces = await c.listSpaces(); const bad = await c.snapshot({ space_id: '../health' }); const saved = await c.saveLocalMessage({ space_id: 'lobby', client_request_id: 'selftest-1', body: 'selftest' }); const snap = await c.snapshot({ space_id: 'lobby' }); let direct = 'reached'; try { await fetch('http://127.0.0.1:9/') } catch { direct = 'blocked' } return { state: await c.getState(), spaces: spaces.ok ? spaces.data.spaces.length : spaces.error, badInput: bad.error, saved: saved.ok ? (saved.data.deduplicated ? 'deduplicated' : 'created') : saved.error, savedCount: snap.ok ? snap.data.messages.filter((m) => m.client_request_id === 'selftest-1').length : snap.error, api: Object.keys(c), directFetch: direct } })()")
   // Working set of all app processes (KB), as reported by Electron.
   const metrics = app.getAppMetrics()
   report.memory = {
