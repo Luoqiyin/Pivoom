@@ -116,7 +116,7 @@ function initialize(db, legacyPath) {
         seed(db, document)
       })
     } else {
-      if (![1, 2, 3].includes(version) || db.prepare('PRAGMA application_id').get().application_id !== 1347833165) {
+      if (![1, 2, 3, 4].includes(version) || db.prepare('PRAGMA application_id').get().application_id !== 1347833165) {
         throw Error('unsupported_schema')
       }
       if (document !== undefined && db.prepare('SELECT source_hash FROM imports').get()?.source_hash !== digest(document)) {
@@ -128,6 +128,19 @@ function initialize(db, legacyPath) {
       ALTER TABLE native_bindings ADD COLUMN highest INTEGER NOT NULL DEFAULT 0 CHECK(highest IN (0,1));
       ALTER TABLE native_bindings ADD COLUMN runtime_hash TEXT;
       PRAGMA user_version=3;
+    `))
+    if (version < 4) atomic(db, () => db.exec(`
+      ALTER TABLE native_turns ADD COLUMN reason TEXT;
+      UPDATE native_turns SET reason=CASE state
+        WHEN 'unknown_outcome' THEN 'outcome_unconfirmed'
+        WHEN 'withheld' THEN coalesce((
+          SELECT json_extract(r.detail,'$.reason') FROM receipts r
+          WHERE r.space_id=native_turns.space_id AND r.subject_id=native_turns.attempt_id
+            AND r.kind='turn.withheld' AND json_extract(r.detail,'$.reason')
+              IN ('mixed','completed_before_cancel','no_outward_answer')
+          ORDER BY r.seq DESC LIMIT 1), 'no_outward_answer') END
+        WHERE state IN ('unknown_outcome','withheld');
+      PRAGMA user_version=4;
     `))
     if (db.prepare('PRAGMA quick_check').get().quick_check !== 'ok' ||
         db.prepare('PRAGMA foreign_key_check').get()) throw Error('damaged')

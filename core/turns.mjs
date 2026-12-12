@@ -15,7 +15,10 @@ export function validateBinding(b) {
       !['chat','work','existing'].includes(b.purpose) || !['cli','desktop'].includes(b.domain) ||
       !positive(b.binding_rev) || !positive(b.policy_rev) || !validId(b.session_ref) ||
       ![b.executable,b.cwd].every(s => typeof s === 'string' && isAbsolute(s)) ||
-      b.exclusive !== true || !(Date.parse(b.expires_at) > Date.now())) throw new CoreError('invalid_binding', 400)
+      b.exclusive !== true || typeof b.expires_at !== 'string' || !Number.isFinite(Date.parse(b.expires_at))) {
+    throw new CoreError('invalid_binding', 400)
+  }
+  if (Date.parse(b.expires_at) <= Date.now()) throw new CoreError('expired', 400)
 }
 
 export class Turns {
@@ -23,6 +26,13 @@ export class Turns {
     this.db = ledger.db
     this.ledger = ledger
     this.binding = binding
+  }
+
+  // The exclusive owner has just started. Even a rejected replacement binding
+  // must not leave the previous process's interrupted turn marked as running.
+  recoverInterrupted() {
+    this.db.prepare(`UPDATE native_turns SET state='unknown_outcome',reason='interrupted'
+      WHERE state IN ('submitted','running')`).run()
   }
 
   install() {
@@ -73,7 +83,6 @@ export class Turns {
           { binding_rev: b.binding_rev, policy_rev: b.policy_rev, purpose: b.purpose })
       }
       this.check()
-      db.prepare(`UPDATE native_turns SET state='unknown_outcome' WHERE state IN ('submitted','running')`).run()
     })
   }
 
@@ -98,7 +107,7 @@ export class Turns {
 
   view(space) {
     this.ledger.space(space)
-    return this.db.prepare(`SELECT attempt_id,message_id,member_id,space_id,state,control,reply_message_id,
+    return this.db.prepare(`SELECT attempt_id,message_id,member_id,space_id,state,reason,control,reply_message_id,
       checkpoint,binding_rev,created_at,amendment_state,usage FROM native_turns t WHERE space_id=? AND
       EXISTS(SELECT 1 FROM readers r WHERE r.space_id=t.space_id AND r.message_id=t.message_id AND r.member_id=?)
       ORDER BY rowid DESC`).all(space, operator).map(item => ({
@@ -159,8 +168,27 @@ export class Turns {
   state(id, state, detail = {}) {
     atomic(this.db, () => {
       const turn = this.get(id)
-      this.db.prepare('UPDATE native_turns SET state=? WHERE attempt_id=?').run(state, id)
+      this.db.prepare('UPDATE native_turns SET state=?,reason=? WHERE attempt_id=?').run(state, detail.reason ?? null, id)
       record(this.db, turn.space_id, 'turn.' + state, id, detail)
+      this.bump()
+    })
+  }
+
+  // Local acknowledgement only. It does not need a live platform grant and
+  // cannot enable a replacement binding, clear a pause or publish anything.
+  settle(id) {
+    atomic(this.db, () => {
+      const turn = this.pending()
+      const b = this.binding
+      if (!turn || turn.attempt_id !== id || turn.member_id !== b.member_id || turn.space_id !== b.space_id ||
+          turn.reply_message_id || !this.view(b.space_id).some(item => item.attempt_id === id)) {
+        throw new CoreError('not_active', 409)
+      }
+      this.ledger.space(b.space_id, true)
+      this.db.prepare("UPDATE native_turns SET state='settled',reason='operator_settled' WHERE attempt_id=?").run(id)
+      record(this.db, b.space_id, 'turn.settled', id, {
+        actor: operator, binding_rev: turn.binding_rev, reason: 'operator_settled', previous_reason: turn.reason,
+      })
       this.bump()
     })
   }
@@ -201,9 +229,10 @@ export class Turns {
       if (checkpoint) this.db.prepare('INSERT INTO candidates VALUES(?,?,?,?,?)')
         .run(id, b.space_id, b.member_id, JSON.stringify(checkpoint), now())
       const state = stop ? (checkpoint ? 'stopped' : 'withheld') : reply ? 'replied' : 'legitimate_silence'
-      this.db.prepare('UPDATE native_turns SET state=?,reply_message_id=?,checkpoint=? WHERE attempt_id=?')
-        .run(state, reply, checkpoint && JSON.stringify(checkpoint), id)
-      record(this.db, b.space_id, 'turn.' + state, id, { source, reply, kind: result.kind })
+      const reason = state === 'withheld' ? 'checkpoint_missing' : result.redacted ? 'redacted' : null
+      this.db.prepare('UPDATE native_turns SET state=?,reason=?,reply_message_id=?,checkpoint=? WHERE attempt_id=?')
+        .run(state, reason, reply, checkpoint && JSON.stringify(checkpoint), id)
+      record(this.db, b.space_id, 'turn.' + state, id, { source, reply, kind: result.kind, reason })
       this.bump()
     })
   }

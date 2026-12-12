@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { AcpClient } from './acp.mjs'
 import { Turns } from './turns.mjs'
-import { cleanText, Replay, TurnStream } from './projection.mjs'
+import { cleanText, publicReply, Replay, TurnStream } from './projection.mjs'
 import { atomic, CoreError, digest, record, validId } from './storage.mjs'
 
 const forbidden = () => new CoreError('forbidden', 403)
@@ -17,13 +17,23 @@ export class NativeSession {
   #replay
   #cancel = 'DOCUMENTED'
   #closed = false
+  #installError
+  #connection
+  #failure
 
   constructor(ledger, config, changed, notify, factory = (b, callbacks) => new AcpClient(b, callbacks)) {
     this.binding = Object.freeze({ ...config })
     this.turns = new Turns(ledger, this.binding)
-    this.turns.install()
+    this.turns.recoverInterrupted()
+    try { this.turns.install() }
+    catch (err) {
+      if (!(err instanceof CoreError) ||
+          !['expired','invalid_binding','binding_conflict','not_found'].includes(err.message)) throw err
+      this.#installError = err.message === 'not_found' ? 'invalid_binding' : err.message
+      this.#phase = 'unavailable'
+    }
     this.changed = () => {
-      if (this.#closed) return
+      if (this.#closed || !validId(this.binding.space_id)) return
       try { changed(ledger.space(this.binding.space_id), 'native') }
       catch (err) { if (!(err instanceof CoreError && err.status === 404)) throw err }
     }
@@ -32,45 +42,60 @@ export class NativeSession {
   }
 
   async start() {
+    if (this.#installError || this.#closed) return
+    const connection = this.#connection = Symbol()
+    const current = () => !this.#closed && connection === this.#connection
     const pending = this.turns.pending()
     this.#replay = new Replay(pending)
     try {
       this.#client = this.factory(this.binding, {
-        update: update => this.#update(update),
-        permission: params => this.#permission(params),
-        lost: () => this.#lost(),
+        update: update => { if (current()) this.#update(update) },
+        permission: params => current() ? this.#permission(params) : null,
+        lost: () => { if (current()) this.#lost() },
         // Only a trusted, session-bound tool bridge may report an explicit public answer.
-        groupReply: (attempt, text) => this.#groupReply(attempt, text),
+        groupReply: (attempt, text) => {
+          if (!current()) throw forbidden()
+          this.#groupReply(attempt, text)
+        },
       })
       await this.#client.load()
-      if (this.#closed || this.#phase !== 'loading') return
+      if (!current() || this.#phase !== 'loading') return
       const recovered = this.#replay.final()
       if (pending && recovered && pending.control !== 'stop_now') {
         this.turns.finish(pending.attempt_id, recovered, 'session.load')
       }
       this.#phase = this.turns.pending() ? 'unknown' : 'ready'
     } catch {
-      this.#phase = 'unavailable'
+      if (current()) {
+        this.#phase = 'unavailable'
+        this.#failure = 'load_failed'
+      }
     } finally {
-      this.#replay = null
-      if (!this.#closed) this.changed()
+      if (current()) {
+        this.#replay = null
+        this.changed()
+      }
     }
   }
 
-  get status() {
+  #status() {
+    const unavailable = reason => ({ state: 'unavailable', reason, highest: false })
+    if (this.#installError) return unavailable(this.#installError)
+    if (Date.parse(this.binding.expires_at) <= Date.now()) return unavailable('expired')
     let current
-    try { current = this.turns.check() } catch { return 'unavailable' }
-    if (this.#active) return 'busy'
-    if (this.#phase === 'ready' && current.paused_by) return 'paused'
-    return this.#phase
+    try { current = this.turns.check() } catch { return unavailable('invalid_binding') }
+    if (this.#phase === 'unavailable') return unavailable(this.#failure ?? 'connection_lost')
+    const state = this.#active ? 'busy' : this.#phase === 'ready' && current.paused_by ? 'paused' : this.#phase
+    return { state, reason: null, highest: !!current.highest }
   }
+
+  get status() { return this.#status().state }
 
   view(space) {
     const { member_id, display_name, space_id, purpose, binding_rev, policy_rev } = this.binding
     const attempts = this.turns.view(space)
     const binding = space_id !== space ? null : {
-      member_id, display_name, space_id, purpose, binding_rev, policy_rev, state: this.status,
-      highest: this.status !== 'unavailable' && !!this.turns.check().highest,
+      member_id, display_name, space_id, purpose, binding_rev, policy_rev, ...this.#status(),
       steer: this.#client?.steer ? 'DOCUMENTED' : 'UNKNOWN',
       cancel: this.#cancel, tools: null,
     }
@@ -78,6 +103,7 @@ export class NativeSession {
   }
 
   submit(space, input) {
+    if (this.#installError) throw new CoreError('not_ready', 409)
     const { prompt, ...response } = this.turns.register(space, input, this.status)
     if (prompt) {
       this.#active = new TurnStream(this.turns.get(response.attempt.attempt_id))
@@ -114,9 +140,10 @@ export class NativeSession {
 
   #groupReply(id, text) {
     const turn = this.turns.get(id)
-    if (!turn || !cleanText(text) || !text.trim() || this.#closed ||
+    const answer = publicReply(text)
+    if (!turn || !answer || this.#closed || turn.binding_rev !== this.binding.binding_rev ||
         (this.#active?.turn.attempt_id !== id && turn.state !== 'withheld')) throw forbidden()
-    this.turns.finish(id, { kind: 'reply', reply: text.trim(), checkpoint: null }, 'group_tool')
+    this.turns.finish(id, answer, 'group_tool')
     this.changed()
   }
 
@@ -129,7 +156,7 @@ export class NativeSession {
       // Keep the original attempt and stream until every in-flight control settles.
       for (const pending of stream.steering) {
         const ack = await pending
-        if (ack?.stopReason === cancelled || !result?.stopReason) result = ack
+        if (ack?.stopReason && result?.stopReason !== cancelled) result = ack
       }
       if (this.#active !== stream) return
       const turn = this.turns.get(id)
@@ -137,15 +164,16 @@ export class NativeSession {
       if (result?.stopReason === cancelled) {
         if (turn.control === 'stop_now') this.#cancel = 'DETECTED'
         this.turns.state(id, 'stopped', { reason: cancelled })
+      } else if (['max_tokens','max_turn_requests','refusal'].includes(result?.stopReason)) {
+        this.turns.state(id, 'ended_without_reply', { reason: result.stopReason })
       } else if (result?.stopReason !== 'end_turn') {
-        this.turns.state(id, 'unknown_outcome')
-        this.#phase = 'unknown'
+        this.#uncertain(id)
       } else if (turn.control === 'stop_now') {
         this.turns.state(id, 'withheld', { reason: 'completed_before_cancel' })
       } else {
-        const answer = stream.final()
+        const answer = stream.final(true)
         if (answer) this.turns.finish(id, answer, 'session.prompt')
-        else this.turns.state(id, 'withheld', { reason: stream.mixed ? 'mixed' : 'no_outward_answer' })
+        else this.turns.state(id, 'withheld', { reason: stream.reason })
       }
     } catch {
       if (this.#active === stream) this.#uncertain(id)
@@ -159,13 +187,18 @@ export class NativeSession {
   }
 
   #uncertain(id) {
-    if (!this.turns.get(id).reply_message_id) this.turns.state(id, 'unknown_outcome')
-    this.#phase = 'unknown'
+    if (!this.turns.get(id).reply_message_id) {
+      this.turns.state(id, 'unknown_outcome', { reason: 'outcome_unconfirmed' })
+      this.#phase = 'unknown'
+    }
   }
 
   #lost() {
     if (this.#closed) return
+    this.#connection = null
+    this.#replay = null
     this.#phase = 'unavailable'
+    this.#failure = 'connection_lost'
     if (this.#active) this.#uncertain(this.#active.turn.attempt_id)
     this.#active = null
     this.#clearPermissions()
@@ -184,7 +217,7 @@ export class NativeSession {
       '保持原回合 JSON 协议，终答增加字段 "change":"' + tag + '" 证明在该轮收到。',
       '即时要求 ' + JSON.stringify(text)].join('\n')
     const changes = JSON.parse(stream.turn.amendments)
-    stream.answer = ''
+    stream.resetAnswer()
     changes.push({ tag, hash: digest(request) })
     stream.turn.amendments = JSON.stringify(changes)
     const db = this.turns.db
@@ -245,6 +278,29 @@ export class NativeSession {
   async command(msg) {
     if (!validId(msg.command_id) || this.#seen.has(msg.command_id) || this.#closed) throw forbidden()
     this.#seen.add(msg.command_id)
+    if (msg.type === 'control' && msg.action === 'settle') {
+      if (!validId(msg.attempt_id) || this.#active || this.#phase === 'loading') throw conflict()
+      this.turns.settle(msg.attempt_id)
+      // Fence off late updates before accepting plain text for any later request.
+      this.#connection = null
+      this.#clearPermissions()
+      if (!this.#installError) {
+        this.#phase = 'loading'
+        this.changed()
+        try {
+          await this.#client?.close()
+          if (this.#closed) return { state: 'settled' }
+          this.turns.check()
+          void this.start()
+        } catch {
+          this.#phase = 'unavailable'
+          this.#failure = 'load_failed'
+        }
+      }
+      if (!this.#closed) this.changed()
+      return { state: 'settled' }
+    }
+    if (this.#installError) throw forbidden()
     // A user can always stop their current turn even if the original grant expired.
     const immediate = msg.type === 'control' && (msg.action ?? 'stop_now') === 'stop_now'
     const b = immediate ? this.binding : this.turns.check()
