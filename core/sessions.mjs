@@ -9,9 +9,10 @@ const date=n=>Number.isFinite(new Date(n??NaN).valueOf())?new Date(n).toISOStrin
 const safe=(s,n=160)=>typeof s==='string'?publicReply(s.replace(/[\p{Cc}\p{Cf}]/gu,' '))?.reply.slice(0,n)??null:null
 const conflict=()=>new CoreError('session_conflict',409)
 
-// Single policy gate. Change the default only after the amendment is approved.
-export function mayCarry({approved=false,otherHumans=false}={}) {
-  return approved && !otherHumans
+// N07 2.5 (39): lobby and rooms may share a session. A direct chat
+// retains its own boundary. No cross-audience proof exists for other humans.
+export function mayCarry({otherHumans=false}={},kinds=[]) {
+  return !otherHumans && kinds.every(kind=>kind==='lobby'||kind==='room')
 }
 
 export class SessionBook {
@@ -65,7 +66,9 @@ export class SessionBook {
   }
   allowed(row,space) {
     const used=this.spaces(row)
-    return !used.length || (used.length===1 && used[0]===space) || mayCarry(this.policy)
+    if (!used.length || (used.length===1 && used[0]===space)) return true
+    const kind=id=>this.q('SELECT kind FROM spaces WHERE space_id=?').get(id)?.kind
+    return mayCarry(this.policy,[...used,space].map(kind))
   }
   scope(b) {
     this.l.space(b.space_id,true)
@@ -209,7 +212,6 @@ export class SessionBook {
   reuse(b) {
     const choice=this.choice(b)
     if (choice) return choice.target && this.get(choice.target)
-    if (!mayCarry(this.policy)) return null
     return this.q(`SELECT * FROM session_pool WHERE member_id=? AND platform=? AND origin='hub'
       ORDER BY last_used DESC`).all(b.member_id,b.platform).find(r=>!this.reason(r,b))??null
   }

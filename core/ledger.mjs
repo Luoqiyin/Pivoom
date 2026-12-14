@@ -25,14 +25,15 @@ function normalize(kind, data) {
     return { id, title: trimmed(data.title, 200) }
   }
   if (kind !== 'message') throw invalid()
-  fields(data, ['client_request_id', 'body', 'reply_to_message_id', 'mentioned_member_ids', 'local_only', 'attachment_ids'])
+  fields(data, ['client_request_id', 'body', 'reply_to_message_id', 'mentioned_member_ids', 'local_only', 'attachment_ids','private_memory'])
   const { mentioned_member_ids: mentions = [], reply_to_message_id: quote = null, local_only: local = false } = data
   if (typeof local !== 'boolean' || !Array.isArray(mentions) || mentions.length > 100 || !mentions.every(validId) ||
       (quote !== null && !validId(quote))) throw invalid()
+  if (data.private_memory!==undefined && typeof data.private_memory!=='boolean') throw invalid()
   const {attachment_ids:ids=[]}=data
   if (!Array.isArray(ids) || ids.length>limits.max_files || !ids.every(validId) || new Set(ids).size!==ids.length) throw invalid()
   const body=ids.length && (data.body===undefined || data.body==='') ? '' : trimmed(data.body,4000)
-  return { id, body, mentions: [...new Set(mentions)].sort(), quote, local, ...(ids.length?{ids}:{}) }
+  return { id, body, mentions: [...new Set(mentions)].sort(), quote, local, ...(ids.length?{ids}:{}), ...(data.private_memory?{private_memory:true}:{}) }
 }
 
 // The only HTTP principal in P0 is the local operator. No caller-provided identity.
@@ -159,6 +160,7 @@ export class Ledger extends Rooms {
         if (!input.local) {
           db.prepare('UPDATE messages SET posted=1 WHERE space_id=? AND message_id=?').run(id,key)
           result.status = 'posted'
+          this.memory?.observe(id,key,input.body,input.private_memory)
           this.share(id,key)
           if (input.quote) this.questions.answer(id,input.quote,key)
           this.dispatch.route(id,key,input.mentions)

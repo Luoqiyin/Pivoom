@@ -145,7 +145,7 @@ test('connection is private, single-use, verified, fenced on failure, replaceabl
   assert.equal((await f.native()).members.length,1)
 })
 
-test('one member, concurrent rooms and a direct use separate lazy sessions with a shared permission choice',async t=>{
+test('first room reuses lobby, concurrent work avoids its busy session and direct stays separate',async t=>{
   const f=await fixture(t)
   const {member_id:m}=await f.connect()
   const create=async title=>(await f.req('/rooms',{title,member_ids:[m],client_request_id:randomUUID(),visibility:'members'})).space.space_id
@@ -180,7 +180,8 @@ test('one member, concurrent rooms and a direct use separate lazy sessions with 
   await f.send(a,'again',m)
   await until(()=>f.calls.length===4)
   assert.equal(f.calls[3].b.session_ref,f.calls[0].b.session_ref)
-  assert.equal(f.created.length,4)
+  assert.equal(f.calls[0].b.session_ref,f.probes[0].session_ref)
+  assert.equal(f.created.length,3)
   f.calls[3].finish('ok')
 })
 
@@ -392,7 +393,8 @@ test('paused room does not relay a member mention, including after resuming',asy
   await f.req(path+'/resume',{})
   await sleep(35)
   assert.equal(f.calls.length,1)
-  assert.equal(f.created.length,3)
+  assert.equal(f.calls[0].b.session_ref,f.probes[0].session_ref)
+  assert.equal(f.created.length,2)
 })
 
 test('default names survive renames, later registrations, restore and restart',async t=>{
@@ -438,7 +440,8 @@ test('managed routes and quota readers follow a moved executable without changin
   await until(()=>f.calls.length===1)
   f.calls[0].finish('answer')
   await until(async()=> (await f.snapshot(space.space_id)).length===2)
-  const ids=f.created.map(c=>c.session_ref).sort()
+  const original=f.probes[0].session_ref
+  assert.equal(f.calls[0].b.session_ref,original)
   await f.host.close()
   const store=openStorage(f.dir)
   try {
@@ -449,7 +452,8 @@ test('managed routes and quota readers follow a moved executable without changin
   f.loads.length=0
   f.bin=join(f.dir,'new-version','codex-executable')
   await f.start()
-  assert.deepEqual(f.loads.map(c=>c.session_ref).sort(),ids)
+  assert.deepEqual(f.loads.map(c=>c.space_id).sort(),['lobby',space.space_id].sort())
+  assert.ok(f.loads.every(c=>c.session_ref===original))
   assert.ok(f.loads.every(c=>c.executable===f.bin && c.tier==='observe' && c.binding_rev===1))
   await f.req('/quota')
   assert.deepEqual(f.reads.at(-1).options,{codexBin:f.bin})
@@ -487,8 +491,8 @@ test('trusted renewal extends expired lobby and room grants together even after 
     if (!i) {await f.host.close();await f.start()}
   }
   assert.equal(f.probes.length,1)
-  assert.equal(f.created.length,2)
-  assert.equal(new Set(f.loads.map(b=>b.session_ref)).size,2)
+  assert.equal(f.created.length,1)
+  assert.deepEqual(new Set(f.loads.map(b=>b.session_ref)),new Set([f.probes[0].session_ref]))
 })
 
 test('legacy discovery and member connections do not reveal user titles or accept direct refs',async t=>{
@@ -682,8 +686,8 @@ test('user session requires private allow, checks busy every time and respects r
   f.calls[4].finish('done')
 })
 
-test('only approved single-human policy carries the creating session across rooms',async t=>{
-  for (const policy of [{},{approved:true,otherHumans:true},{approved:true}]) {
+test('creating session follows the member by default, but another human requires checked sources',async t=>{
+  for (const policy of [undefined,{otherHumans:true}]) {
     const f=await fixture(t,policy)
     const {member_id:m}=await f.connect()
     await f.send('lobby','make room',m)
@@ -693,7 +697,14 @@ test('only approved single-human policy carries the creating session across room
     await until(room)
     await f.send((await room()).space_id,'hello',m)
     await until(()=>f.calls.length===2)
-    assert.equal(f.calls[0].b.session_ref===f.calls[1].b.session_ref,!!policy.approved&&!policy.otherHumans)
+    assert.equal(f.calls[0].b.session_ref===f.calls[1].b.session_ref,!policy?.otherHumans)
+    const lobby=await f.req('/members/'+m+'/sessions?space_id=lobby')
+    const here=await f.req('/members/'+m+'/sessions?space_id='+(await room()).space_id)
+    assert.equal(lobby.current===here.current,!policy?.otherHumans)
+    if (policy?.otherHumans) {
+      assert.equal(lobby.sessions.find(r=>r.key===here.current).reason,'scope')
+      assert.equal(here.sessions.find(r=>r.key===lobby.current).reason,'scope')
+    }
     f.calls[1].finish('done')
   }
 })
@@ -715,4 +726,196 @@ test('ordinary turns omit the unchanged catalog; an unproven selection does not 
   assert.equal(f.calls[2].input.messages[0].text,'third')
   assert.notEqual(f.calls[2].b.session_ref,f.calls[1].b.session_ref)
   f.calls[2].finish('done')
+})
+
+async function recallFixture(t) {
+  const f=await fixture(t)
+  const a=(await f.connect()).member_id
+  const b=(await f.connect()).member_id
+  const direct=(await f.req('/spaces',{peer_id:a})).space.space_id
+  const post=async(space,member,body,private_memory=false)=>{
+    const i=f.calls.length
+    const {message}=await f.req('/spaces/'+space+'/messages',{body,client_request_id:randomUUID(),mentioned_member_ids:[member],private_memory})
+    await until(()=>f.calls.length>i)
+    const call=f.calls[i]
+    return {call,async finish(notes=[],extra={}) {
+      call.finish('ack',null,{...extra,memories:notes.map(n=>({message_id:message.message_id,scope:'work',...n}))})
+      await until(async()=> (await f.native(space)).members.find(r=>r.member_id===member)?.state==='ready')
+    }}
+  }
+  const find=async(q,member='')=>(await f.req('/memories?q='+encodeURIComponent(q)+(member?'&member_id='+member:''))).items
+  return {f,a,b,direct,post,find}
+}
+
+test('memory: same identity across a new thread, member-only work without private source, social isolation and restart',async t=>{
+  const {f,a,b,direct,post,find}=await recallFixture(t)
+  const room=(await f.req('/rooms',{title:'hidden-lake',visibility:'members',member_ids:[a],client_request_id:'quiet-room'})).space.space_id
+  const start=await post(room,a,'源消息只给这个房间。安排北楼周五复查。')
+  await start.finish([{text:'北楼周五复查'},{scope:'social',text:'只属于自己的印象'}])
+  assert.equal((await find('周五')).length,1)
+  assert.equal((await find('北楼周')).length,1)
+  assert.equal((await find('自己的',a)).length,1)
+  assert.equal((await find('自己的',b)).length,0)
+  const other=await post('lobby',b,'北楼')
+  const work=other.call.input.memory.cards.find(r=>r.text==='北楼周五复查')
+  assert.equal(work.member_id,a)
+  assert.equal(work.knowledge,'heard')
+  assert.doesNotMatch(other.call.text,/hidden-lake|源消息只给|自己的印象/)
+  assert.ok(!other.call.text.includes(room))
+  await other.finish()
+  const dm=await post(direct,a,'上次怎么安排的')
+  assert.match(dm.call.text,/自己的印象/)
+  await dm.finish([],{session_action:{action:'new',reason:'test',purpose:'check'}})
+  await f.host.close()
+  await f.start()
+  const next=await post(direct,a,'北楼')
+  assert.notEqual(next.call.b.session_ref,dm.call.b.session_ref)
+  assert.match(next.call.text,/北楼周五复查/)
+  assert.match(next.call.text,/自己的印象/)
+  await next.finish()
+})
+
+test('memory: correction, versions, replay, source withdrawal, stale descendants and private locks',async t=>{
+  const {f,a,b,direct,post,find}=await recallFixture(t)
+  await (await post(direct,a,'工作安排改成周一开会，另有无关闲聊。')).finish([{text:'周一开会'}])
+  const [one]=await find('周一开会')
+  assert.equal(one.from_direct,true)
+  const change='/memories/'+one.id+'/change'
+  const edit={action:'correct',client_request_id:'correct',revision:1,text:'周二开会'}
+  assert.equal((await f.req(change,edit)).revision,2)
+  assert.ok((await f.req(change,edit)).deduplicated)
+  await f.req(change,{...edit,text:'abc'},409)
+  await f.req(change,{...edit,client_request_id:'stale'},409)
+  assert.equal((await f.req('/memories/'+one.id)).versions.length,2)
+  assert.equal((await find('周一')).length,0)
+  const later=await post('lobby',b,'开会要求')
+  assert.match(later.call.text,/周二开会/)
+  assert.doesNotMatch(later.call.text,/无关闲聊/)
+  await later.finish([{text:'准备会议材料',based_on:[one.id]}])
+  assert.equal((await find('会议材料')).length,1)
+  const pending=await post('lobby',b,'补充')
+  await f.req(change,{action:'withdraw',client_request_id:'withdraw',revision:2})
+  await pending.finish([{text:'不应再写回',based_on:[one.id]}])
+  for(const q of ['周二','会议材料','不应再写回']) assert.equal((await find(q)).length,0)
+  await f.req('/memories/'+one.id,undefined,404)
+  const next=await post('lobby',b,'再看看')
+  assert.doesNotMatch(next.call.text,/周二开会|准备会议材料/)
+  await next.finish()
+})
+
+test('memory: explicit privacy, retroactive withdrawal, sharing switch, credential exclusion and trusted forget',async t=>{
+  const {f,a,direct,post,find}=await recallFixture(t)
+  await (await post(direct,a,'私下说，原计划照办')).finish([{text:'原计划'}])
+  await (await post(direct,a,'用户勾选了锁',true)).finish([{text:'锁住'}])
+  await (await post(direct,a,'家庭项目要按时交，不用分类为社交')).finish([{text:'家庭项目按时交'}])
+  assert.equal((await find('家庭项目')).length,1)
+  await (await post(direct,a,'刚才那段别告诉别人')).finish()
+  assert.equal((await find('家庭项目')).length,0)
+  const settings=await f.req('/memory-settings')
+  await f.cmd({type:'memory.settings',revision:settings.revision,share_direct:false})
+  await (await post(direct,a,'关闭私聊共享测试')).finish([{text:'只作备忘'}])
+  const marker='test'+'-secret-do-not-store'
+  await (await post(direct,a,'密码是 '+marker)).finish([{text:'associated note'}])
+  await (await post(direct,a,'记录一个条目')).finish([{text:'令牌：'+marker}])
+  assert.equal((await find('')).length,0)
+  for (const q of ['原计划','锁住','只作备忘']) assert.equal((await find(q,a)).length,1)
+  assert.equal((await find('associated',a)).length,0)
+  const [card]=await find('只作备忘',a)
+  const drop={member_id:a,action:'forget',revision:1,client_request_id:'forget'}
+  await f.req('/memories/'+card.id+'/change',drop,403)
+  await f.cmd({...drop,type:'memory.change',id:card.id})
+  assert.equal((await find('只作备忘',a)).length,0)
+  await f.host.close()
+  for (const file of ['work','social-'+digest(a)]) {
+    assert.equal(readFileSync(join(f.dir,'memory',file+'.sqlite')).includes(marker),false)
+  }
+})
+
+test('memory: private expansion needs trusted review, correction wins over an unlabelled late writeback',async t=>{
+  const {f,a,b,direct,post,find}=await recallFixture(t)
+  await (await post(direct,a,'这里是我还没拿准的事')).finish([{scope:'unknown',text:'内部修订计划'}])
+  const [note]=await find('内部修订',a)
+  assert.equal(note.scope,'social')
+  assert.equal((await find('内部修订',b)).length,0)
+  const share={action:'share',member_id:a,revision:1,client_request_id:'ok',text:'公开修订要点'}
+  await f.req('/memories/'+note.id+'/change',share,403)
+  const result=await f.cmd({...share,type:'memory.change',id:note.id})
+  assert.equal((await find('公开修订',b))[0].id,result.id)
+  const pending=await post('lobby',b,'公开修订')
+  assert.match(pending.call.text,/公开修订要点/)
+  await f.req('/memories/'+result.id+'/change',{action:'correct',revision:1,client_request_id:'fix',text:'最终版'})
+  await pending.finish([{text:'迟到内容'}])
+  assert.equal((await find('迟到内容')).length,0)
+  const details=await f.req('/memories/'+result.id)
+  assert.equal(details.memory.authority,'user')
+  assert.deepEqual(details.versions.map(v=>v.revision),[2,1])
+  await f.req('/memories/'+result.id+'/change',{action:'outdated',revision:2,client_request_id:'old'})
+  assert.equal((await find('最终版')).length,0)
+  assert.equal((await f.req('/memories?state=outdated')).items.length,1)
+})
+
+test('memory: other humans get no private recall or automatic writeback',async t=>{
+  const f=await fixture(t,{otherHumans:true})
+  const m=(await f.connect()).member_id
+  await f.send('lobby','first',m)
+  await until(()=>f.calls.length===1)
+  assert.equal(f.calls[0].input.memory,undefined)
+  f.calls[0].finish('ok',null,{memories:[{message_id:f.calls[0].input.messages[0].message_id,scope:'work',text:'do not record'}]})
+  await until(async()=> (await f.snapshot('lobby')).length===2)
+  assert.deepEqual((await f.req('/memories')).items,[])
+})
+
+test('memory: per-member files exclude secrets and query boundaries stay distinct',async t=>{
+  const {f,a,b,direct,post,find}=await recallFixture(t)
+  await (await post(direct,a,'请留意新的工作安排')).finish([{text:'独立测试',scope:'social'}])
+  const [row]=await find('独立测试',a)
+  await f.req('/memories/'+row.id+'?member_id='+b,undefined,404)
+  await f.req('/memories/'+row.id,undefined,404)
+  assert.equal((await f.req('/memories?q='+encodeURIComponent('" OR *'))).items.length,0)
+  await f.host.close()
+  assert.equal(readFileSync(join(f.dir,'memory','work.sqlite')).includes('独立测试'),false)
+  assert.equal(readFileSync(join(f.dir,'memory','social-'+digest(b)+'.sqlite')).includes('独立测试'),false)
+})
+
+test('memory: unauthorized origin disables original lookup, preserves only the shared point for peers',async t=>{
+  const {f,a,b,direct,post,find}=await recallFixture(t)
+  await (await post(direct,a,'在私聊里确定下次检查要安排在星期六')).finish([{text:'星期六检查'}])
+  const [card]=await find('星期六')
+  await f.host.close()
+  const store=openStorage(f.dir)
+  try {
+    store.db.prepare('DELETE FROM readers WHERE space_id=? AND message_id=?').run(direct,card.source.message_id)
+  } finally {store.close()}
+  await f.start()
+  await f.req('/memories/'+card.id,undefined,404)
+  const next=await post('lobby',b,'星期六')
+  assert.match(next.call.text,/星期六检查/)
+  assert.doesNotMatch(next.call.text,/在私聊里确定/)
+  await next.finish()
+})
+
+test('default reuse spans rooms but a direct remains separate in both directions',async t=>{
+  const f=await fixture(t)
+  const {member_id:m}=await f.connect()
+  const direct=(await f.req('/spaces',{peer_id:m})).space.space_id
+  const post=async space=>{
+    const n=f.calls.length
+    await f.send(space,'sample '+n,m)
+    await until(()=>f.calls.length===n+1)
+    const call=f.calls[n]
+    call.finish('done')
+    await until(async()=> (await f.native(space)).binding.state==='ready')
+    return call.b.session_ref
+  }
+  const lobby=await post('lobby')
+  const dm=await post(direct)
+  assert.notEqual(dm,lobby)
+  for (const title of ['A','B']) {
+    const {space}=await f.req('/rooms',{client_request_id:title,title,visibility:'members',member_ids:[m]})
+    assert.equal(await post(space.space_id),lobby)
+  }
+  assert.equal(await post('lobby'),lobby)
+  assert.equal(f.created.length,2)
+  const views=await Promise.all(['lobby',direct].map(id=>f.req('/members/'+m+'/sessions?space_id='+id)))
+  for (const [i,v] of views.entries()) assert.equal(v.sessions.find(s=>s.key===views[1-i].current).reason,'scope')
 })

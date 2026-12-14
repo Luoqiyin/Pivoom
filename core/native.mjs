@@ -87,6 +87,7 @@ export class NativeSession {
     this.#problemAt=undefined
     this.#reloadPending = false
     this.catalogHash=this.checked=null
+    this.memoryOpened=false
     const connection = this.#connection = Symbol()
     const current = () => !this.#closed && connection === this.#connection
     const pending = this.turns.pending()

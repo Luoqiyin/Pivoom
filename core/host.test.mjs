@@ -112,8 +112,9 @@ test('kill after commit, OS unlock, replay once, rotate credentials, no secrets 
   assert.deepEqual(replay.body.message, original.body.message)
   assert.equal((await b.call(base + '/snapshot')).body.messages.length, 1)
   await b.drain()
-  for (const f of readdirSync(root)) {
-    const content = readFileSync(join(root, f))
+  for (const f of readdirSync(root,{recursive:true,withFileTypes:true})) {
+    if (!f.isFile()) continue
+    const content = readFileSync(join(f.parentPath,f.name))
     for (const r of [a.ready, b.ready]) assert.ok(!content.includes(r.read_token) && !content.includes(r.write_token))
   }
 })
