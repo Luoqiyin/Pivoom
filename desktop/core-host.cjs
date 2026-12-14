@@ -58,6 +58,15 @@ function names(value, field, max = 100) {
   return value.map((id) => opaque(id, field))
 }
 
+function memoryFields(input, action) {
+  check(Number.isInteger(input.revision), 'revision')
+  return {
+    client_request_id: requestId(input.client_request_id), revision: input.revision, action,
+    ...(input.member_id == null ? {} : { member_id: opaque(input.member_id, 'member_id') }),
+    ...(['correct', 'share'].includes(action) ? { text: text(input.text, 500, 'text') } : {}),
+  }
+}
+
 const inSpace = (input, tail) => `/spaces/${encodeURIComponent(opaque(input.space_id, 'space_id'))}/${tail}`
 // Platforms are looked up one program at a time, each with its own limit in the core.
 const SLOW = 45000
@@ -158,6 +167,20 @@ const CALLS = {
   native: (input) => ({ method: 'GET', path: inSpace(input, 'native') }),
   // What a member's sessions are for. refresh asks the platform again, which takes longer.
   memberSessions: (input) => ({ method: 'GET', path: `/members/${encodeURIComponent(opaque(input.member_id, 'member_id'))}/sessions?space_id=${encodeURIComponent(opaque(input.space_id, 'space_id'))}${input.refresh === true ? '&refresh=1' : ''}`, wait: SLOW }),
+  // What the members remember. The page may put right, mark as past and take back; sharing more widely and forgetting
+  // for good are the shell's, see changeMemory().
+  listMemories: (input) => {
+    const query = new URLSearchParams({ limit: '100' })
+    if (input.q) query.set('q', text(input.q, 200, 'q'))
+    for (const key of ['member_id', 'scope', 'state']) if (input[key] != null) query.set(key, opaque(input[key], key))
+    return { method: 'GET', path: '/memories?' + query }
+  },
+  readMemory: (input) => ({ method: 'GET', path: `/memories/${encodeURIComponent(opaque(input.id, 'id'))}${input.member_id == null ? '' : '?member_id=' + encodeURIComponent(opaque(input.member_id, 'member_id'))}` }),
+  changeMemory: (input) => {
+    check(['correct', 'outdated', 'withdraw'].includes(input.action), 'action')
+    return { method: 'POST', path: `/memories/${encodeURIComponent(opaque(input.id, 'id'))}/change`, body: memoryFields(input, input.action) }
+  },
+  memorySettings: () => ({ method: 'GET', path: '/memory-settings' }),
   // A member may not use this session of the user's own. Allowing it is not a call of the page: see allowSession().
   denySession: (input) => ({ method: 'POST', path: `/session-access/${encodeURIComponent(opaque(input.request_id, 'request_id'))}/deny`, body: {} }),
 }
@@ -341,6 +364,21 @@ class CoreHost extends EventEmitter {
   // Main process only, after the user said yes in a native dialog: one session of the user's own, for one member.
   allowSession({ request_id, member_id, revision }) {
     return this.#command({ type: 'session.allow', request_id, member_id, revision })
+  }
+
+  // Main process only, after the user confirmed what is shared with whom, or that something is to be forgotten.
+  async changeMemory(input, action) {
+    let fields
+    try { fields = { id: opaque(input.id, 'id'), ...memoryFields(input, action) } } catch (error) {
+      if (error instanceof BadInput) return { ok: false, error: 'invalid_input', field: error.message }
+      throw error
+    }
+    // The user may share what was once said in private: it is the user's own to tell.
+    return this.#command({ type: 'memory.change', ...fields, ...(action === 'share' ? { override: true } : {}) })
+  }
+
+  setMemorySharing(share_direct, revision) {
+    return this.#command({ type: 'memory.settings', share_direct: share_direct === true, revision })
   }
 
   // Taking it back needs no question. It stays here all the same, so that nothing but the shell changes who may use what.

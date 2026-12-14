@@ -162,6 +162,7 @@ export async function load() {
   ui.waiting = waiting
   if (inbox.ok) ui.inbox = inboxItems(inbox.data.items, nameOf, ui.waiting)
   render()
+  views[ui.view]?.refresh?.()
   quiet = false
   if (target) { const id = target; target = null; jump(id) }
   tell()
@@ -258,8 +259,10 @@ function tally() {
   settleCount()
 }
 
+// Pages one comes back to after following something on them.
+const PAGES_BACK = new Set(['inbox', 'memory'])
 function currentLocation() {
-  if (ui.view === 'inbox') return { kind: 'inbox' }
+  if (PAGES_BACK.has(ui.view)) return { kind: ui.view }
   if (ui.view === 'space') return { kind: 'space', spaceId: ui.space }
   return null
 }
@@ -298,8 +301,8 @@ export function openView(view, { fromHistory = false } = {}) {
   const prev = currentLocation()
   if (view === 'newRoom' || view === 'connect') {
     if (prev) transientBack = prev
-  } else if (view === 'inbox') {
-    if (!fromHistory && prev && prev.kind !== 'inbox') navStack.push(prev)
+  } else if (PAGES_BACK.has(view)) {
+    if (!fromHistory && prev && prev.kind !== view) navStack.push(prev)
     ui.fromInbox = false
   }
   away = true
@@ -313,16 +316,16 @@ export function openView(view, { fromHistory = false } = {}) {
 export function exitTransientView() {
   const dest = transientBack
   transientBack = null
-  if (dest?.kind === 'inbox') return openView('inbox', { fromHistory: true })
+  if (PAGES_BACK.has(dest?.kind)) return openView(dest.kind, { fromHistory: true })
   const id = dest?.spaceId && spaceOf(dest.spaceId) ? dest.spaceId : 'lobby'
   openSpace(id, { fromHistory: true })
 }
 
 export function goBack() {
   if (ui.view === 'newRoom' || ui.view === 'connect') { exitTransientView(); return true }
-  const prev = navStack.pop((entry) => entry.kind === 'inbox' || Boolean(spaceOf(entry.spaceId)))
+  const prev = navStack.pop((entry) => PAGES_BACK.has(entry.kind) || Boolean(spaceOf(entry.spaceId)))
   if (!prev) return false
-  if (prev.kind === 'inbox') openView('inbox', { fromHistory: true })
+  if (PAGES_BACK.has(prev.kind)) openView(prev.kind, { fromHistory: true })
   else openSpace(prev.spaceId, { fromHistory: true })
   return true
 }
@@ -881,7 +884,8 @@ function renderNav() {
   swap($('nav'), [
     el('ul', { className: 'desk-list' },
       item({ main: true, label: '待我处理', lead: mark('!'), badge: ui.inbox.length, current: ui.view === 'inbox', key: 'inbox', onclick: () => openView('inbox') }),
-      ui.spaces.filter((space) => space.kind === 'lobby').map((space) => spaceItem(space, mark('#')))),
+      ui.spaces.filter((space) => space.kind === 'lobby').map((space) => spaceItem(space, mark('#'))),
+      has('listMemories') ? item({ main: true, label: '记忆', lead: mark('※'), current: ui.view === 'memory', key: 'memory', onclick: () => openView('memory') }) : null),
     ...placed.map(([name, nodes, entries]) => group(name, nodes, entries)),
     !known && ui.link !== 'ready' ? el('p', { className: 'desk-note' }, '连上后会列出房间和成员。') : null,
     said && el('div', { className: 'desk-group' }, section('found', '说过的话', said, { action: button('退出搜索', clearFilter, 'desk-link'), empty: el('p', { className: 'desk-note' }, '没有找到') })),
@@ -1339,7 +1343,7 @@ export function render() {
   renderNav()
   renderTop()
   renderPanel()
-  if (view) { drawn = null; motion.list($('view'), $('stage'), () => swap($('view'), view.draw()), { quiet: viewShown !== ui.view, guard: true }) }
+  if (view) { drawn = null; motion.list($('view'), $('stage'), () => swap($('view'), view.draw(), { keepText: view.keepText }), { quiet: viewShown !== ui.view, guard: true }) }
   else { renderStream(); renderComposer() }
   viewShown = ui.view
   if (dialog) renderDialog()

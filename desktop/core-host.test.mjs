@@ -157,6 +157,11 @@ test('connecting is out of the reach of the page, and says exactly what was conf
   assert.deepEqual(await fields(host.disconnect({ member_id: 'm', binding_rev: 2 })), ['member.disconnect', { member_id: 'm', binding_rev: 2 }])
   assert.deepEqual(await fields(host.allowSession({ request_id: 'q', member_id: 'm', revision: 3, key: 'other' })), ['session.allow', { request_id: 'q', member_id: 'm', revision: 3 }])
   assert.deepEqual(await fields(host.revokeSession({ key: 'k', member_id: 'm', revision: 3 })), ['session.revoke', { key: 'k', member_id: 'm', revision: 3 }])
+  const memory = { id: 'c', revision: 2, client_request_id: 'q1', member_id: 'm', text: ' 一句 ', action: 'withdraw', extra: 1 }
+  assert.deepEqual(await fields(host.changeMemory(memory, 'share')), ['memory.change', { id: 'c', client_request_id: 'q1', revision: 2, action: 'share', member_id: 'm', text: '一句', override: true }])
+  assert.deepEqual(await fields(host.changeMemory(memory, 'forget')), ['memory.change', { id: 'c', client_request_id: 'q1', revision: 2, action: 'forget', member_id: 'm' }])
+  assert.deepEqual(await fields(host.setMemorySharing(false, 4)), ['memory.settings', { share_direct: false, revision: 4 }])
+  for (const action of ['share', 'forget']) assert.equal((await host.call('changeMemory', { ...memory, action })).error, 'invalid_input', 'not a call of the page')
 })
 
 test('a crashing core is restarted three times, then stays stopped until a manual retry', async (t) => {

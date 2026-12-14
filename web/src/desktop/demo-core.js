@@ -67,6 +67,17 @@ const sessionsOf = {
     session('s5', { title: '学做面包', cwd: 'D:\\示例\\家里', origin: 'user', access: 'ask', last_used: ago(8 * 1440), reason: 'approval_required' }),
   ] },
 }
+const memory = (id, member_id, text, extra) => ({ id, member_id, scope: 'work', text, revision: 1, state: 'active', knowledge: 'heard', authority: 'member', created_at: ago(300), updated_at: ago(300), ...extra })
+let memories = [
+  memory('c1', 'mem_gemini', '周日下午有雨，户外的行程排在周六', { source: { space_id: 'lobby', message_id: messages[2].message_id }, updated_at: ago(34) }),
+  memory('c2', 'mem_claude', '备选的三处都在两小时车程以内，住一晚花费差不多', { knowledge: 'witnessed', source: { space_id: 'room_trip', message_id: messages[3].message_id }, updated_at: ago(30) }),
+  memory('c3', 'mem_gpt', '读书笔记按主题分四组，原来的都留着', { knowledge: 'witnessed', revision: 2, authority: 'user', versions: ['读书笔记按时间分组'], updated_at: ago(20) }),
+  memory('c4', 'mem_claude', '周五之前要把清单发出去', { from_direct: true, updated_at: ago(90) }),
+  memory('c5', 'mem_gpt', '稿子后半份由 GPT 校', { state: 'disputed', knowledge: 'inferred', updated_at: ago(45) }),
+  memory('c6', 'mem_claude', '聊到那本书时特别有兴致，想找机会接着聊', { scope: 'social', knowledge: 'witnessed', from_direct: true, updated_at: ago(88) }),
+  memory('c7', 'mem_claude', '礼物还没定，先别让其他人知道', { scope: 'social', private_reason: 'said_private', from_direct: true, updated_at: ago(87) }),
+]
+let memorySettings = { share_direct: true, revision: 1 }
 const defaults = { autonomy: { unattended_proactive_enabled: false, quiet_hours: null, hard_cap_percent: 90, budget_mode: 'pace', budget_floor_percent: 5, stale_minutes: 15, idle_first_minutes: 10, idle_max_minutes: 240 }, notify: { desktop: true, rooms: 'dot', member_rooms: false }, names: { human: '我', members: {} }, app: { open_at_login: false, close_to_tray: true } }
 const settings = copy(defaults)
 
@@ -168,6 +179,34 @@ const core = {
     return ok()
   },
   revokeSession: async ({ member_id, key }) => { find(sessionsOf[member_id].sessions, 'key', key).access = 'revoked'; changed(); return ok() },
+  listMemories: async ({ member_id, scope, state: wanted, q = '' }) => ok({ items: memories.filter((item) => item.scope === scope && (scope === 'work' || item.member_id === member_id) && item.state === wanted && item.text.includes(q)).sort((a, b) => b.updated_at.localeCompare(a.updated_at)).map(({ versions, ...item }) => item) }),
+  readMemory: async ({ id }) => { const { versions = [], ...item } = find(memories, 'id', id); return ok({ memory: item, versions: [{ revision: item.revision, text: item.text, updated: item.updated_at }, ...versions.map((text, i) => ({ revision: i + 1, text, updated: ago(400) }))] }) },
+  changeMemory: async ({ id, revision, action, text }) => {
+    const item = find(memories, 'id', id)
+    if (item.revision !== revision) return fail('revision_conflict')
+    if (action === 'correct') Object.assign(item, { versions: [item.text, ...(item.versions || [])], text, authority: 'user', state: 'active' })
+    else if (action === 'outdated') item.state = 'outdated'
+    else Object.assign(item, { scope: 'social', state: 'private', private_reason: 'withdrawn' })
+    Object.assign(item, { revision: revision + 1, updated_at: ago(0) })
+    changed()
+    return ok({ id, action })
+  },
+  shareMemory: async ({ id, text }) => {
+    if (!confirm(`示例：正式版会弹系统确认框。把这一句告诉所有成员吗？\n${text}`)) return fail('cancelled')
+    const item = find(memories, 'id', id)
+    memories.push({ ...item, id: next('c'), scope: 'work', text, authority: 'user', revision: 1, private_reason: undefined, updated_at: ago(0) })
+    item.state = 'shared'
+    changed()
+    return ok()
+  },
+  forgetMemory: async ({ id }) => {
+    if (!confirm('示例：正式版会弹系统确认框。忘掉吗？')) return fail('cancelled')
+    memories = memories.filter((item) => item.id !== id)
+    changed()
+    return ok()
+  },
+  memorySettings: async () => ok(memorySettings),
+  setMemorySharing: async (share_direct) => { memorySettings = { share_direct, revision: memorySettings.revision + 1 }; return ok(memorySettings) },
   markRead: async ({ space_id, message_id }) => {
     const here = find(spaces, 'space_id', space_id)
     const at = (id) => messages.findIndex((message) => message.message_id === id)
@@ -325,7 +364,7 @@ const core = {
 
 // ?empty shows the first run; ?down shows the page while the core is away and back six seconds later.
 const query = new URLSearchParams(location.search)
-if (query.has('empty')) { members.length = 0; messages.length = 0; inbox = []; spaces.splice(1); spaces[0].member_ids = [] }
+if (query.has('empty')) { members.length = 0; messages.length = 0; inbox = []; memories = []; spaces.splice(1); spaces[0].member_ids = [] }
 if (query.has('down')) {
   state = { status: 'connecting' }
   setTimeout(() => { state = { status: 'ready' }; tell('state', state) }, 6000)

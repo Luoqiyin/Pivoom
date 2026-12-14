@@ -45,6 +45,10 @@ contextBridge.exposeInMainWorld('desktop', Object.freeze({
     native: call('native'),
     memberSessions: call('memberSessions'),
     denySession: call('denySession'),
+    listMemories: call('listMemories'),
+    readMemory: call('readMemory'),
+    changeMemory: call('changeMemory'),
+    memorySettings: call('memorySettings'),
     // stop_now | stop_checkpoint | amend | resume | settle. Resolves to { ok, data } or { ok: false, error }.
     control: (input) => ipcRenderer.invoke('core:control', input),
     // The page can turn a request down, with a word on what to do instead. It can neither allow one nor change a
@@ -60,6 +64,9 @@ contextBridge.exposeInMainWorld('desktop', Object.freeze({
     disconnectMember: (input) => ipcRenderer.invoke('core:disconnect', input),
     reconnectMember: (input) => ipcRenderer.invoke('core:reconnect', input),
     allowSession: (input) => ipcRenderer.invoke('core:allow-session', input),
+    shareMemory: (input) => ipcRenderer.invoke('core:share-memory', input),
+    forgetMemory: (input) => ipcRenderer.invoke('core:forget-memory', input),
+    setMemorySharing: (on) => ipcRenderer.invoke('core:memory-sharing', on),
     revokeSession: (input) => ipcRenderer.invoke('core:revoke-session', input),
     getWaiting: () => ipcRenderer.invoke('core:waiting'),
     onWaiting: subscribe('core:waiting'),

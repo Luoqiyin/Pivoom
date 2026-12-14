@@ -48,8 +48,8 @@ async function prompt({ id, params: { sessionId, prompt: parts } }) {
   }
   // 拿不准 leaves a choice to the user, 看看 a result.
   const ask = user.includes('拿不准') ? { kind: 'choice', question: '走<b>哪条</b>路？', options: [{ label: '大路', note: '稳' }, { label: '小路', note: '快' }], recommended: 1 } : user.includes('看看成果') ? { kind: 'review', question: '这样行吗？' } : null
-  // 记下用途 says what the session is for.
-  say(sessionId, attempt, reply, null, { ...(ask ? { ask } : {}), ...(user.includes('记下用途') ? { session_purpose: '记事' } : {}) })
+  // 记下用途 says what the session is for, 记住 keeps one point.
+  say(sessionId, attempt, reply, null, { ...(ask ? { ask } : {}), ...(user.includes('记下用途') ? { session_purpose: '记事' } : {}), ...(user.includes('记住') ? { memories: [{ message_id: said.messages.at(-1).message_id, scope: 'work', text: '交稿定在周五', knowledge: 'heard' }] } : {}) })
   send({ id, result: { stopReason: 'end_turn' } })
   if (user.includes('下线')) setTimeout(() => process.exit(0), 500)
 }

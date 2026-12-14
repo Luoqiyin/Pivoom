@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { OWN, TIERS, answerText, askText, besideText, attemptView, canReconnect, canWithdrawMessage, coreText, deliveryDetail, deliveryRows, errorText, inboxItems, madeBy, memberProblem, memberState, pausedAttempt, platformState, quotaText, routeText, sessionAskText, sessionGroups, sessionText, timeText, nativeText } from './view.js'
+import { OWN, TIERS, answerText, askText, besideText, attemptView, canReconnect, canWithdrawMessage, coreText, deliveryDetail, deliveryRows, errorText, inboxItems, madeBy, memberProblem, memoryText, memberState, pausedAttempt, platformState, quotaText, routeText, sessionAskText, sessionGroups, sessionText, timeText, nativeText } from './view.js'
 
 const base = { state: 'running', control: null, amendment_state: null, checkpoint: null }
 const a = { member_id: 'a', display_name: '深白', state: 'ready' }
@@ -184,6 +184,14 @@ test('a session of the user\'s own is asked for once, and a limit is told instea
   assert.deepEqual([seen.title, seen.subject, seen.actions, seen.ask], ['深白 想用你在 Codex 里的一个会话', '旧活', ['space'], ask])
   assert.match(seen.why, /接着做快.*以后不再问/)
   assert.match(sessionAskText({ ...ask, can_allow: false }, '深白').why, /还不能放行/)
+})
+
+test('a memory says who noted it, how they know and where it came from', () => {
+  const card = { member_id: 'a', knowledge: 'heard', authority: 'member', state: 'active' }
+  assert.equal(memoryText(card, { nameOf, place: '大厅' }).from, '深白 记的 · 听来的 · 来自 大厅')
+  assert.equal(memoryText({ ...card, from_direct: true, authority: 'user' }, { nameOf, place: '深白' }).from, '深白 记的 · 你改过 · 来自和 深白 的私聊')
+  assert.match(memoryText({ ...card, state: 'disputed' }, { nameOf }).note, /说法不一样/)
+  assert.match(memoryText({ ...card, private_reason: 'said_private' }, { nameOf }).note, /不外传/)
 })
 
 test('waiting for a session or for quota is told, whatever else the member does', () => {

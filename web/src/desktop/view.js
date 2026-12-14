@@ -10,6 +10,7 @@ const CORE = {
 const STOPPED = {
   already_running: '枢间的核心已经在另一处运行。先退出那一个，再从托盘重新启动。',
   migration_failed: '打不开本机数据，原来的文件没有动。先不要反复重启。',
+  memory_in_repository: '枢间的数据文件夹在一个 Git 仓库里，记忆可能被误传出去，所以没有启动。把那个仓库移到别处，再重新打开枢间。',
 }
 
 export function coreText({ status, error } = {}) {
@@ -297,6 +298,26 @@ export function sessionGroups({ sessions, current }) {
   return { used: sessions.filter((entry) => !mine(entry)).sort((a, b) => (b.key === current) - (a.key === current)), own: sessions.filter(mine) }
 }
 
+// One thing a member remembers.
+export const MEMORY_STATES = [
+  { id: 'active', name: '现在有效的' },
+  { id: 'disputed', name: '说法不一的' },
+  { id: 'outdated', name: '过时的' },
+  { id: 'private', name: '收回来的', own: true },
+  { id: 'shared', name: '已经转成共享的', own: true },
+]
+const KNOWN = { witnessed: '亲历的', heard: '听来的', inferred: '推断的', generated: '自己总结的' }
+const SECRET = { said_private: '你说过这个不外传。', withdrawn: '你收回过这一条。', member_kept: '对方当时拿不准，留给自己了。' }
+export function memoryText(item, { nameOf, place }) {
+  const who = nameOf(item.member_id)
+  const said = item.authority === 'user' ? '你改过' : KNOWN[item.knowledge] || ''
+  const where = item.from_direct ? `来自和 ${who} 的私聊` : place ? `来自 ${place}` : ''
+  return {
+    from: [`${who} 记的`, said, where].filter(Boolean).join(' · '),
+    note: item.state === 'disputed' ? '和另一条说法不一样，成员先不拿它当真。改正以后就算数。' : SECRET[item.private_reason] || '',
+  }
+}
+
 export const INBOX = { session_access: '等你点头', approval: '等你批准', question: '等你决定', decision: '等你决定', problem: '出了问题' }
 // The core says what kind of matter it is; the words are the page's. One broken connection is one matter, however many
 // spaces it shows in.
@@ -368,6 +389,8 @@ const ERRORS = {
   roundtrip_failed: '平台打开了，但试的那句话没有答对，没有接上。可以再试一次。',
   native_permission_mismatch: '平台实际的权限比「受限」宽，没有接上。',
   not_connected: '对方现在没有接入。',
+  invalid_memory: '这一条存不了：太长、像是凭据，或者内容里说了不外传。',
+  trusted_only: '这一步要在弹出的窗口里确认。',
   invalid_name: '名字要 1 到 20 个字，不能有 @。',
 }
 // Nothing came back, so the request may have landed. Retrying a message reuses its id and is safe.

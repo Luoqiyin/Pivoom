@@ -5,6 +5,7 @@ import { avatar, button, el } from './dom.js'
 import { stripMarkdown } from './markdown.js'
 import * as motion from './motion.js'
 import { suggestRoomTitle } from './nav-state.js'
+import { memoryView } from './memory.js'
 import { INBOX, TIERS, sessionGroups, sessionText, deliveryDetail, errorText, madeBy, platformName, memberProblem, dayText, memberState, nativeText, platformState, quotaText, timeText } from './view.js'
 
 const core = window.desktop.core
@@ -358,4 +359,4 @@ const connect = {
   },
 }
 
-export const views = { inbox, newRoom, connect }
+export const views = { inbox, newRoom, connect, memory: memoryView }

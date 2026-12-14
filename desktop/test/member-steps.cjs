@@ -317,6 +317,25 @@ module.exports = async function memberSteps({ win, approval, connecting, dialog,
   await run(win, `document.querySelector('#panel [data-key="more:own"]').click()`)
   report.ownSession = await until(page, `[...document.querySelectorAll('#panel .desk-session strong')].map((n) => n.textContent).find((text) => text.includes('读书'))`, 'and can be looked at')
   await shot(win, 'member-connected.png')
+
+  // What it kept is on the page of memories: put right there, shown in its earlier wording, forgotten after a question.
+  await run(win, key('s:lobby') + '.click()')
+  await type(`@${name} 记住，交稿定在周五`)
+  await stateOf(name, '可以聊')
+  await run(win, key('memory') + '.click()')
+  await until(page, `document.querySelector('#view .desk-memory')?.textContent.includes('交稿定在周五')`, 'kept')
+  report.memory = { from: await run(win, `document.querySelector('#view .desk-memory__from').textContent`) }
+  await click('改正')
+  await run(win, `(() => { const f = document.querySelector('[data-key="mem-text"]'); f.value = '交稿定在周六'; f.dispatchEvent(new Event('input')) })()`)
+  await click('就这么改')
+  await until(page, `document.querySelector('#view .desk-memory__text')?.textContent === '交稿定在周六'`, 'put right')
+  await click('以前怎么记的')
+  await until(page, `document.querySelector('.desk-memory__past')?.textContent.includes('交稿定在周五')`, 'its earlier wording')
+  await shot(win, 'member-memory.png')
+  await click('忘掉')
+  await until(page, `!document.querySelector('#view .desk-memory')`, 'forgotten')
+  report.memory.sharing = [await run(win, `window.desktop.core.setMemorySharing(false).then((r) => r.ok)`), await run(win, `window.desktop.core.setMemorySharing(true).then((r) => r.ok)`), await run(win, `window.desktop.core.memorySettings().then((r) => r.data.share_direct)`)]
+  await run(win, `document.querySelector('[data-key="m:' + ${id} + '"]').click()`)
   await click('断开')
   await stateOf(name, '没有接入')
   dialog.showMessageBox = ask

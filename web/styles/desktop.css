@@ -156,10 +156,18 @@ li.is-lifted .desk-item::before, .desk-group.is-lifted::before { background: var
 .desk-view { position: relative; flex: 1; min-height: 0; scrollbar-width: thin; overflow-x: hidden; overflow-y: auto; scrollbar-gutter: stable both-edges; padding: 20px 22px 40px calc(22px + var(--left)); }
 .desk-view > * { max-width: min(680px, var(--column)); margin: 0 auto 14px; }
 .desk-view > button { display: block; }
+.desk .desk-view > .desk-note, .desk .desk-view > .desk-problem { margin: 0 auto 14px; }
 .desk-card { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; border: 1px solid var(--border-hairline); border-radius: var(--radius-md); background: var(--bg-surface); font-size: 14px; line-height: 1.6; }
 .desk-card h3 { margin: 0; font-size: 15px; }
 .desk-card p { color: var(--ink-secondary); }
 .desk-card .desk-row > .desk-item__state { margin-left: auto; }
+.desk-memory__bar .desk-field { flex: 0 1 auto; }
+.desk-memory__bar input { flex: 1 1 180px; }
+.desk-card .desk-memory__text { color: var(--ink-primary); white-space: pre-wrap; overflow-wrap: anywhere; }
+.desk-memory__from { font-size: 12px; color: var(--ink-secondary); }
+.desk-memory__past { padding-left: 10px; border-left: 2px solid var(--border-strong); font-size: 13px; color: var(--ink-secondary); overflow-wrap: anywhere; }
+.desk-memory__edit { display: flex; flex-direction: column; gap: 8px; }
+.desk-memory__edit textarea { width: 100%; box-sizing: border-box; resize: none; field-sizing: content; line-height: 1.5; }
 .desk-kind { padding: 1px 8px; border-radius: var(--radius-pill); background: var(--status-neutral-bg); color: var(--status-neutral); font-size: 12px; }
 .desk-kind--approval, .desk-kind--session_access, .desk-kind--question, .desk-kind--decision { background: var(--status-warn-bg); color: var(--status-warn); }
 .desk-kind--problem { background: var(--status-guard-bg); color: var(--status-guard); }

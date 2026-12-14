@@ -89,7 +89,7 @@ listen((message) => {
     if (message.action === 'amend') send({ type: 'permission.request', instance_id, challenge: 'c-1', attempt_id: message.attempt_id, member_id: 'mem_fake', space_id: 'lobby', binding_rev: 1, policy_rev: 1, tool: 'execute', title: message.text, impact: '-', secret: 'must-not-pass' })
   }
   if (message.type === 'permission.decide') send({ type: 'command.result', instance_id, command_id: message.command_id, ok: message.challenge === 'c-1' && message.attempt_id === 'a-1', result: { allow: message.allow } })
-  if (/^member\.|^session\./.test(message.type)) {
+  if (/^member\.|^session\.|^memory\./.test(message.type)) {
     const { type, instance_id: at, command_id, ...fields } = message
     send({ type: 'command.result', instance_id, command_id, ok: true, result: { state: type, member_id: 'mem_new', display_name: JSON.stringify(fields), sessions: [], session_ref: 'must-not-pass' } })
   }

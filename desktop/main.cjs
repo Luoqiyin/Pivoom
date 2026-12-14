@@ -436,6 +436,34 @@ async function revokeSession(input) {
   return found ? core.revokeSession({ key: found.key, member_id: input.member_id, revision: found.revision }) : { ok: false, error: 'not_found' }
 }
 
+// What is shared or forgotten is read here again, so the question says what will really happen.
+const SECRET = { said_private: '你当时说过这个不外传。', withdrawn: '你收回过这一条。' }
+async function remembered(input) {
+  const result = await core.call('readMemory', { id: input && input.id, member_id: input && input.member_id })
+  return result.ok && result.data.memory.revision === input.revision ? result.data.memory : null
+}
+async function shareMemory(input) {
+  const memory = await remembered(input)
+  if (!memory) return { ok: false, error: 'revision_conflict' }
+  const words = String((input && input.text) || '').trim().slice(0, 500)
+  if (!words) return { ok: false, error: 'invalid_input' }
+  const before = SECRET[memory.private_reason]
+  if (!await confirm('把这一句告诉所有成员？', `${words}\n\n${before ? before + '现在共享，所有成员都查得到。' : '以后所有成员都查得到，记录者写明是谁。'}随时可以收回。`, '共享')) return { ok: false, error: 'cancelled' }
+  return core.changeMemory({ ...input, text: words }, 'share')
+}
+async function forgetMemory(input) {
+  const memory = await remembered(input)
+  if (!memory) return { ok: false, error: 'revision_conflict' }
+  if (!await confirm('忘掉这一条？', `${memory.text}\n\n会连同以前的版本一起删掉，不能恢复，以后也不再从原话里记回来。聊天记录不动，平台里聊过的会话可能还知道。`, '忘掉')) return { ok: false, error: 'cancelled' }
+  return core.changeMemory(input, 'forget')
+}
+async function memorySharing(on) {
+  const now = await core.call('memorySettings')
+  if (!now.ok) return now
+  if (on === true && !await confirm('以后私聊里说到的工作，也让其他成员查得到？', '只共享工作要点，写明来自和谁的私聊，不给原话。你说了「别告诉别人」的不共享。', '打开')) return { ok: false, error: 'cancelled' }
+  return core.setMemorySharing(on === true, now.data.revision)
+}
+
 // Needs no question: it brings back what the user had connected, as it was.
 async function reconnect(input) {
   const result = await core.call('native', { space_id: input && input.space_id })
@@ -518,7 +546,7 @@ function fromOurPage(event) {
 }
 
 function startCore() {
-  const dataDir = SELFTEST ? process.env.SHELL_SELFTEST_DATA || path.join(OUT_DIR, 'selftest-core') : path.join(app.getPath('userData'), 'core-v2')
+  const dataDir = SELFTEST ? process.env.SHELL_SELFTEST_DATA || path.join(app.getPath('temp'), 'pivoom-selftest-core') : path.join(app.getPath('userData'), 'core-v2')
   const bindingFile = app.isPackaged ? null : process.env.PIVOOM_BINDINGS
   core = new CoreHost({ spawn: spawnCore, dataDir, bindings: () => readBindings(bindingFile), platformPaths: () => (!app.isPackaged && process.env.PIVOOM_PLATFORMS ? JSON.parse(process.env.PIVOOM_PLATFORMS) : platformPaths()) })
   core.on('permissions', onPermissions)
@@ -537,7 +565,7 @@ function startCore() {
   ipcMain.handle('core:waiting', (event) => (fromOurPage(event) ? waitingList() : []))
   ipcMain.handle('core:review-permissions', (event) => { if (fromOurPage(event)) showApproval() })
   ipcMain.handle('core:ask-tier', (event, input) => (fromOurPage(event) ? askTier(input) : { ok: false, error: 'forbidden' }))
-  for (const [channel, ask] of [['core:connect', askConnect], ['core:renew', askRenew], ['core:disconnect', askDisconnect], ['core:reconnect', reconnect], ['core:allow-session', askSession], ['core:revoke-session', revokeSession]]) {
+  for (const [channel, ask] of [['core:connect', askConnect], ['core:renew', askRenew], ['core:disconnect', askDisconnect], ['core:reconnect', reconnect], ['core:allow-session', askSession], ['core:revoke-session', revokeSession], ['core:share-memory', shareMemory], ['core:forget-memory', forgetMemory], ['core:memory-sharing', memorySharing]]) {
     ipcMain.handle(channel, (event, input) => (fromOurPage(event) ? ask(input) : { ok: false, error: 'forbidden' }))
   }
   ipcMain.handle('connect:about', (event) => (fromConnect(event) && joining ? { name: PLATFORM_NAMES[joining.platform], member: joining.member ? String(joining.member.display_name) : null, until: until() } : null))
