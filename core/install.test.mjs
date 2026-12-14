@@ -145,7 +145,7 @@ test('connection is private, single-use, verified, fenced on failure, replaceabl
   assert.equal((await f.native()).members.length,1)
 })
 
-test('one member, concurrent rooms and a direct use separate lazy sessions with a shared permission choice',async t=>{
+test('first room reuses lobby, concurrent work avoids its busy session and direct stays separate',async t=>{
   const f=await fixture(t)
   const {member_id:m}=await f.connect()
   const create=async title=>(await f.req('/rooms',{title,member_ids:[m],client_request_id:randomUUID(),visibility:'members'})).space.space_id
@@ -180,7 +180,8 @@ test('one member, concurrent rooms and a direct use separate lazy sessions with 
   await f.send(a,'again',m)
   await until(()=>f.calls.length===4)
   assert.equal(f.calls[3].b.session_ref,f.calls[0].b.session_ref)
-  assert.equal(f.created.length,4)
+  assert.equal(f.calls[0].b.session_ref,f.probes[0].session_ref)
+  assert.equal(f.created.length,3)
   f.calls[3].finish('ok')
 })
 
@@ -392,7 +393,8 @@ test('paused room does not relay a member mention, including after resuming',asy
   await f.req(path+'/resume',{})
   await sleep(35)
   assert.equal(f.calls.length,1)
-  assert.equal(f.created.length,3)
+  assert.equal(f.calls[0].b.session_ref,f.probes[0].session_ref)
+  assert.equal(f.created.length,2)
 })
 
 test('default names survive renames, later registrations, restore and restart',async t=>{
@@ -438,7 +440,8 @@ test('managed routes and quota readers follow a moved executable without changin
   await until(()=>f.calls.length===1)
   f.calls[0].finish('answer')
   await until(async()=> (await f.snapshot(space.space_id)).length===2)
-  const ids=f.created.map(c=>c.session_ref).sort()
+  const original=f.probes[0].session_ref
+  assert.equal(f.calls[0].b.session_ref,original)
   await f.host.close()
   const store=openStorage(f.dir)
   try {
@@ -449,7 +452,8 @@ test('managed routes and quota readers follow a moved executable without changin
   f.loads.length=0
   f.bin=join(f.dir,'new-version','codex-executable')
   await f.start()
-  assert.deepEqual(f.loads.map(c=>c.session_ref).sort(),ids)
+  assert.deepEqual(f.loads.map(c=>c.space_id).sort(),['lobby',space.space_id].sort())
+  assert.ok(f.loads.every(c=>c.session_ref===original))
   assert.ok(f.loads.every(c=>c.executable===f.bin && c.tier==='observe' && c.binding_rev===1))
   await f.req('/quota')
   assert.deepEqual(f.reads.at(-1).options,{codexBin:f.bin})
@@ -487,8 +491,8 @@ test('trusted renewal extends expired lobby and room grants together even after 
     if (!i) {await f.host.close();await f.start()}
   }
   assert.equal(f.probes.length,1)
-  assert.equal(f.created.length,2)
-  assert.equal(new Set(f.loads.map(b=>b.session_ref)).size,2)
+  assert.equal(f.created.length,1)
+  assert.deepEqual(new Set(f.loads.map(b=>b.session_ref)),new Set([f.probes[0].session_ref]))
 })
 
 test('legacy discovery and member connections do not reveal user titles or accept direct refs',async t=>{
@@ -682,8 +686,8 @@ test('user session requires private allow, checks busy every time and respects r
   f.calls[4].finish('done')
 })
 
-test('only approved single-human policy carries the creating session across rooms',async t=>{
-  for (const policy of [{},{approved:true,otherHumans:true},{approved:true}]) {
+test('creating session follows the member by default, but another human requires checked sources',async t=>{
+  for (const policy of [undefined,{otherHumans:true}]) {
     const f=await fixture(t,policy)
     const {member_id:m}=await f.connect()
     await f.send('lobby','make room',m)
@@ -693,7 +697,14 @@ test('only approved single-human policy carries the creating session across room
     await until(room)
     await f.send((await room()).space_id,'hello',m)
     await until(()=>f.calls.length===2)
-    assert.equal(f.calls[0].b.session_ref===f.calls[1].b.session_ref,!!policy.approved&&!policy.otherHumans)
+    assert.equal(f.calls[0].b.session_ref===f.calls[1].b.session_ref,!policy?.otherHumans)
+    const lobby=await f.req('/members/'+m+'/sessions?space_id=lobby')
+    const here=await f.req('/members/'+m+'/sessions?space_id='+(await room()).space_id)
+    assert.equal(lobby.current===here.current,!policy?.otherHumans)
+    if (policy?.otherHumans) {
+      assert.equal(lobby.sessions.find(r=>r.key===here.current).reason,'scope')
+      assert.equal(here.sessions.find(r=>r.key===lobby.current).reason,'scope')
+    }
     f.calls[1].finish('done')
   }
 })
@@ -844,7 +855,7 @@ test('memory: private expansion needs trusted review, correction wins over an un
 })
 
 test('memory: other humans get no private recall or automatic writeback',async t=>{
-  const f=await fixture(t,{approved:true,otherHumans:true})
+  const f=await fixture(t,{otherHumans:true})
   const m=(await f.connect()).member_id
   await f.send('lobby','first',m)
   await until(()=>f.calls.length===1)
@@ -881,4 +892,30 @@ test('memory: unauthorized origin disables original lookup, preserves only the s
   assert.match(next.call.text,/星期六检查/)
   assert.doesNotMatch(next.call.text,/在私聊里确定/)
   await next.finish()
+})
+
+test('default reuse spans rooms but a direct remains separate in both directions',async t=>{
+  const f=await fixture(t)
+  const {member_id:m}=await f.connect()
+  const direct=(await f.req('/spaces',{peer_id:m})).space.space_id
+  const post=async space=>{
+    const n=f.calls.length
+    await f.send(space,'sample '+n,m)
+    await until(()=>f.calls.length===n+1)
+    const call=f.calls[n]
+    call.finish('done')
+    await until(async()=> (await f.native(space)).binding.state==='ready')
+    return call.b.session_ref
+  }
+  const lobby=await post('lobby')
+  const dm=await post(direct)
+  assert.notEqual(dm,lobby)
+  for (const title of ['A','B']) {
+    const {space}=await f.req('/rooms',{client_request_id:title,title,visibility:'members',member_ids:[m]})
+    assert.equal(await post(space.space_id),lobby)
+  }
+  assert.equal(await post('lobby'),lobby)
+  assert.equal(f.created.length,2)
+  const views=await Promise.all(['lobby',direct].map(id=>f.req('/members/'+m+'/sessions?space_id='+id)))
+  for (const [i,v] of views.entries()) assert.equal(v.sessions.find(s=>s.key===views[1-i].current).reason,'scope')
 })
