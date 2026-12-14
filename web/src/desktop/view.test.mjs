@@ -210,6 +210,8 @@ test('someone named from outside the room is asked in and shown nothing yet', ()
 
 test('connecting, quota and a missing platform each say what is the matter', () => {
   assert.deepEqual([{ connected: true }, { installed: true }, { installed: true, problem: 'unsupported_platform' }, { installed: false, problem: 'not_installed' }].map(platformState), ['已接入', '已安装，还没接入', '还不能接入', '这台电脑上没找到'])
+  const [stopped] = inboxItems([{ item_id: 'team-m', kind: 'problem', reason: 'teamwork_limit', space_id: 'room', message_id: 'm', member_id: 'a' }], nameOf)
+  assert.deepEqual([stopped.space_id, stopped.message_id, stopped.actions], ['room', 'm', ['open']])
   const [quota] = inboxItems([{ item_id: 'q', kind: 'problem', reason: 'quota_unavailable', space_id: 'lobby', member_id: 'a' }], nameOf)
   assert.match(quota.title, /读不到 深白 的额度/)
   assert.match(quota.why, /不影响聊天/)

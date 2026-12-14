@@ -112,6 +112,7 @@ function member(id) {
       block('', row(avatar(who), el('span', {}, who.state ? memberState(who) : '这里看不到状态')), problem ? note(problem) : null,
         row(reconnectButton(who),spaceOf()?.kind === 'direct' && here ? null : button('私聊', () => openDirect(id), 'btn-primary'),
           has('updateMember') && ['ready', 'busy', 'paused'].includes(who.state) ? button(who.state === 'paused' ? '恢复' : '先别参与', () => act('updateMember', { member_id: id, paused: who.state !== 'paused' })) : null)),
+      who.about ? block('擅长什么', el('p', {}, who.about), note('这是它自己说的，其他成员找人帮忙时会参考。')) : null,
       who.tier || who.native_permissions ? block('能做什么', who.tier ? tierPicker(who) : null, note(nativeText(who))) : null,
       who.quota?.length ? block('额度', who.quota.map(quotaRow)) : null,
       sessions(who, here),

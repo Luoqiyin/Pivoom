@@ -1,4 +1,5 @@
 import { Memory } from './memory.mjs'
+import { Team } from './team.mjs'
 import { upload } from './attachments.mjs'
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { createServer } from 'node:http'
@@ -95,6 +96,7 @@ export async function openHost({ data_dir, legacy_path, agy, bindings, routing, 
   const ledger = new Ledger(storage.db)
   let memory
   try { memory=new Memory(ledger,data_dir) } catch (err) { storage.close();throw err }
+  new Team(ledger)
   const keys = { instance_id: randomUUID(), read_token: token(), write_token: token() }
   const stream = events(keys.instance_id)
   const health = { instance_id: keys.instance_id, status: 'running', last_error: null,

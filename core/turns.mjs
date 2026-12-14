@@ -200,7 +200,8 @@ export class Turns {
     const prompt = project(this.ledger.preferences?.decorate(this.binding)??this.binding, key, {
       ...this.ledger.book?.project(this.binding),
       ...this.ledger.memory?.project(this.binding,key,rows),
-      members: this.ledger.dispatch.roster(b.space_id),
+      members: this.ledger.team.roster(b.space_id,b.member_id),
+      ...(this.ledger.team.about(b.member_id)?{}:{introduce:true}),
       ...(b.space_id==='lobby'?{room_options:this.ledger.optionsFor(b.member_id)}:{}),
       ...(asked.length?{waiting_for_user:asked}:{}),
       messages: rows.map(r => ({
@@ -318,6 +319,7 @@ export class Turns {
             .get(b.space_id, input, reader)) throw deny()
         }
       }
+      this.ledger.team.note(b.member_id,result.about)
       const stop = turn.control === 'stop_checkpoint'
       if (turn.control === 'stop_now' || (turn.mixed && source !== 'group_tool')) throw deny()
       const last = JSON.parse(turn.amendments).at(-1)

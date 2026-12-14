@@ -75,6 +75,7 @@ export class Preferences {
     const platform=member.platform??this.ledger.dispatch.root(member.member_id)?.binding.platform
     return {...member,display_name:row?.display_name??member.display_name,
       default_name:member.member_id===operator?'我':row?.default_name??member.display_name,
+      about:this.ledger.team?.about(member.member_id)??null,
       quota:this.quotas.get(platform)?.rows??null}
   }
 

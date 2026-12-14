@@ -337,6 +337,7 @@ export function inboxItems(items, nameOf, asks = []) {
     }
     if (item.kind === 'question') return [{ ...item, title: (ASK[item.reason] || ASK.question).title(name), why: stripMarkdown(item.question), actions: ['open'] }]
     if (item.kind === 'decision') return [{ ...item, title: `不确定 ${name} 有没有做完`, why: '先到对应的平台窗口看一眼，别急着重发。看过之后，在那条消息下面选「看过了，不等了」。', actions: ['open'] }]
+    if (item.reason === 'teamwork_limit') return [{ ...item, title: '它们来回商量了很多轮，先停下来等你', why: `最后说话的是 ${name}。看一眼说到哪了，你回一句，它们就接着做。`, actions: ['open'] }]
     if (item.reason === 'quota_unavailable') return [{ ...item, space_id: null, title: `读不到 ${name} 的额度`, why: '不影响聊天。用了多少，可以到对应的平台里看。', actions: ['member'] }]
     const key = item.member_id + ' ' + item.reason
     if (item.kind !== 'problem' || told.has(key)) return []

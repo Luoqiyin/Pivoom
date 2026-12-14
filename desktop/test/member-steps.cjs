@@ -47,6 +47,13 @@ module.exports = async function memberSteps({ win, approval, connecting, dialog,
   report.open = 'no mention still gets picked up'
 
   await free()
+  await stateOf('白芷', '可以聊')
+  await type('@青竹 做完找人核')
+  await last('改好了，两个人都看过')
+  report.together = await run(win, `[...document.querySelectorAll('.msg-row--agent')].slice(-3).map((n) => n.textContent.includes('请你核对') ? 'asked' : n.textContent.includes('第七条要改') ? 'handed back' : n.textContent.includes('两个人都看过') ? 'summed up' : '?').join(', ')`)
+  await shot(win, 'member-together.png')
+
+  await free()
   await type('@青竹 慢慢做这件事')
   await click('改要求')
   await run(win, `(() => { const f = document.querySelector('.desk-amend input'); f.value = '换个做法'; f.dispatchEvent(new Event('input')); f.form.requestSubmit() })()`)

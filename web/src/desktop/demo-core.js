@@ -11,8 +11,8 @@ const fail = (error, field) => ({ ok: false, status: 400, error, ...(field ? { f
 
 const member = (id, name, platform, extra = {}) => ({ member_id: id, display_name: name, default_name: name, platform, state: 'ready', tier: 'limited', binding_rev: 1, policy_rev: 1, binding: { title: '枢间专用会话', exclusive: true, expires_at: ago(-14 * 1440) }, quota: [], ...extra })
 const members = [
-  member('mem_claude', 'Claude', 'Claude 桌面版', { quota: [{ window: 'fiveHours', used_percent: 31, observed_at: ago(2) }, { window: 'week', used_percent: 64, observed_at: ago(2) }] }),
-  member('mem_gpt', 'GPT', 'Codex', { tier: 'trusted', quota: [{ window: 'fiveHours', used_percent: 12, observed_at: ago(4) }, { window: 'week', used_percent: 20, observed_at: ago(4) }] }),
+  member('mem_claude', 'Claude', 'Claude 桌面版', { about: '想方案、写文字、把大家的结果收成一份', quota: [{ window: 'fiveHours', used_percent: 31, observed_at: ago(2) }, { window: 'week', used_percent: 64, observed_at: ago(2) }] }),
+  member('mem_gpt', 'GPT', 'Codex', { about: '查资料、算数字、整理表格', tier: 'trusted', quota: [{ window: 'fiveHours', used_percent: 12, observed_at: ago(4) }, { window: 'week', used_percent: 20, observed_at: ago(4) }] }),
   member('mem_gemini', 'Gemini', 'Antigravity', { state: 'busy', binding: { title: '界面讨论', exclusive: false, expires_at: ago(-3 * 1440) }, quota: [{ window: 'week', used_percent: null }] }),
   member('mem_deepseek', 'DeepSeek', 'DeepSeek Harness', { state: 'unavailable', reason: 'connection_lost', quota: [{ window: 'month', used_percent: 58, observed_at: ago(40) }] }),
 ]

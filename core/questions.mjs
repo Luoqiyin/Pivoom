@@ -6,7 +6,7 @@ const KINDS = ['choice','question','review']
 const LIMIT = 5
 
 // What the user picks is sent as the user's own words. So what is shown must be all there is: nothing invisible.
-const line = (text,max) => {
+export const line = (text,max) => {
   if (typeof text !== 'string') return null
   const shown = text.replace(/\s+/gu,' ').replace(/[\p{Cc}\p{Cf}\p{Cs}\p{Default_Ignorable_Code_Point}]/gu,'').trim()
   return shown && shown.length <= max && cleanText(shown) ? shown : null

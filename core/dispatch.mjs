@@ -109,7 +109,7 @@ export class Dispatch {
         items.push({...row,item_id:'decision-'+row.attempt_id,kind:'decision'})
       }
     }
-    items.push(...this.ledger.questions.attention(),...this.ledger.book.attention())
+    items.push(...this.ledger.questions.attention(),...this.ledger.team.attention(),...this.ledger.book.attention())
     return {items:items.sort((a,b)=>b.created_at.localeCompare(a.created_at))}
   }
 
@@ -178,33 +178,12 @@ export class Dispatch {
     const audience = this.roster(space).filter(m => m.member_id !== author && inputs.every(source =>
       this.db.prepare('SELECT 1 FROM readers WHERE space_id=? AND message_id=? AND member_id=?')
         .get(space,source,m.member_id)))
-    const requested = Array.isArray(answer.mentions) && answer.mentions.length
-      ? answer.mentions : textMentions(answer.reply,this.members(space))
+    const named = Array.isArray(answer.mentions) && answer.mentions.length>0
+    const requested = named ? answer.mentions : textMentions(answer.reply,this.members(space))
     const mentions = [...new Set(requested)].filter(id=>audience.some(m=>m.member_id===id))
     this.db.prepare('UPDATE messages SET mentions=? WHERE space_id=? AND message_id=?')
       .run(JSON.stringify(mentions), space, id)
-    // An explicit new contribution may return to a participant only with
-    // budget for autonomous continuation. Repeated content never starts a loop.
-    const ancestors = this.db.prepare("WITH RECURSIVE chain(id) AS (SELECT message_id FROM deliveries " +
-      "WHERE attempt_id=? AND wake IS NOT NULL UNION " +
-      "SELECT s.source_id FROM sources s JOIN chain c ON s.message_id=c.id JOIN native_turns t " +
-      "ON t.reply_message_id=s.message_id JOIN deliveries d ON d.attempt_id=t.attempt_id " +
-      "AND d.message_id=s.source_id WHERE s.space_id=? AND d.wake IS NOT NULL) " +
-      "SELECT DISTINCT member_id FROM deliveries JOIN chain ON id=message_id WHERE space_id=? AND wake IS NOT NULL")
-      .all(attempt,space,space).map(r => r.member_id)
-    const targets = mentions.filter(member => {
-      if (!ancestors.includes(member)) return true
-      const budget = this.sessions.get(key(space,member))?.binding.continuation_budget
-      if (!Number.isSafeInteger(budget) || budget <= 0) return false
-      const seen = this.db.prepare(`SELECT 1 FROM messages WHERE space_id=? AND author_id=? AND body=? AND message_id<>?`)
-        .get(space,author,answer.reply,id)
-      if (seen) return false
-      const used = this.db.prepare("SELECT count(*) n FROM receipts WHERE space_id=? AND subject_id=? AND kind='continuation.reserved'")
-        .get(space,member).n
-      if (used >= budget) return false
-      record(this.db,space,'continuation.reserved',member,{ message_id:id })
-      return true
-    })
+    const targets = this.ledger.team.targets(space,author,attempt,id,answer.reply,mentions,named)
     this.route(space,id,targets,audience.map(m => m.member_id))
   }
 

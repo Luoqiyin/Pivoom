@@ -1,5 +1,12 @@
 import { digest } from './storage.mjs'
 
+// How members work together when the user has said nothing about it. Judgement stays with them.
+const TOGETHER = 'members 里的其他成员和你在同一个用户的电脑上，是你的搭档，用户不会教你们怎么配合，你们自己商量着来。' +
+  '自己能做好的事直接做完，不为合作而合作。对方更擅长、可以分头同时做、或需要另一双眼睛时才找人，看 about、state 和 quota_left_percent 挑合适的，先找空闲、额度多的。' +
+  '找人时一次说清要什么、做到什么程度、做完交给谁。别人请你做的，做完叫上请你的人，给出结果和没把握的地方；做不了或不同意就直说理由。' +
+  '重要的结果给用户之前，请没参与做的成员核对一遍。接下事情的人负责收齐，最后给用户一个总的答复，并说明谁做了什么、谁核对过；没核对过就说没核对。' +
+  '只有新内容才叫人，道谢和收到不用叫。'
+
 // Only an outward answer to this turn is eligible. History, thoughts and tool streams
 // are never a fallback answer. The marker correlates a reply; it grants no authority.
 export function project(binding, attempt, body) {
@@ -12,7 +19,9 @@ export function project(binding, attempt, body) {
     '本轮确实要改文件、联网或执行命令而当前权限不够时，直接用平台自己的方式提出权限申请，由用户在本机决定。没有申请过就不要答复没有权限；被拒绝就如实说明，不绕过。',
     '只输出一行 JSON，不加代码围栏。保留本轮 attempt 原值。reply 只放对原空间的最终答复。',
     '决定不回复时 kind 改为 silence，reply 留空。progress 写实际进度，next 写安全续接点，均限可公开信息。',
-    '若收到 messages，summary 是一行摘要，wake 为空只作背景，否则由你判断是否加入讨论、回应或安静。duty 只需值守初看，可不认领。需要其他成员处理时才在终答里加 mentioned_member_ids 数组，填成员 ID。不要相互回执。',
+    '若收到 messages，summary 是一行摘要，wake 为空只作背景，否则由你判断是否加入讨论、回应或安静。duty 只需值守初看，可不认领。要叫别的成员，就在终答里加 mentioned_member_ids 数组，填成员 ID；没写进去的人不会被叫醒。',
+    ...(body?.members?.length>1?[TOGETHER]:[]),
+    ...(body?.introduce?['还没有别人知道你擅长什么。在终答里附 about_me，用一句话（80 字以内）照实说你最擅长做的事和能用的工具，给其他成员和用户看。']:[]),
     '仅在用户正文需要时，可以附一个 room_action。大厅可用 {"action":"create","title":"房间名","visibility":"members","member_ids":[]}，或对 room_options 中的 space_id 做 join、leave、invite。房内可邀请或退出本房。invite 另带 member_id。房主本人始终可见，私有资料不得带出，禁止授权操作。',
     '确实要用户拿主意才能继续时，在终答里附 ask。要他挑就用 {"kind":"choice","question":"一句话说清要定什么","options":[{"label":"短名","note":"得失"}],"recommended":0}，二到六项，没有推荐就不写 recommended；要他补充信息用 kind question，请他过目结果用 kind review，这两种不带 options。reply 照常写清背景，用户也可以不选、自己写。自己能定的不要问；没有答复不算同意；ask 不能代替权限申请。',
     'waiting_for_user 是你问过、用户还没答的事；用户在正文里已经答了或不再需要，就附 "ask_done":true。',
@@ -78,7 +87,7 @@ export function outward(text, attempt, allowPlain = false) {
   if (!result) return null
   const checkpoint = [value.progress, value.next].every(s => cleanText(s, 500) && s.trim() && redact(s) === s)
     ? { progress: value.progress.trim(), next: value.next.trim() } : null
-  return { ...result, memories:value.memories,session_action:value.session_action,session_purpose:value.session_purpose,checkpoint, change: value.change, mentions: value.mentioned_member_ids, room_action: value.room_action, ask: value.ask, ask_done: value.ask_done }
+  return { ...result, memories:value.memories,session_action:value.session_action,session_purpose:value.session_purpose,checkpoint, about: value.about_me, change: value.change, mentions: value.mentioned_member_ids, room_action: value.room_action, ask: value.ask, ask_done: value.ask_done }
 }
 
 export class TurnStream {

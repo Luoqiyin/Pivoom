@@ -9,6 +9,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { openHost } from './host.mjs'
 import { decide } from './permissions.mjs'
 import { question } from './questions.mjs'
+import { ROUNDS, Team } from './team.mjs'
 
 async function until(check) {
   for (let i=0;i<150;i++) {
@@ -107,7 +108,7 @@ test('one mention, coalescing, delayed summary and simultaneous mentions are per
   assert.deepEqual((await f.snapshot()).slice(4).map(m=>m.reply_to_message_id),[after[3].message_id,after[3].message_id])
 })
 
-test('duty rotates after a batch, explicitly named peer can respond but cannot create an echo',async t=>{
+test('duty rotates after a batch, and what a peer was asked for comes back once, never as an echo',async t=>{
   const f = await fixture(t,['r1','r2','r3'].map(client_request_id=>({space_id:'lobby',kind:'request',client_request_id})))
   await f.send('请看',[],'r1')
   await f.send('补充',[],'r2')
@@ -122,10 +123,92 @@ test('duty rotates after a batch, explicitly named peer can respond but cannot c
   await until(()=>f.calls.length===3)
   assert.equal(f.calls[2].binding.member_id,'a')
   f.calls[2].finish('请 b 看',['b'])
-  await until(async()=> (await f.snapshot()).length===5)
+  await until(()=>f.calls.length===4)
+  assert.equal(f.calls[3].binding.member_id,'b')
+  f.calls[3].finish('请 a 处理',['a'])
+  await until(async()=> (await f.snapshot()).length===6)
   await sleep(130)
-  assert.equal(f.calls.length,3)
+  assert.equal(f.calls.length,4)
   assert.equal((await f.snapshot()).at(-1).deliveries[0].mode,'summary')
+})
+
+test('an exchange between members stops at the limit, tells the user, and goes on when the user speaks',async t=>{
+  const f = await fixture(t)
+  const stopped = async()=> (await f.req('/../attention')).items.filter(i=>i.reason==='teamwork_limit')
+  await f.send('一起做',['a'])
+  for (let n=0;;n++) {
+    await until(async()=>f.calls.length>n || (await stopped()).length)
+    if (f.calls.length===n) break
+    assert.ok(n<2*ROUNDS,'no end')
+    f.calls[n].finish('第 '+n+' 步',[f.calls[n].binding.member_id==='a'?'b':'a'])
+  }
+  assert.equal(f.calls.filter(c=>c.binding.member_id==='a').length,ROUNDS)
+  const [item] = await stopped()
+  assert.equal(item.message_id,(await f.snapshot()).at(-1).message_id)
+  const n = f.calls.length
+  await f.send('接着做',['a'])
+  await until(()=>f.calls.length===n+1)
+  assert.equal((await stopped()).length,0)
+  f.calls[n].finish('b 再看一眼',['b'])
+  await until(()=>f.calls.length===n+2)
+})
+
+test('a name in the prose hands a first answer back but never keeps members talking',async t=>{
+  const f = await fixture(t)
+  await f.send('都看看',['a','b'])
+  await until(()=>f.calls.length===2)
+  f.calls[0].finish('@'+(f.calls[0].binding.member_id==='a'?'b':'a')+' 说得对')
+  f.calls[1].finish('@'+(f.calls[1].binding.member_id==='a'?'b':'a')+' 也说得对')
+  await until(async()=> (await f.snapshot()).length===3)
+  await sleep(130)
+  assert.equal(f.calls.length,2)
+  await f.send('换一件事',['a'])
+  await until(()=>f.calls.length===3)
+  f.calls[2].finish('请核对',['b'])
+  await until(()=>f.calls.length===4)
+  f.calls[3].finish('@a 核完了')
+  await until(()=>f.calls.length===5)
+  assert.equal(f.calls[4].binding.member_id,'a')
+  f.calls[4].finish('@b 谢谢')
+  await until(async()=> (await f.snapshot()).length===7)
+  await sleep(130)
+  assert.equal(f.calls.length,5)
+})
+
+test('members know each other: platform, state and their own words, kept over a restart',async t=>{
+  const f = await fixture(t)
+  await f.send('你好',['a'])
+  await until(()=>f.calls.length===1)
+  const first = f.calls[0].input
+  assert.equal(first.introduce,true)
+  assert.deepEqual(first.members[0],{member_id:'a',display_name:first.members[0].display_name})
+  assert.equal(first.members[1].platform,'Codex')
+  assert.equal(first.members[1].state,'free')
+  assert.ok(!('quota_left_percent' in first.members[1]))
+  await f.send('你也来',['b'])
+  await until(()=>f.calls.length===2)
+  assert.equal(f.calls[1].input.members[0].state,'busy')
+  f.calls[0].finish('你好',[],{about_me:'  擅长查资料\n和看图 '})
+  f.calls[1].finish('好',[],{about_me:'长'.repeat(81)})
+  await until(async()=> (await f.view()).members.every(m=>m.state==='ready'))
+  await f.restart()
+  await f.send('再来',['a','b'])
+  await until(()=>f.calls.length===4)
+  const b = f.calls.slice(2).find(c=>c.binding.member_id==='b').input
+  const a = f.calls.slice(2).find(c=>c.binding.member_id==='a').input
+  assert.equal(b.members[0].about,'擅长查资料 和看图')
+  assert.equal(b.introduce,true)
+  assert.equal('introduce' in a,false)
+  assert.equal((await f.view()).members.find(m=>m.member_id==='a').about,'擅长查资料 和看图')
+})
+
+test('quota left follows the tightest window and stays out when unknown or past its reset',()=>{
+  const left = rows => Team.prototype.left.call({ledger:{preferences:{quotas:new Map([['codex',{rows}]])}}},'codex')
+  const soon = new Date(Date.now()+60000).toISOString(), past = new Date(Date.now()-60000).toISOString()
+  assert.equal(left([{used_percent:97.6,resets_at:soon},{used_percent:40,resets_at:soon}]),2)
+  assert.equal(left([{used_percent:100,resets_at:past},{used_percent:40,resets_at:soon}]),60)
+  assert.equal(left([{used_percent:null,resets_at:null}]),null)
+  assert.equal(left(undefined),null)
 })
 
 test('busy delivery persists across restart, unknown is never retried, settlement drains the queue',async t=>{
