@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { OWN, TIERS, answerText, askText, besideText, attemptView, canReconnect, canWithdrawMessage, coreText, deliveryDetail, deliveryRows, errorText, inboxItems, madeBy, memberProblem, memoryText, memberState, pausedAttempt, platformState, quotaText, routeText, sessionAskText, sessionGroups, sessionText, timeText, nativeText } from './view.js'
+import { OWN, TIERS, answerText, askText, besideText, attemptView, canReconnect, canWithdrawMessage, coreText, deliveryDetail, deliveryRows, directMemorySyncText, errorText, inboxItems, madeBy, memberProblem, memoryText, memberState, pausedAttempt, platformState, quotaText, routeText, sessionAskText, sessionGroups, sessionText, timeText, nativeText } from './view.js'
 
 const base = { state: 'running', control: null, amendment_state: null, checkpoint: null }
 const a = { member_id: 'a', display_name: '深白', state: 'ready' }
@@ -187,11 +187,18 @@ test('a session of the user\'s own is asked for once, and a limit is told instea
 })
 
 test('a memory says who noted it, how they know and where it came from', () => {
-  const card = { member_id: 'a', knowledge: 'heard', authority: 'member', state: 'active' }
+  const card = { member_id: 'a', scope: 'work', knowledge: 'heard', authority: 'member', state: 'active' }
   assert.equal(memoryText(card, { nameOf, place: '大厅' }).from, '深白 记的 · 听来的 · 来自 大厅')
-  assert.equal(memoryText({ ...card, from_direct: true, authority: 'user' }, { nameOf, place: '深白' }).from, '深白 记的 · 你改过 · 来自和 深白 的私聊')
+  const directUser = memoryText({ ...card, from_direct: true, authority: 'user' }, { nameOf, place: '深白' })
+  assert.equal(directUser.from, '深白 记的 · 你改过 · 来自和 深白 的私聊')
+  assert.deepEqual(directUser.badges.map((b) => b.text), ['你改过', '来自私聊'])
   assert.match(memoryText({ ...card, state: 'disputed' }, { nameOf }).note, /说法不一样/)
+  assert.match(memoryText({ ...card, state: 'outdated' }, { nameOf }).note, /不再拿它当现在的事/)
   assert.match(memoryText({ ...card, private_reason: 'said_private' }, { nameOf }).note, /不外传/)
+  assert.equal(directMemorySyncText([{ text: '周五之前要把清单发出去' }]), '已同步 1 条工作要点（“周五之前要把清单发出去”）')
+  assert.equal(directMemorySyncText([{ text: 'a' }, { text: 'b' }]), '已同步 2 条工作要点')
+  assert.equal(directMemorySyncText([]), '')
+  assert.match(routeText({ kind: 'direct' }, [a], [], { privateOnly: true }), /不会记进大家共享的记忆/)
 })
 
 test('waiting for a session or for quota is told, whatever else the member does', () => {

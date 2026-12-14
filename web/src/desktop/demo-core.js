@@ -39,6 +39,7 @@ const messages = [
   say('room_notes', 'mem_gpt', '重复的笔记有十一条，我先按主题并成四组，原来的都留着。', 22, asking('review', '四组这样分行不行？')),
   say('room_inner', 'mem_gpt', '前半份我来校，后半份你来。', 50),
   say('direct_claude', 'mem_claude', '你昨天说的那本书我看完目录了，想聊的时候叫我。', 90, asking('question', '那本书你打算读到哪一章为止？')),
+  say('direct_claude', HUMAN, '对了，周五之前要把清单发出去。礼物还没定，先别让其他人知道。', 89, { deliveries: [{ member_id: 'mem_claude', mode: 'full', wake: 'direct', state: 'replied', attempt_id: null }] }),
 ]
 spaces[1].source = { space_id: 'lobby', message_id: messages[0].message_id }
 for (const entry of spaces.slice(0, 2)) entry.read = messages.findLast((message) => message.space_id === entry.space_id).message_id
@@ -72,10 +73,10 @@ let memories = [
   memory('c1', 'mem_gemini', '周日下午有雨，户外的行程排在周六', { source: { space_id: 'lobby', message_id: messages[2].message_id }, updated_at: ago(34) }),
   memory('c2', 'mem_claude', '备选的三处都在两小时车程以内，住一晚花费差不多', { knowledge: 'witnessed', source: { space_id: 'room_trip', message_id: messages[3].message_id }, updated_at: ago(30) }),
   memory('c3', 'mem_gpt', '读书笔记按主题分四组，原来的都留着', { knowledge: 'witnessed', revision: 2, authority: 'user', versions: ['读书笔记按时间分组'], updated_at: ago(20) }),
-  memory('c4', 'mem_claude', '周五之前要把清单发出去', { from_direct: true, updated_at: ago(90) }),
+  memory('c4', 'mem_claude', '周五之前要把清单发出去', { from_direct: true, source: { space_id: 'direct_claude', message_id: messages[8].message_id }, updated_at: ago(89) }),
   memory('c5', 'mem_gpt', '稿子后半份由 GPT 校', { state: 'disputed', knowledge: 'inferred', updated_at: ago(45) }),
-  memory('c6', 'mem_claude', '聊到那本书时特别有兴致，想找机会接着聊', { scope: 'social', knowledge: 'witnessed', from_direct: true, updated_at: ago(88) }),
-  memory('c7', 'mem_claude', '礼物还没定，先别让其他人知道', { scope: 'social', private_reason: 'said_private', from_direct: true, updated_at: ago(87) }),
+  memory('c6', 'mem_claude', '聊到那本书时特别有兴致，想找机会接着聊', { scope: 'social', knowledge: 'witnessed', from_direct: true, source: { space_id: 'direct_claude', message_id: messages[7].message_id }, updated_at: ago(88) }),
+  memory('c7', 'mem_claude', '礼物还没定，先别让其他人知道', { scope: 'social', private_reason: 'said_private', from_direct: true, source: { space_id: 'direct_claude', message_id: messages[8].message_id }, updated_at: ago(87) }),
 ]
 let memorySettings = { share_direct: true, revision: 1 }
 const defaults = { autonomy: { unattended_proactive_enabled: false, quiet_hours: null, hard_cap_percent: 90, budget_mode: 'pace', budget_floor_percent: 5, stale_minutes: 15, idle_first_minutes: 10, idle_max_minutes: 240 }, notify: { desktop: true, rooms: 'dot', member_rooms: false }, names: { human: '我', members: {} }, app: { open_at_login: false, close_to_tray: true } }
@@ -179,7 +180,7 @@ const core = {
     return ok()
   },
   revokeSession: async ({ member_id, key }) => { find(sessionsOf[member_id].sessions, 'key', key).access = 'revoked'; changed(); return ok() },
-  listMemories: async ({ member_id, scope, state: wanted, q = '' }) => ok({ items: memories.filter((item) => item.scope === scope && (scope === 'work' || item.member_id === member_id) && item.state === wanted && item.text.includes(q)).sort((a, b) => b.updated_at.localeCompare(a.updated_at)).map(({ versions, ...item }) => item) }),
+  listMemories: async ({ member_id, scope, state: wanted, q = '' }) => ok({ items: memories.filter((item) => item.scope === scope && (scope === 'work' || item.member_id === member_id) && item.state === wanted && item.text.toLowerCase().includes(q.toLowerCase())).sort((a, b) => b.updated_at.localeCompare(a.updated_at)).map(({ versions, ...item }) => item) }),
   readMemory: async ({ id }) => { const { versions = [], ...item } = find(memories, 'id', id); return ok({ memory: item, versions: [{ revision: item.revision, text: item.text, updated: item.updated_at }, ...versions.map((text, i) => ({ revision: i + 1, text, updated: ago(400) }))] }) },
   changeMemory: async ({ id, revision, action, text }) => {
     const item = find(memories, 'id', id)
@@ -232,14 +233,14 @@ const core = {
     if (!entry || (space_id && entry.space_id !== space_id)) return fail('not_found')
     return { ok: true, status: 200, data: { bytes: new Uint8Array(entry.bytes), media_type: entry.media_type } }
   },
-  postMessage: async ({ space_id, client_request_id, body = '', mentioned_member_ids = [], reply_to_message_id = null, attachment_ids = [] }) => {
+  postMessage: async ({ space_id, client_request_id, body = '', mentioned_member_ids = [], reply_to_message_id = null, attachment_ids = [], private_memory = false }) => {
     if (state.status !== 'ready') return { ok: false, status: 0, error: 'core_unavailable' }
     const known = messages.find((message) => message.client_request_id === client_request_id)
     if (known) return ok({ message: known, deduplicated: true })
     const here = find(spaces, 'space_id', space_id)
     if (here.state === 'archived') return fail('space_archived')
     const attached = (attachment_ids || []).map((id) => attachments.get(id)).filter(Boolean).map(({ attachment_id, name, media_type, size }) => ({ attachment_id, name, media_type, size }))
-    const message = say(space_id, HUMAN, body, 0, { client_request_id, mentioned_member_ids, reply_to_message_id, ...(attached.length ? { attachments: attached } : {}) })
+    const message = say(space_id, HUMAN, body, 0, { client_request_id, mentioned_member_ids, reply_to_message_id, ...(private_memory ? { private_memory: true } : {}), ...(attached.length ? { attachments: attached } : {}) })
     messages.push(message)
     const asked = messages.find((entry) => entry.message_id === reply_to_message_id)?.ask
     if (asked?.state === 'open') Object.assign(asked, { state: 'answered', answer_message_id: message.message_id })
@@ -400,4 +401,4 @@ const voice = {
     }
   },
 }
-window.desktop = { shell: 'demo', core, demo, voice }
+window.desktop = { shell: 'demo', core, demo, voice, privateMemory: true }
