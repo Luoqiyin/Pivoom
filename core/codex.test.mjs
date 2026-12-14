@@ -31,6 +31,7 @@ function fixture(t, occupied = false, callbacks, override = {}, hooks) {
       'initialize':{},'thread/read':{thread},'thread/resume':{thread,approvalPolicy:'on-request',approvalsReviewer:'user',
         sandbox:m.params?.sandbox==='danger-full-access'?{type:'dangerFullAccess'}:{type:'readOnly',networkAccess:false},
         ...override},'thread/queue/list':{data:occupied ? [{id:'other'}] : []},
+      'model/list':{data:[{id:'vision',inputModalities:['text','image']},{id:'plain',inputModalities:['text']}]},
       'thread/queue/add':{queuedSubmission:{id:'queue',...m.params}},
       'thread/queue/start':{turn:{id:'one'}},'turn/steer':{turnId:'one'},'turn/interrupt':{},
     })[m.method]
@@ -345,4 +346,25 @@ test('permission hook status is turn scoped, synchronous, counted once and never
   notify('turn/completed',{turn:{id:'one',status:'interrupted'}})
   await turn
   assert.deepEqual(log.filter(x=>x.waiting!==undefined).map(x=>x.waiting),[true,false,true,false])
+})
+
+test('Codex image input follows the resumed model and queue echo',async t=>{
+  const file={mimeType:'image/png',data:'YWJj'}
+  for (const model of ['plain','unknown','vision']) {
+    const {c,notify,frames,updates}=fixture(t,false,undefined,{model})
+    await c.load()
+    if (model!=='vision') {
+      assert.equal(c.imageSupport,model==='plain'?false:null)
+      await assert.rejects(c.prompt('test','id',[file]),/image_unsupported/)
+      continue
+    }
+    const turn=c.prompt('test','id',[file])
+    await tick()
+    const {input}=frames.at(-1).params
+    assert.deepEqual(input[1],{type:'image',url:'data:image/png;base64,YWJj'})
+    notify('item/completed',{item:{type:'userMessage',clientId:'id',content:input}})
+    notify('turn/completed',{turn:{id:'one',status:'completed'}})
+    assert.equal((await turn).stopReason,'end_turn')
+    assert.deepEqual(updates[1].content,{type:'image',...file})
+  }
 })

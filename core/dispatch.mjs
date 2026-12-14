@@ -1,3 +1,4 @@
+import { limits } from './attachments.mjs'
 import { Turns } from './turns.mjs'
 import { operator } from '../group/state.mjs'
 import { randomUUID } from 'node:crypto'
@@ -138,7 +139,8 @@ export class Dispatch {
         attempt.reason = attempt.approval_reason = 'permission_hook_waiting'
       }
     }
-    return { members, attempts, binding: members.length === 1 ? members[0] : null }
+    for (const m of members) m.image_input=this.get(space,m.member_id)?.imageSupport??null
+    return { members, attempts, attachment_limits:limits, binding: members.length === 1 ? members[0] : null }
   }
 
   command(msg) {
@@ -165,7 +167,11 @@ export class Dispatch {
   deliveries(space, id) {
     return this.ledger.query("SELECT d.member_id,d.mode,d.wake,d.attempt_id,CASE WHEN d.wake IS NULL AND t.attempt_id IS NOT NULL " +
       "THEN 'included' ELSE coalesce(t.state,d.state) END state FROM deliveries d LEFT JOIN native_turns t USING(attempt_id) " +
-      "WHERE d.space_id=? AND d.message_id=? ORDER BY d.rowid").all(space, id)
+      "WHERE d.space_id=? AND d.message_id=? ORDER BY d.rowid").all(space, id).map(d=>{
+        const row=this.ledger.query('SELECT report FROM attachment_inputs WHERE space_id=? AND message_id=? AND member_id=?')
+          .get(space,id,d.member_id)
+        return row ? {...d,attachment_inputs:JSON.parse(row.report)} : d
+      })
   }
 
   reply(space, id, author, answer, inputs, attempt) {
@@ -332,14 +338,15 @@ export class Dispatch {
         const selected = rows.filter(r => r.batch === first.batch || (!r.batch && r.pos < last))
         const valid = selected.filter(r => {
           if (r.binding_rev === b.binding_rev && r.policy_rev === b.policy_rev && this.ledger.canRead(b.space_id,operator,r.message_id) &&
-              this.db.prepare("SELECT 1 FROM readers WHERE space_id=? AND message_id=? AND member_id=?")
+              this.ledger.canRead(b.space_id,b.member_id,r.message_id) &&
+              this.ledger.query('SELECT 1 FROM readers WHERE space_id=? AND message_id=? AND member_id=?')
                 .get(b.space_id,r.message_id,b.member_id)) return true
           this.db.prepare("UPDATE deliveries SET state='blocked' WHERE rowid=?").run(r.pos)
           record(this.db,b.space_id,'dispatch.blocked',r.message_id,{ member_id:b.member_id })
           s.turns.bump()
           return false
         })
-        if (valid.some(r => r.batch)) return s.turns.claim(valid)
+        if (valid.some(r => r.batch)) return s.turns.claim(valid,s.imageSupport)
       })
       if (job) {
         // Stagger overdue batches after suspension or a blocked event loop.

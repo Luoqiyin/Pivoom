@@ -89,6 +89,7 @@ export class NativeSession {
     const connection = this.#connection = Symbol()
     const current = () => !this.#closed && connection === this.#connection
     const pending = this.turns.pending()
+    if (pending) pending.images=this.turns.ledger.files.imageHashes(pending.attempt_id)
     this.#replay = new Replay(pending)
     try {
       if (this.lifecycle.resolve && !this.lifecycle.staged) {
@@ -272,10 +273,15 @@ export class NativeSession {
     return this.turns.ledger.preferences?.decorate(result)??result
   }
 
-  dispatch({ attempt, prompt }) {
+  get imageSupport() {
+    return this.#connection && ['ready','busy','paused'].includes(this.status) ? this.#client?.imageSupport??null : null
+  }
+
+  dispatch({ attempt, prompt, images=[] }) {
+    attempt.images=images.map(i=>i.sha256)
     this.#active = new TurnStream(attempt)
     this.changed()
-    void this.#run(this.#active, prompt)
+    void this.#run(this.#active, prompt, images)
   }
 
   submit(space, input) {
@@ -321,11 +327,11 @@ export class NativeSession {
     this.changed()
   }
 
-  async #run(stream, prompt) {
+  async #run(stream, prompt, images) {
     const id = stream.turn.attempt_id
     try {
       this.turns.check()
-      let result = await this.#client.prompt(prompt,id)
+      let result = await this.#client.prompt(prompt,id,images)
       // agy can end the first RPC as soon as it accepts a second prompt.
       // Keep the original attempt and stream until every in-flight control settles.
       for (const pending of stream.steering) {

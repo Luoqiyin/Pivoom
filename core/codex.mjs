@@ -58,6 +58,13 @@ export class CodexClient extends LocalRpc {
     if (resumed.thread.id !== threadId || resumed.thread.status?.type === 'active') throw Error('wrong_thread')
     this.nativePermissions = readPermissions(tier,resumed)
     if (this.nativePermissions.status !== 'verified') throw Error('native_permission_mismatch')
+    this.imageSupport=null
+    if (resumed.model) {
+      const catalog=await this.request('model/list',{limit:100,includeHidden:true,
+        ...(resumed.modelProvider?{modelProvider:resumed.modelProvider}:{})}).catch(()=>null)
+      const model=catalog?.data?.find(m=>m.model===resumed.model || m.id===resumed.model)
+      if (Array.isArray(model?.inputModalities)) this.imageSupport=model.inputModalities.includes('image')
+    }
     const left = await this.permissionHooks({threadId})
     this.nativePermissions.asks = !left ? null : left.length ? 'other_tool' : 'always'
     for (const turn of thread.turns) {
@@ -89,11 +96,21 @@ export class CodexClient extends LocalRpc {
   }
 
   user(item) {
-    if (item.content?.length === 1 && item.content[0].type === 'text') this.text('user_message_chunk',item.content[0].text)
-    else this.callbacks.update({sessionUpdate:'user_message_chunk'})
+    const [first,...rest]=item.content??[]
+    if (first?.type!=='text' || (rest.length && this.active && item.clientId!==this.active.attempt)) {
+      return this.callbacks.update({sessionUpdate:'user_message_chunk'})
+    }
+    this.text('user_message_chunk',first.text)
+    for (const block of rest) {
+      const match=block.type==='image' && /^data:(image\/(?:png|jpeg|webp));base64,([a-zA-Z0-9+/]+=*)$/.exec(block.url)
+      this.callbacks.update({sessionUpdate:'user_message_chunk',
+        content:match?{type:'image',mimeType:match[1],data:match[2]}:undefined})
+    }
   }
 
-  async prompt(text, attempt = randomUUID()) {
+  async prompt(text, attempt = randomUUID(), images=[]) {
+    if (images.length && !this.imageSupport) throw Error('image_unsupported')
+    const blocks=[...input(text),...images.map(({mimeType,data})=>({type:'image',url:'data:'+mimeType+';base64,'+data}))]
     if (this.nativePermissions?.status !== 'verified') throw Error('native_permission_mismatch')
     if (this.active) throw Error('already_active')
     const threadId = this.threadId
@@ -102,9 +119,10 @@ export class CodexClient extends LocalRpc {
     // The start RPC and notifications can arrive in either order.
     try {
       const {queuedSubmission:q} = await this.request('thread/queue/add',{
-        threadId, input:input(text),clientUserMessageId:attempt,
+        threadId, input:blocks,clientUserMessageId:attempt,
       })
-      if (!q?.id || q.clientUserMessageId !== attempt || q.input?.[0]?.text !== text) throw Error('wrong_queue_item')
+      if (!q?.id || q.clientUserMessageId !== attempt || q.input?.[0]?.text !== text || q.input.length!==blocks.length ||
+          blocks.slice(1).some((image,i)=>q.input[i+1]?.type!=='image' || q.input[i+1].url!==image.url)) throw Error('wrong_queue_item')
       this.callbacks.evidence?.(attempt,'queued',q.id)
       // The owning server can consume the queue immediately on add. Match
       // the exact client id and wait for that turn, never issue a second start.

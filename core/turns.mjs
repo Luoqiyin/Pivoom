@@ -179,11 +179,12 @@ export class Turns {
     if (quote) this.db.prepare('INSERT INTO sources VALUES(?,?,?)').run(space, key, quote)
   }
 
-  claim(rows) {
+  claim(rows,imageSupport) {
     const b = this.check()
     if (b.paused_by || this.pending()) return
     const key = randomUUID()
     const focus = rows.find(r => r.wake)
+    const files=this.ledger.files.batch(key,imageSupport)
     const inputs = rows.map(r => r.message_id)
     const asked = this.ledger.questions.open(b.space_id,b.member_id).map(q => q.question)
     const prompt = project(this.ledger.preferences?.decorate(this.binding)??this.binding, key, {
@@ -192,6 +193,7 @@ export class Turns {
       ...(asked.length?{waiting_for_user:asked}:{}),
       messages: rows.map(r => ({
         message_id: r.message_id, author: r.author_name, mode: r.mode, wake: r.wake,
+        ...files.project(r),
         text: r.mode === 'full' ? r.body : r.body.replace(/\s+/gu, ' ').slice(0, 100),
       })),
     })
@@ -206,7 +208,7 @@ export class Turns {
     }
     record(this.db,b.space_id,'turn.submitted',key,{ inputs, member_id:b.member_id, projection_hash:digest(prompt) })
     this.bump()
-    return { prompt, attempt: this.get(key) }
+    return { prompt, attempt: this.get(key), images:files.images }
   }
 
   register(space, data, status) {

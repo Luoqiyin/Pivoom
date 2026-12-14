@@ -116,7 +116,7 @@ function initialize(db, legacyPath) {
         seed(db, document)
       })
     } else {
-      if (![1, 2, 3, 4, 5, 6, 7, 8, 9, 10].includes(version) || db.prepare('PRAGMA application_id').get().application_id !== 1347833165) {
+      if (![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].includes(version) || db.prepare('PRAGMA application_id').get().application_id !== 1347833165) {
         throw Error('unsupported_schema')
       }
       if (document !== undefined && db.prepare('SELECT source_hash FROM imports').get()?.source_hash !== digest(document)) {
@@ -176,6 +176,24 @@ function initialize(db, legacyPath) {
         PRIMARY KEY(space_id,message_id), FOREIGN KEY(space_id,message_id) REFERENCES messages
       ) STRICT;
       PRAGMA user_version=10;
+    `))
+    if (version < 11) atomic(db, () => db.exec(`
+      CREATE TABLE IF NOT EXISTS attachments (
+        space_id TEXT NOT NULL REFERENCES spaces ON DELETE CASCADE, attachment_id TEXT NOT NULL,
+        owner TEXT NOT NULL REFERENCES members, name TEXT NOT NULL, media_type TEXT NOT NULL,
+        size INTEGER NOT NULL CHECK(size=length(bytes)), bytes BLOB NOT NULL, sha256 TEXT NOT NULL,
+        message_id TEXT, position INTEGER, created_at TEXT NOT NULL,
+        PRIMARY KEY(space_id,attachment_id), UNIQUE(space_id,message_id,position),
+        FOREIGN KEY(space_id,message_id) REFERENCES messages ON DELETE CASCADE
+      ) STRICT;
+      CREATE TABLE IF NOT EXISTS attachment_inputs (
+        space_id TEXT NOT NULL, message_id TEXT NOT NULL, member_id TEXT NOT NULL,
+        attempt_id TEXT NOT NULL, report TEXT NOT NULL CHECK(json_valid(report)),
+        PRIMARY KEY(space_id,message_id,member_id),
+        FOREIGN KEY(space_id,message_id,member_id) REFERENCES deliveries ON DELETE CASCADE
+      ) STRICT;
+      CREATE INDEX IF NOT EXISTS attachment_attempt ON attachment_inputs(attempt_id);
+      PRAGMA user_version=11;
     `))
     if (db.prepare('PRAGMA quick_check').get().quick_check !== 'ok' ||
         db.prepare('PRAGMA foreign_key_check').get()) throw Error('damaged')

@@ -1,3 +1,4 @@
+import { upload } from './attachments.mjs'
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
@@ -122,6 +123,15 @@ export async function openHost({ data_dir, legacy_path, agy, bindings, routing, 
     if (health.status !== 'running') throw new CoreError('draining', 503)
     const url = req.url
     if (req.method === 'GET') {
+      const staged=/^\/api\/v2\/spaces\/([\w-]{1,100})\/attachments$/.exec(url)
+      if (staged) return json(res,200,ledger.files.staged(staged[1]))
+      const file=/^\/api\/v2\/spaces\/([\w-]{1,100})\/attachments\/([\w-]{1,100})$/.exec(url)
+      if (file) {
+        const {bytes,media_type,name}=ledger.files.read(file[1],file[2])
+        res.writeHead(200,{'Content-Type':media_type,'Content-Length':bytes.length,
+          'Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent(name).replace(/['()*]/g,c=>'%'+c.charCodeAt(0).toString(16))})
+        return res.end(bytes)
+      }
       if (url === prefix + '/health') return json(res, 200, currentHealth())
       if (url === prefix + '/events') return stream.subscribe(res, currentHealth())
       if (url===prefix+'/settings') return json(res,200,preferences.get())
@@ -149,6 +159,13 @@ export async function openHost({ data_dir, legacy_path, agy, bindings, routing, 
       const match = /^\/api\/v2\/spaces\/([\w-]{1,100})\/snapshot(?:\?([^#]*))?$/.exec(url)
       if (match) return json(res, 200, ledger.snapshot(match[1],Object.fromEntries(new URLSearchParams(match[2]))))
     } else {
+      const stage=/^\/api\/v2\/spaces\/([\w-]{1,100})\/attachments$/.exec(url)
+      if (stage) {
+        ledger.space(stage[1],true)
+        const file=await upload(req)
+        if (health.status !== 'running') throw new CoreError('draining',503)
+        return json(res,201,ledger.files.stage(stage[1],file))
+      }
       const input = await readJSON(req)
       if (health.status !== 'running') throw new CoreError('draining', 503)
       if (url===prefix+'/settings') return json(res,200,preferences.save(input))
@@ -176,6 +193,8 @@ export async function openHost({ data_dir, legacy_path, agy, bindings, routing, 
         native.schedule()
         return json(res,200,result)
       }
+      const discard=/^\/api\/v2\/spaces\/([\w-]{1,100})\/attachments\/([\w-]{1,100})\/discard$/.exec(url)
+      if (discard) return json(res,200,ledger.files.discard(discard[1],discard[2]))
       const withdraw=/^\/api\/v2\/spaces\/([\w-]{1,100})\/messages\/([\w-]{1,100})\/withdraw$/.exec(url)
       if (withdraw) {
         if (!input || typeof input!=='object' || Array.isArray(input) || Object.keys(input).length) throw new CoreError('invalid_input',400)

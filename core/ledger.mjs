@@ -1,3 +1,4 @@
+import { Attachments, limits } from './attachments.mjs'
 import { randomUUID } from 'node:crypto'
 import { operator } from '../group/state.mjs'
 import { atomic, CoreError, createSpace, digest, now, record, validId } from './storage.mjs'
@@ -24,15 +25,19 @@ function normalize(kind, data) {
     return { id, title: trimmed(data.title, 200) }
   }
   if (kind !== 'message') throw invalid()
-  fields(data, ['client_request_id', 'body', 'reply_to_message_id', 'mentioned_member_ids', 'local_only'])
+  fields(data, ['client_request_id', 'body', 'reply_to_message_id', 'mentioned_member_ids', 'local_only', 'attachment_ids'])
   const { mentioned_member_ids: mentions = [], reply_to_message_id: quote = null, local_only: local = false } = data
   if (typeof local !== 'boolean' || !Array.isArray(mentions) || mentions.length > 100 || !mentions.every(validId) ||
       (quote !== null && !validId(quote))) throw invalid()
-  return { id, body: trimmed(data.body, 4000), mentions: [...new Set(mentions)].sort(), quote, local }
+  const {attachment_ids:ids=[]}=data
+  if (!Array.isArray(ids) || ids.length>limits.max_files || !ids.every(validId) || new Set(ids).size!==ids.length) throw invalid()
+  const body=ids.length && (data.body===undefined || data.body==='') ? '' : trimmed(data.body,4000)
+  return { id, body, mentions: [...new Set(mentions)].sort(), quote, local, ...(ids.length?{ids}:{}) }
 }
 
 // The only HTTP principal in P0 is the local operator. No caller-provided identity.
 export class Ledger extends Rooms {
+  files = new Attachments(this)
   questions = new Questions(this)
 
   direct(data) {
@@ -76,6 +81,7 @@ export class Ledger extends Rooms {
         throw new CoreError('already_started',409)
       }
       this.query("UPDATE deliveries SET state='withdrawn',due_ms=NULL,batch=NULL WHERE space_id=? AND message_id=?").run(id,key)
+      this.query('UPDATE attachments SET message_id=NULL,position=NULL WHERE space_id=? AND message_id=?').run(id,key)
       this.query('DELETE FROM room_posts WHERE space_id=? AND message_id=?').run(id,key)
       this.query('DELETE FROM readers WHERE space_id=? AND message_id=?').run(id,key)
       // Preserve foreign keys, read pointers and the original request reservation.
@@ -148,6 +154,7 @@ export class Ledger extends Rooms {
           body,created_at,reply_to_message_id,mentions,status) VALUES(?,?,?,?,?,?,?,?,?,?)`)
           .run(id, key, input.id, operator, name, input.body, time, input.quote, JSON.stringify(input.mentions), result.status)
         db.prepare('INSERT INTO readers VALUES(?,?,?)').run(id, key, operator)
+        if (input.ids) result.attachments=this.files.link(id,key,input.ids)
         if (!input.local) {
           db.prepare('UPDATE messages SET posted=1 WHERE space_id=? AND message_id=?').run(id,key)
           result.status = 'posted'

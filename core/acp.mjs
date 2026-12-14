@@ -41,6 +41,7 @@ export class AcpClient extends LocalRpc {
       protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: 'Pivoom', version: '1' },
     })
     if (result?.protocolVersion !== 1 || !result.agentCapabilities?.loadSession) throw Error('unsupported_acp')
+    this.imageSupport=result.agentCapabilities.promptCapabilities?.image===true
     return result
   }
 
@@ -55,8 +56,10 @@ export class AcpClient extends LocalRpc {
     else if (mode || option || !this.nativePermissions) this.reportMode(mode ?? option)
   }
 
-  prompt(text) {
-    return this.request('session/prompt', { sessionId: this.config.session_ref, prompt: [{ type: 'text', text }] })
+  prompt(text,_attempt,images=[]) {
+    if (images.length && !this.imageSupport) throw Error('image_unsupported')
+    const prompt=[{type:'text',text},...images.map(({mimeType,data})=>({type:'image',mimeType,data}))]
+    return this.request('session/prompt', { sessionId: this.config.session_ref, prompt })
   }
 
   // Antigravity's documented ACP extension: another prompt during an active
