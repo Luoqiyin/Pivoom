@@ -1,3 +1,4 @@
+import { awakeTimeout } from './awake.mjs'
 import { delimiter, dirname, isAbsolute, join } from 'node:path'
 import { mkdirSync, statSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
@@ -34,7 +35,7 @@ export class Platforms {
     const codex=platform==='codex'
     const rpc=codex?new Catalog(config,{},['app-server','--listen','stdio://'],this.launch):new AcpClient(config,{},this.launch)
     this.clients.add(rpc)
-    const timer=setTimeout(()=>void rpc.close(),20000)
+    const timer=awakeTimeout(()=>void rpc.close(),20000)
     try {
       if (codex) {
         await rpc.request('initialize',{clientInfo:{name:'pivoom',title:'Pivoom',version:'0.4'},capabilities:{experimentalApi:true}})
@@ -42,7 +43,7 @@ export class Platforms {
       } else await rpc.initialize()
       return await work(rpc)
     } finally {
-      clearTimeout(timer)
+      timer()
       this.clients.delete(rpc)
       await rpc.close()
     }

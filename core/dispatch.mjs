@@ -1,3 +1,4 @@
+import { limits } from './attachments.mjs'
 import { Turns } from './turns.mjs'
 import { operator } from '../group/state.mjs'
 import { randomUUID } from 'node:crypto'
@@ -32,6 +33,7 @@ function textMentions(text, roster) {
 // crosses the platform boundary, after a second transaction reserves the batch.
 export class Dispatch {
   sessions = new Map()
+  #resumeAt=0
   constructor(ledger, changed, notify, factory, { quiet = 2000, limit = 8000 } = {}, routing = []) {
     this.routing = Array.isArray(routing) ? routing : []
     this.ledger = ledger
@@ -137,7 +139,8 @@ export class Dispatch {
         attempt.reason = attempt.approval_reason = 'permission_hook_waiting'
       }
     }
-    return { members, attempts, binding: members.length === 1 ? members[0] : null }
+    for (const m of members) m.image_input=this.get(space,m.member_id)?.imageSupport??null
+    return { members, attempts, attachment_limits:limits, binding: members.length === 1 ? members[0] : null }
   }
 
   command(msg) {
@@ -146,7 +149,9 @@ export class Dispatch {
     if (msg.type==='permission.mode' && this.root(member) &&
         (space===undefined || (this.ledger.joined(space,member)||this.db.prepare('SELECT 1 FROM spaces WHERE space_id=? AND peer_id=?').get(space,member)) &&
           (!this.get(space,member)||this.get(space,member).deferred))) space='lobby'
-    if (msg.type !== 'permission.mode') {
+    if (msg.type==='member.reconnect' || (msg.type==='control' && msg.action==='reconnect')) {
+      space ??= 'lobby'
+    } else if (msg.type !== 'permission.mode') {
       const row = this.db.prepare('SELECT space_id,member_id FROM native_turns WHERE attempt_id=?')
         .get(typeof msg.attempt_id === 'string' ? msg.attempt_id : '')
       if (!row || (space && space !== row.space_id) || (member && member !== row.member_id)) throw new CoreError('forbidden',403)
@@ -162,7 +167,11 @@ export class Dispatch {
   deliveries(space, id) {
     return this.ledger.query("SELECT d.member_id,d.mode,d.wake,d.attempt_id,CASE WHEN d.wake IS NULL AND t.attempt_id IS NOT NULL " +
       "THEN 'included' ELSE coalesce(t.state,d.state) END state FROM deliveries d LEFT JOIN native_turns t USING(attempt_id) " +
-      "WHERE d.space_id=? AND d.message_id=? ORDER BY d.rowid").all(space, id)
+      "WHERE d.space_id=? AND d.message_id=? ORDER BY d.rowid").all(space, id).map(d=>{
+        const row=this.ledger.query('SELECT report FROM attachment_inputs WHERE space_id=? AND message_id=? AND member_id=?')
+          .get(space,id,d.member_id)
+        return row ? {...d,attachment_inputs:JSON.parse(row.report)} : d
+      })
   }
 
   reply(space, id, author, answer, inputs, attempt) {
@@ -263,7 +272,7 @@ export class Dispatch {
       }
     }
     if (undirected && (openWork || waiting)) {
-      const last = db.prepare("SELECT * FROM deliveries WHERE space_id=? AND mode='duty' ORDER BY rowid DESC LIMIT 1")
+      const last = db.prepare("SELECT * FROM deliveries WHERE space_id=? AND mode='duty' AND state<>'withdrawn' ORDER BY rowid DESC LIMIT 1")
         .get(space)
       const ongoing = online.filter(m => wake.has(m.member_id))
       const pool = ongoing.length ? ongoing : online
@@ -310,11 +319,12 @@ export class Dispatch {
         .get(b.space_id,b.member_id)
       if (row.due != null) next = Math.min(next,row.due)
     }
-    if (Number.isFinite(next)) this.timer = setTimeout(() => this.flush(), Math.max(0,next - Date.now()))
+    if (Number.isFinite(next)) this.timer = setTimeout(() => this.flush(), Math.max(0,Math.max(this.#resumeAt,next) - Date.now()))
   }
 
   flush() {
     if (this.closed) return
+    if (Date.now()<this.#resumeAt) return this.schedule()
     for (const s of this.sessions.values()) {
       if (s.status !== 'ready' || this.ledger.space(s.binding.space_id).state==='archived') continue
       const b = s.binding
@@ -328,17 +338,24 @@ export class Dispatch {
         const selected = rows.filter(r => r.batch === first.batch || (!r.batch && r.pos < last))
         const valid = selected.filter(r => {
           if (r.binding_rev === b.binding_rev && r.policy_rev === b.policy_rev && this.ledger.canRead(b.space_id,operator,r.message_id) &&
-              this.db.prepare("SELECT 1 FROM readers WHERE space_id=? AND message_id=? AND member_id=?")
+              this.ledger.canRead(b.space_id,b.member_id,r.message_id) &&
+              this.ledger.query('SELECT 1 FROM readers WHERE space_id=? AND message_id=? AND member_id=?')
                 .get(b.space_id,r.message_id,b.member_id)) return true
           this.db.prepare("UPDATE deliveries SET state='blocked' WHERE rowid=?").run(r.pos)
           record(this.db,b.space_id,'dispatch.blocked',r.message_id,{ member_id:b.member_id })
           s.turns.bump()
           return false
         })
-        if (valid.some(r => r.batch)) return s.turns.claim(valid)
+        if (valid.some(r => r.batch)) return s.turns.claim(valid,s.imageSupport)
       })
-      if (job) s.dispatch(job)
-      else this.changed(this.ledger.space(b.space_id),'native')
+      if (job) {
+        // Stagger overdue batches after suspension or a blocked event loop.
+        // Set the gate before dispatch, which may itself reschedule a flush.
+        const overdue=Date.now()-first.due_ms>=3000
+        if (overdue) this.#resumeAt=Date.now()+350
+        s.dispatch(job)
+        if (overdue) break
+      } else this.changed(this.ledger.space(b.space_id),'native')
     }
     this.schedule()
   }

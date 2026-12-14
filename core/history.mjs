@@ -71,7 +71,9 @@ export class History {
     const ask=actor===operator&&this.questions.of(id,key)
     const rooms=this.query('SELECT space_id FROM room_info WHERE source_space=? AND source_message=?').all(id,key)
       .filter(r=>this.allowed(r.space_id,actor)).map(r=>r.space_id)
+    const attachments=this.files?.metadata(id,key,actor)
     return {space_id:id,message_id:key,body,created_at,author_id,author_name,status,
+      ...(attachments?.length?{attachments}:{}),
       client_request_id:actor===operator?row.client_request_id:null,mentioned_member_ids:JSON.parse(mentions),
       reply_to_message_id:reply && this.canRead(id,actor,reply)?reply:null,
       ...(rooms.length?{room_ids:rooms}:{}),...(ask?{ask}:{}),

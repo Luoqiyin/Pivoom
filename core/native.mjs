@@ -1,3 +1,4 @@
+import { awakeTimeout } from './awake.mjs'
 import { randomUUID } from 'node:crypto'
 import { createAdapter } from './adapters.mjs'
 import { tiers, decide } from './permissions.mjs'
@@ -88,6 +89,7 @@ export class NativeSession {
     const connection = this.#connection = Symbol()
     const current = () => !this.#closed && connection === this.#connection
     const pending = this.turns.pending()
+    if (pending) pending.images=this.turns.ledger.files.imageHashes(pending.attempt_id)
     this.#replay = new Replay(pending)
     try {
       if (this.lifecycle.resolve && !this.lifecycle.staged) {
@@ -157,9 +159,9 @@ export class NativeSession {
         this.#client = this.factory(this.binding,callbacks)
         let timer
         const limit = new Promise((_,reject)=>{
-          timer=setTimeout(()=>reject(Error('load_timeout')),NativeSession.loadLimit)
+          timer=awakeTimeout(()=>reject(Error('load_timeout')),NativeSession.loadLimit)
         })
-        try { await Promise.race([this.#client.load(tier),limit]) } finally { clearTimeout(timer) }
+        try { await Promise.race([this.#client.load(tier),limit]) } finally { timer() }
       }
       if (!current() || this.#phase !== 'loading') return
       const actual = this.#client.nativePermissions
@@ -203,7 +205,7 @@ export class NativeSession {
     }
   }
 
-  async #reopen() {
+  async #reopen(waitForLoad=false) {
     // Fence old callbacks and stop dispatch before the first await. start()
     // reads the latest committed tier, including changes made while closing.
     this.#connection = null
@@ -215,7 +217,8 @@ export class NativeSession {
       if (this.#closed) return
       this.#client = null
       this.turns.check()
-      void this.start()
+      if (waitForLoad) await this.start()
+      else void this.start()
     } catch {
       this.#phase = 'unavailable'
       this.#failure = 'load_failed'
@@ -270,10 +273,15 @@ export class NativeSession {
     return this.turns.ledger.preferences?.decorate(result)??result
   }
 
-  dispatch({ attempt, prompt }) {
+  get imageSupport() {
+    return this.#connection && ['ready','busy','paused'].includes(this.status) ? this.#client?.imageSupport??null : null
+  }
+
+  dispatch({ attempt, prompt, images=[] }) {
+    attempt.images=images.map(i=>i.sha256)
     this.#active = new TurnStream(attempt)
     this.changed()
-    void this.#run(this.#active, prompt)
+    void this.#run(this.#active, prompt, images)
   }
 
   submit(space, input) {
@@ -319,11 +327,11 @@ export class NativeSession {
     this.changed()
   }
 
-  async #run(stream, prompt) {
+  async #run(stream, prompt, images) {
     const id = stream.turn.attempt_id
     try {
       this.turns.check()
-      let result = await this.#client.prompt(prompt,id)
+      let result = await this.#client.prompt(prompt,id,images)
       // agy can end the first RPC as soon as it accepts a second prompt.
       // Keep the original attempt and stream until every in-flight control settles.
       for (const pending of stream.steering) {
@@ -508,6 +516,16 @@ export class NativeSession {
   async command(msg) {
     if (!validId(msg.command_id) || this.#seen.has(msg.command_id) || this.#closed) throw forbidden()
     this.#seen.add(msg.command_id)
+    if (msg.type==='member.reconnect' || (msg.type==='control' && msg.action==='reconnect')) {
+      const b=this.binding
+      if (msg.member_id!==b.member_id || msg.binding_rev!==b.binding_rev) throw forbidden()
+      const {reason}=this.#status()
+      if (this.held || this.running || this.lifecycle.allocate || this.turns.pending() ||
+          !['load_failed','connection_lost'].includes(reason)) throw new CoreError('not_reconnectable',409)
+      record(this.turns.db,b.space_id,'binding.reconnect',b.member_id,{binding_rev:b.binding_rev})
+      await this.#reopen(true)
+      return this.member(b.space_id)
+    }
     if (msg.type === 'control' && msg.action === 'settle') {
       if (!validId(msg.attempt_id) || this.#active || this.#phase === 'loading') throw conflict()
       this.turns.settle(msg.attempt_id)

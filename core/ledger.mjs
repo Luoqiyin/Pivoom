@@ -1,3 +1,4 @@
+import { Attachments, limits } from './attachments.mjs'
 import { randomUUID } from 'node:crypto'
 import { operator } from '../group/state.mjs'
 import { atomic, CoreError, createSpace, digest, now, record, validId } from './storage.mjs'
@@ -24,15 +25,19 @@ function normalize(kind, data) {
     return { id, title: trimmed(data.title, 200) }
   }
   if (kind !== 'message') throw invalid()
-  fields(data, ['client_request_id', 'body', 'reply_to_message_id', 'mentioned_member_ids', 'local_only'])
+  fields(data, ['client_request_id', 'body', 'reply_to_message_id', 'mentioned_member_ids', 'local_only', 'attachment_ids'])
   const { mentioned_member_ids: mentions = [], reply_to_message_id: quote = null, local_only: local = false } = data
   if (typeof local !== 'boolean' || !Array.isArray(mentions) || mentions.length > 100 || !mentions.every(validId) ||
       (quote !== null && !validId(quote))) throw invalid()
-  return { id, body: trimmed(data.body, 4000), mentions: [...new Set(mentions)].sort(), quote, local }
+  const {attachment_ids:ids=[]}=data
+  if (!Array.isArray(ids) || ids.length>limits.max_files || !ids.every(validId) || new Set(ids).size!==ids.length) throw invalid()
+  const body=ids.length && (data.body===undefined || data.body==='') ? '' : trimmed(data.body,4000)
+  return { id, body, mentions: [...new Set(mentions)].sort(), quote, local, ...(ids.length?{ids}:{}) }
 }
 
 // The only HTTP principal in P0 is the local operator. No caller-provided identity.
 export class Ledger extends Rooms {
+  files = new Attachments(this)
   questions = new Questions(this)
 
   direct(data) {
@@ -59,6 +64,36 @@ export class Ledger extends Rooms {
     })
   }
 
+  withdrawn(id,key) {
+    return this.query("SELECT 1 FROM receipts WHERE space_id=? AND subject_id=? AND kind='message.withdrawn'").get(id,key)
+  }
+
+  withdraw(id,key) {
+    return atomic(this.db,()=>{
+      const space=this.space(id,true)
+      if (this.withdrawn(id,key)) return {withdrawn:true,deduplicated:true}
+      if (space.state==='archived') throw new CoreError('space_archived',409)
+      const message=this.message(id,key)
+      if (message.author_id!==operator || message.status!=='posted') throw missing()
+      // Claim reserves every input, even a summary folded into another turn.
+      if (message.deliveries.some(d=>d.attempt_id) ||
+          this.query('SELECT 1 FROM native_turns WHERE space_id=? AND message_id=?').get(id,key)) {
+        throw new CoreError('already_started',409)
+      }
+      this.query("UPDATE deliveries SET state='withdrawn',due_ms=NULL,batch=NULL WHERE space_id=? AND message_id=?").run(id,key)
+      this.query('UPDATE attachments SET message_id=NULL,position=NULL WHERE space_id=? AND message_id=?').run(id,key)
+      this.query('DELETE FROM room_posts WHERE space_id=? AND message_id=?').run(id,key)
+      this.query('DELETE FROM readers WHERE space_id=? AND message_id=?').run(id,key)
+      // Preserve foreign keys, read pointers and the original request reservation.
+      this.query("UPDATE messages SET body='',mentions='[]',reply_to_message_id=NULL,posted=0 WHERE space_id=? AND message_id=?").run(id,key)
+      const ask=this.query("UPDATE questions SET state='open',answer_message_id=NULL,closed_at=NULL WHERE space_id=? AND answer_message_id=? AND state='answered' RETURNING message_id").get(id,key)
+      if (ask) record(this.db,id,'question.reopened',ask.message_id,{withdrawn:key})
+      const {revision}=this.query('UPDATE spaces SET revision=revision+1 WHERE space_id=? RETURNING revision').get(id)
+      record(this.db,id,'message.withdrawn',key,{revision,actor:operator})
+      return {withdrawn:true,deduplicated:false}
+    })
+  }
+
   submit(id, kind, data) {
     return atomic(this.db, () => {
       const space=this.space(id,true)
@@ -70,6 +105,9 @@ export class Ledger extends Rooms {
       if (prev) {
         this.space(prev.space_id)
         if (prev.kind==='room') throw new CoreError('request_conflict',409)
+        if (prev.kind==='message' && this.withdrawn(prev.space_id,prev.result_id)) {
+          throw new CoreError(prev.space_id===id && prev.digest===hash?'message_withdrawn':'request_conflict',409)
+        }
         const original = prev.kind === 'task'
           ? this.db.prepare(`SELECT space_id,task_id,client_request_id,title,status,created_at
               FROM tasks WHERE space_id=? AND task_id=?`).get(prev.space_id, prev.result_id)
@@ -116,6 +154,7 @@ export class Ledger extends Rooms {
           body,created_at,reply_to_message_id,mentions,status) VALUES(?,?,?,?,?,?,?,?,?,?)`)
           .run(id, key, input.id, operator, name, input.body, time, input.quote, JSON.stringify(input.mentions), result.status)
         db.prepare('INSERT INTO readers VALUES(?,?,?)').run(id, key, operator)
+        if (input.ids) result.attachments=this.files.link(id,key,input.ids)
         if (!input.local) {
           db.prepare('UPDATE messages SET posted=1 WHERE space_id=? AND message_id=?').run(id,key)
           result.status = 'posted'

@@ -105,3 +105,23 @@ test('ACP mode follows only the bound session and conflicting readbacks stay unk
   assert.equal(client.nativePermissions.mode,'plan')
   assert.equal(client.nativePermissions.applied_tier,null)
 })
+
+test('ACP sends image blocks only with an explicit prompt capability',async t=>{
+  for (const image of [false,true]) {
+    const {client,next,send}=mock(t)
+    const ready=client.initialize()
+    const init=await next()
+    send({id:init.id,result:{protocolVersion:1,agentCapabilities:{loadSession:true,promptCapabilities:{image}}}})
+    await ready
+    const file={mimeType:'image/png',data:'YWJj'}
+    if (!image) {
+      assert.throws(()=>client.prompt('test','turn',[file]),/image_unsupported/)
+      continue
+    }
+    const prompt=client.prompt('test','turn',[file])
+    const frame=await next()
+    assert.deepEqual(frame.params.prompt,[{type:'text',text:'test'},{type:'image',...file}])
+    send({id:frame.id,result:{stopReason:'end_turn'}})
+    await prompt
+  }
+})
