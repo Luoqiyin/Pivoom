@@ -42,9 +42,22 @@ async function drain() {
   }
 }
 
+// The shell has been silent for a minute: it is gone. Counted in short steps, because a computer that slept lets one
+// long timer run out the moment it wakes, before the shell could say anything.
+const silence = 60000
 function watchdog() {
   clearTimeout(timer)
-  timer = setTimeout(drain, 60000)
+  const step = silence / 12
+  let left = silence
+  let last = Date.now()
+  const tick = () => {
+    const now = Date.now()
+    left -= Math.min(now - last, step * 2)
+    last = now
+    if (left <= 0) return drain()
+    timer = setTimeout(tick, step)
+  }
+  timer = setTimeout(tick, step)
 }
 
 async function receive(msg) {

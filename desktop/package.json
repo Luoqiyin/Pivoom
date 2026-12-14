@@ -1,15 +1,17 @@
 {
   "name": "pivoom-desktop",
   "private": true,
-  "version": "0.0.0",
-  "description": "枢间 Pivoom 桌面应用（外壳原型）",
+  "version": "0.1.0",
+  "description": "枢间 Pivoom 桌面应用",
   "main": "main.cjs",
   "scripts": {
-    "start": "electron ."
+    "start": "electron .",
+    "pack": "node tools/pack.mjs"
   },
   "license": "Apache-2.0",
   "devDependencies": {
-    "electron": "^45.6.2"
+    "electron": "^45.6.2",
+    "electron-builder": "^26.18.0"
   },
   "productName": "Pivoom"
 }

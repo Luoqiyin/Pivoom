@@ -347,11 +347,24 @@ class CoreHost extends EventEmitter {
     session.pingTimer = setInterval(() => {
       const now = Date.now()
       // The computer slept: neither side could run, so give the core a fresh chance to answer.
-      if (now - lastTick > o.pingEvery * 2.5) session.lastPong = now
+      if (now - lastTick > o.pingEvery * 2.5) this.#woke(session)
       lastTick = now
       if (now - session.lastPong > o.pongTimeout) return this.#abort(session, 'core_unresponsive')
       ping()
     }, o.pingEvery)
+  }
+
+  // After a sleep neither the last answer nor the open event stream says anything: ask at once, and read afresh.
+  #woke(session) {
+    session.lastPong = Date.now()
+    if (session.events) session.events.destroy()
+  }
+
+  wake() {
+    const session = this.#session
+    if (!session || !session.ready) return
+    this.#woke(session)
+    session.child.send({ type: 'ping', instance_id: session.instance })
   }
 
   #ended(session, code) {

@@ -225,3 +225,16 @@ test('a permission request is answered once, bound to its attempt, and dropped w
   await until(() => host.permissions.length === 0, 'cleared')
   assert.deepEqual(lists.map((list) => list.length), [1, 0, 1, 0])
 })
+
+test('after a sleep the same core goes on, and the page is told to read afresh', async (t) => {
+  const { host, seen } = setup(t)
+  host.wake()
+  host.start()
+  await ready(host)
+  const resets = () => seen.events.filter((event) => event.type === 'snapshot.reset').length
+  await until(() => resets() === 1, 'first stream')
+  host.wake()
+  await until(() => resets() === 2, 'a new stream')
+  assert.equal(seen.spawned, 1)
+  assert.equal(host.state.status, 'ready')
+})

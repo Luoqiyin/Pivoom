@@ -4,11 +4,12 @@
 // PIVOOM_BINDINGS (unpackaged runs only) is a JSON file listing the test sessions to bind.
 // PIVOOM_PLATFORMS (unpackaged runs only) is JSON naming the programs to use in place of the real platforms.
 // PIVOOM_CORE_ENTRY (unpackaged runs only) points at another core entry, e.g. test/fake-core.mjs.
+// The SHELL_ switches work in unpackaged runs only, like the ones above.
 // SHELL_SELFTEST=1 loads the UI, captures a screenshot, runs the core check, writes a report and quits.
 // SHELL_SELFTEST_STEPS names other steps to take in between, SHELL_SELFTEST_DATA another place for the data.
 'use strict'
 
-const { app, BrowserWindow, dialog, ipcMain, Tray, Menu, Notification, nativeImage, nativeTheme, protocol, net, shell, utilityProcess } = require('electron')
+const { app, BrowserWindow, dialog, ipcMain, Tray, Menu, Notification, nativeImage, nativeTheme, powerMonitor, protocol, net, shell, utilityProcess } = require('electron')
 const path = require('node:path')
 const fs = require('node:fs')
 const { pathToFileURL } = require('node:url')
@@ -20,15 +21,18 @@ const { platformPaths } = require('./platform-paths.cjs')
 const UI_ROOT = path.resolve(__dirname, '..', 'web')
 const APPROVAL_ROOT = path.join(__dirname, 'approval')
 const CONNECT_ROOT = path.join(__dirname, 'connect')
-const SELFTEST = process.env.SHELL_SELFTEST === '1'
+const SELFTEST = !app.isPackaged && process.env.SHELL_SELFTEST === '1'
 // Developer mode shows the UI's engineering switches (mock / lab modes). Off in normal use.
-const DEV_MODE = process.env.SHELL_DEV === '1'
+const DEV_MODE = !app.isPackaged && process.env.SHELL_DEV === '1'
 const ICON_DIR = path.join(__dirname, 'assets', 'png')
 const OUT_DIR = path.join(__dirname, 'out')
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } },
 ])
+
+// The same id the installer gives the shortcut: Windows shows notices under its name and icon.
+app.setAppUserModelId('com.pivoom.desktop')
 
 let win = null
 let tray = null
@@ -509,6 +513,7 @@ function startCore() {
   ipcMain.handle('permission:decide', (event, challenge, allow, words) => (fromApproval(event) ? answer(core.requests.find((request) => request.challenge === challenge), allow, words, true) : { ok: false, error: 'forbidden' }))
   ipcMain.handle('core:refuse', (event, ref, words) => (fromOurPage(event) ? answer(core.requests.find((request) => refOf(request) === ref), false, words) : { ok: false, error: 'forbidden' }))
   ipcMain.handle('core:state', (event) => (fromOurPage(event) ? core.state : null))
+  powerMonitor.on('resume', () => core.wake())
   core.start()
 }
 
@@ -554,10 +559,12 @@ async function selftest() {
   app.quit()
 }
 
-if (!app.requestSingleInstanceLock()) {
+// The installer starts the program with --quit to let a running one finish properly; it never opens anything itself.
+const QUIT = '--quit'
+if (!app.requestSingleInstanceLock() || process.argv.includes(QUIT)) {
   app.quit()
 } else {
-  app.on('second-instance', showWindow)
+  app.on('second-instance', (_event, argv) => (argv.includes(QUIT) ? app.quit() : showWindow()))
   app.whenReady().then(() => {
     protocol.handle('app', serveUi)
     createWindow()
