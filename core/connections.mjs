@@ -1,3 +1,4 @@
+import { awakeTimeout } from './awake.mjs'
 import { randomUUID } from 'node:crypto'
 import { isAbsolute } from 'node:path'
 import { CoreError, atomic, digest, record, validId } from './storage.mjs'
@@ -254,7 +255,7 @@ export class Connections {
         abort.reject(fail('connection_lost'))
       }}
       client=(this.dispatch.factory??createAdapter)(b,hooks)
-      const timer=setTimeout(()=>abort.reject(fail('connection_timeout')),60000)
+      const timer=awakeTimeout(()=>abort.reject(fail('connection_timeout')),60000)
       const cancel=()=>abort.reject(fail('draining'))
       this.cancel.add(cancel)
       try {
@@ -270,7 +271,7 @@ export class Connections {
         if (lost||this.closed) throw fail('connection_lost')
         if (result?.stopReason!=='end_turn'||live.final(true)?.reply!==nonce) throw fail('roundtrip_failed')
       } finally {
-        clearTimeout(timer)
+        timer()
         this.cancel.delete(cancel)
         hooks.lost=()=>{lost=true}
       }

@@ -1,3 +1,4 @@
+import { awakeTimeout } from './awake.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -475,4 +476,23 @@ test('what cannot be shown as it is never becomes a question',()=>{
   assert.equal(question({...trip,recommended:5}).recommended,null)
   assert.deepEqual(question({kind:'review',question:'看看',options:['a']}).options,[])
   for (const value of [null,[],'x',1]) assert.equal(question(value),null)
+})
+
+test('a sleep gap does not consume a platform timeout and overdue batches restart gradually',async t=>{
+  let now=0,timedOut=false
+  const cancel=awakeTimeout(()=>{timedOut=true},25,()=>now)
+  now=10000
+  await sleep(45)
+  assert.equal(timedOut,false)
+  now+=30
+  await until(()=>timedOut)
+  cancel()
+  const f=await fixture(t)
+  const real=Date.now
+  await f.send('before suspension',['a','b'])
+  t.mock.method(Date,'now',()=>real()+60000)
+  await until(()=>f.calls.length>0)
+  assert.equal(f.calls.length,1)
+  await until(()=>f.calls.length===2)
+  f.calls.forEach(c=>c.finish())
 })

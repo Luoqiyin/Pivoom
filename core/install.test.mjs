@@ -38,6 +38,7 @@ async function fixture(t) {
     async load(tier) {
       f.loads.push({...b,tier})
       f.latest=cb
+      if(f.loadFailed) throw Error('synthetic failure')
       if (b.platform==='codex') this.nativePermissions={status:'verified',applied_tier:tier}
     },
     async close(){},
@@ -562,4 +563,40 @@ test('a live renewal updates the expiry timer without opening a replacement sess
   assert.equal(f.loads.length,1)
   assert.equal(f.probes.length,1)
   assert.equal((await f.req('/attention')).items.some(i=>i.reason==='expired'),false)
+})
+
+test('reconnect is private, exclusive and retains the original session, tier and revision',async t=>{
+  const f=await fixture(t)
+  const {member_id,binding_rev}=await f.connect()
+  await f.cmd({type:'permission.mode',member_id,binding_rev,policy_rev:1,space_id:'lobby',tier:'observe'})
+  await until(async()=> (await f.native()).binding.state==='ready')
+  const input={type:'member.reconnect',member_id,binding_rev,space_id:'lobby'}
+  await f.req('/member.reconnect',input,404)
+  await assert.rejects(f.cmd(input),/not_reconnectable/)
+  const old=f.latest
+  old.lost()
+  await assert.rejects(f.cmd({...input,binding_rev:2}),/forbidden/)
+  const n=f.loads.length
+  const results=await Promise.allSettled([f.cmd(input),f.cmd(input)])
+  assert.equal(results.filter(x=>x.status==='fulfilled').length,1)
+  assert.equal(f.loads.length,n+1)
+  assert.equal(f.loads.at(-1).tier,'observe')
+  assert.equal(f.loads.at(-1).session_ref,f.loads[0].session_ref)
+  old.lost()
+  assert.equal((await f.native()).binding.state,'ready')
+  f.latest.lost()
+  f.loadFailed=true
+  assert.equal((await f.cmd(input)).reason,'load_failed')
+  f.loadFailed=false
+  const ready=await f.cmd({...input,type:'control',action:'reconnect'})
+  assert.equal(ready.state,'ready')
+  assert.equal(ready.binding_rev,binding_rev)
+  assert.equal(f.created.length,1)
+  assert.equal(f.probes.length,1)
+  await f.send('lobby','in flight',member_id)
+  await until(()=>f.calls.length===1)
+  f.latest.lost()
+  await assert.rejects(f.cmd(input),/not_reconnectable/)
+  assert.equal((await f.native()).attempts[0].state,'unknown_outcome')
+  assert.equal(f.calls.length,1)
 })

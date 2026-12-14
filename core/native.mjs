@@ -1,3 +1,4 @@
+import { awakeTimeout } from './awake.mjs'
 import { randomUUID } from 'node:crypto'
 import { createAdapter } from './adapters.mjs'
 import { tiers, decide } from './permissions.mjs'
@@ -157,9 +158,9 @@ export class NativeSession {
         this.#client = this.factory(this.binding,callbacks)
         let timer
         const limit = new Promise((_,reject)=>{
-          timer=setTimeout(()=>reject(Error('load_timeout')),NativeSession.loadLimit)
+          timer=awakeTimeout(()=>reject(Error('load_timeout')),NativeSession.loadLimit)
         })
-        try { await Promise.race([this.#client.load(tier),limit]) } finally { clearTimeout(timer) }
+        try { await Promise.race([this.#client.load(tier),limit]) } finally { timer() }
       }
       if (!current() || this.#phase !== 'loading') return
       const actual = this.#client.nativePermissions
@@ -203,7 +204,7 @@ export class NativeSession {
     }
   }
 
-  async #reopen() {
+  async #reopen(waitForLoad=false) {
     // Fence old callbacks and stop dispatch before the first await. start()
     // reads the latest committed tier, including changes made while closing.
     this.#connection = null
@@ -215,7 +216,8 @@ export class NativeSession {
       if (this.#closed) return
       this.#client = null
       this.turns.check()
-      void this.start()
+      if (waitForLoad) await this.start()
+      else void this.start()
     } catch {
       this.#phase = 'unavailable'
       this.#failure = 'load_failed'
@@ -508,6 +510,16 @@ export class NativeSession {
   async command(msg) {
     if (!validId(msg.command_id) || this.#seen.has(msg.command_id) || this.#closed) throw forbidden()
     this.#seen.add(msg.command_id)
+    if (msg.type==='member.reconnect' || (msg.type==='control' && msg.action==='reconnect')) {
+      const b=this.binding
+      if (msg.member_id!==b.member_id || msg.binding_rev!==b.binding_rev) throw forbidden()
+      const {reason}=this.#status()
+      if (this.held || this.running || this.lifecycle.allocate || this.turns.pending() ||
+          !['load_failed','connection_lost'].includes(reason)) throw new CoreError('not_reconnectable',409)
+      record(this.turns.db,b.space_id,'binding.reconnect',b.member_id,{binding_rev:b.binding_rev})
+      await this.#reopen(true)
+      return this.member(b.space_id)
+    }
     if (msg.type === 'control' && msg.action === 'settle') {
       if (!validId(msg.attempt_id) || this.#active || this.#phase === 'loading') throw conflict()
       this.turns.settle(msg.attempt_id)

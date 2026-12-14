@@ -32,6 +32,7 @@ function textMentions(text, roster) {
 // crosses the platform boundary, after a second transaction reserves the batch.
 export class Dispatch {
   sessions = new Map()
+  #resumeAt=0
   constructor(ledger, changed, notify, factory, { quiet = 2000, limit = 8000 } = {}, routing = []) {
     this.routing = Array.isArray(routing) ? routing : []
     this.ledger = ledger
@@ -146,7 +147,9 @@ export class Dispatch {
     if (msg.type==='permission.mode' && this.root(member) &&
         (space===undefined || (this.ledger.joined(space,member)||this.db.prepare('SELECT 1 FROM spaces WHERE space_id=? AND peer_id=?').get(space,member)) &&
           (!this.get(space,member)||this.get(space,member).deferred))) space='lobby'
-    if (msg.type !== 'permission.mode') {
+    if (msg.type==='member.reconnect' || (msg.type==='control' && msg.action==='reconnect')) {
+      space ??= 'lobby'
+    } else if (msg.type !== 'permission.mode') {
       const row = this.db.prepare('SELECT space_id,member_id FROM native_turns WHERE attempt_id=?')
         .get(typeof msg.attempt_id === 'string' ? msg.attempt_id : '')
       if (!row || (space && space !== row.space_id) || (member && member !== row.member_id)) throw new CoreError('forbidden',403)
@@ -310,11 +313,12 @@ export class Dispatch {
         .get(b.space_id,b.member_id)
       if (row.due != null) next = Math.min(next,row.due)
     }
-    if (Number.isFinite(next)) this.timer = setTimeout(() => this.flush(), Math.max(0,next - Date.now()))
+    if (Number.isFinite(next)) this.timer = setTimeout(() => this.flush(), Math.max(0,Math.max(this.#resumeAt,next) - Date.now()))
   }
 
   flush() {
     if (this.closed) return
+    if (Date.now()<this.#resumeAt) return this.schedule()
     for (const s of this.sessions.values()) {
       if (s.status !== 'ready' || this.ledger.space(s.binding.space_id).state==='archived') continue
       const b = s.binding
@@ -337,8 +341,14 @@ export class Dispatch {
         })
         if (valid.some(r => r.batch)) return s.turns.claim(valid)
       })
-      if (job) s.dispatch(job)
-      else this.changed(this.ledger.space(b.space_id),'native')
+      if (job) {
+        // Stagger overdue batches after suspension or a blocked event loop.
+        // Set the gate before dispatch, which may itself reschedule a flush.
+        const overdue=Date.now()-first.due_ms>=3000
+        if (overdue) this.#resumeAt=Date.now()+350
+        s.dispatch(job)
+        if (overdue) break
+      } else this.changed(this.ledger.space(b.space_id),'native')
     }
     this.schedule()
   }
