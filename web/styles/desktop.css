@@ -161,7 +161,7 @@ li.is-lifted .desk-item::before, .desk-group.is-lifted::before { background: var
 .desk-card p { color: var(--ink-secondary); }
 .desk-card .desk-row > .desk-item__state { margin-left: auto; }
 .desk-kind { padding: 1px 8px; border-radius: var(--radius-pill); background: var(--status-neutral-bg); color: var(--status-neutral); font-size: 12px; }
-.desk-kind--approval, .desk-kind--question, .desk-kind--decision { background: var(--status-warn-bg); color: var(--status-warn); }
+.desk-kind--approval, .desk-kind--session_access, .desk-kind--question, .desk-kind--decision { background: var(--status-warn-bg); color: var(--status-warn); }
 .desk-kind--problem { background: var(--status-guard-bg); color: var(--status-guard); }
 .desk-view .desk-block, .desk-dialog .desk-block { padding: 14px 16px; border: 1px solid var(--border-hairline); border-radius: var(--radius-md); background: var(--bg-surface); }
 .desk-setting { padding: 10px 0; border-top: 1px solid var(--border-hairline); }
@@ -197,6 +197,13 @@ li.is-lifted .desk-item::before, .desk-group.is-lifted::before { background: var
 .desk-tier input { margin: 4px 0 0; }
 .desk-tier__more { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; font-size: 12px; color: var(--ink-secondary); }
 .desk-quota { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.desk-sessions { display: flex; flex-direction: column; gap: 8px; }
+.desk-session { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 10px; border: 1px solid var(--border-hairline); border-radius: var(--radius-sm); font-size: 13px; }
+.desk-session--on { border-color: var(--border-strong); background: var(--bg-elevated); }
+.desk-session > .desk-row { justify-content: space-between; flex-wrap: nowrap; align-items: baseline; width: 100%; }
+.desk-session strong { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.desk-session .desk-item__state { flex: none; }
+.desk-session .desk-facts { font-size: 12px; }
 .desk-quota > .desk-row { justify-content: space-between; }
 .desk-bar { height: 5px; border-radius: 3px; background: var(--bg-subtle); overflow: hidden; }
 .desk-bar span { display: block; height: 100%; border-radius: 3px; background: var(--accent-dsh); }

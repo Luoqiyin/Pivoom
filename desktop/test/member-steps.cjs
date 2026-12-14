@@ -288,15 +288,13 @@ module.exports = async function memberSteps({ win, approval, connecting, dialog,
   const join = () => run(win, `void (window.joined = window.desktop.core.connectMember({ platform: 'agy' }))`)
   const result = () => run(win, 'window.joined')
   await join()
-  await until(connecting, `Boolean(document.querySelectorAll('input[type=radio]')[1])`, 'sessions listed')
-  report.sessionTitle = await run(connecting(), `document.querySelector('#sessions .choice span').firstChild.textContent`)
-  report.pageSeesTitle = await run(win, `window.desktop.core.listPlatforms().then((r) => JSON.stringify(r).includes('读书'))`)
-  await run(connecting(), `document.querySelectorAll('input[type=radio]')[1].click()`)
+  await until(connecting, `document.getElementById('title').textContent.includes('接入')`, 'asked about the platform')
+  report.sessionsAsked = await run(connecting(), `document.querySelectorAll('input').length`)
   await shot(connecting(), 'connect.png')
   await run(connecting(), `document.getElementById('no').click()`)
   report.refused = (await result()).error
   await join()
-  await until(connecting, `!document.getElementById('looking').textContent.includes('正在看')`, 'window again')
+  await until(connecting, `document.getElementById('title').textContent.includes('接入')`, 'window again')
   await run(connecting(), `document.getElementById('yes').click()`)
   const made = await result()
   if (!made.ok) throw new Error('not connected: ' + made.error)
@@ -304,7 +302,7 @@ module.exports = async function memberSteps({ win, approval, connecting, dialog,
   await stateOf(name, '可以聊')
   report.connected = name
   await run(win, key('s:lobby') + '.click()')
-  await type(`@${name} 新来的你好`)
+  await type(`@${name} 新来的你好，记下用途`)
   await until(page, `[...document.querySelectorAll('.msg-row--agent')].some((n) => n.querySelector('.author-name').textContent === ${JSON.stringify(name)} && n.textContent.includes('新来的你好'))`, 'answered by the new member')
   // Renewed and disconnected: the native question is answered here in place of a person.
   const ask = dialog.showMessageBox
@@ -313,7 +311,11 @@ module.exports = async function memberSteps({ win, approval, connecting, dialog,
   const id = JSON.stringify(made.data.member_id)
   report.renewed = (await run(win, `window.desktop.core.renewMember({ member_id: ${id} })`)).ok
   await run(win, `document.querySelector('[data-key="m:' + ${id} + '"]').click()`)
-  await until(page, `document.getElementById('panel').textContent.includes('换个会话')`, 'what can be done about the connection')
+  await until(page, `document.querySelector('#panel .desk-session--on')?.textContent.includes('记事')`, 'what its session is for, in its own words')
+  report.changeSession = await run(win, `document.getElementById('panel').textContent.includes('换个会话')`)
+  await until(page, `Boolean(document.querySelector('#panel [data-key="more:own"]'))`, 'sessions of the user wait apart')
+  await run(win, `document.querySelector('#panel [data-key="more:own"]').click()`)
+  report.ownSession = await until(page, `[...document.querySelectorAll('#panel .desk-session strong')].map((n) => n.textContent).find((text) => text.includes('读书'))`, 'and can be looked at')
   await shot(win, 'member-connected.png')
   await click('断开')
   await stateOf(name, '没有接入')

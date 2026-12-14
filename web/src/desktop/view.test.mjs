@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { OWN, TIERS, answerText, askText, besideText, attemptView, canReconnect, canWithdrawMessage, coreText, deliveryDetail, deliveryRows, errorText, inboxItems, madeBy, memberProblem, memberState, pausedAttempt, platformState, quotaText, routeText, timeText, nativeText } from './view.js'
+import { OWN, TIERS, answerText, askText, besideText, attemptView, canReconnect, canWithdrawMessage, coreText, deliveryDetail, deliveryRows, errorText, inboxItems, madeBy, memberProblem, memberState, pausedAttempt, platformState, quotaText, routeText, sessionAskText, sessionGroups, sessionText, timeText, nativeText } from './view.js'
 
 const base = { state: 'running', control: null, amendment_state: null, checkpoint: null }
 const a = { member_id: 'a', display_name: '深白', state: 'ready' }
@@ -164,6 +164,33 @@ test('matters waiting for the user are put in words; one broken connection is to
   assert.equal(inboxItems([asked], nameOf, [ask, { ...ask, ref: 'q' }])[0].subject, '', 'two at once: none is guessed')
   assert.match(seen[1].why, /深白 的接入授权到期/)
   assert.ok(!JSON.stringify(seen.map(({ title, why }) => [title, why])).includes('platform_failed'), 'codes are not shown')
+})
+
+test('a list of sessions says what is known and nothing more; the own ones never used wait apart', () => {
+  const entry = (key, extra) => ({ key, title: null, cwd: null, origin: 'hub', last_used: null, purpose: null, progress: null, next: null, usage: null, spaces: [], state: 'idle', access: 'granted', ...extra })
+  const list = { current: 'b', sessions: [entry('a', { purpose: '整理' }), entry('b', { title: '旧名字' }), entry('c', { origin: 'user', access: 'ask' }), entry('d', { origin: 'user', access: 'granted' })] }
+  const groups = sessionGroups(list)
+  assert.deepEqual([groups.used, groups.own].map((group) => group.map((item) => item.key)), [['b', 'a', 'd'], ['c']])
+  const told = (item) => { const view = sessionText(item, { current: 'b', spaceName: (space) => space.title }); return { ...view, facts: Object.fromEntries(view.facts.filter((row) => row[1])) } }
+  assert.deepEqual(told(entry('b', { title: '旧名字' })), { title: '旧名字', state: '正在用', facts: { 用途: '没写过' }, revoke: false })
+  assert.deepEqual(told(entry('a', { purpose: '整理', title: '旧名字', progress: '一半', usage: { used: 50, size: 200 }, spaces: [{ title: '甲间' }] })).facts, { 名称: '旧名字', 进度: '做到：一半', 用在: '甲间', 装了: '25%' })
+  assert.equal(told(entry('d', { origin: 'user' })).revoke, true)
+  assert.equal(told(entry('c', { origin: 'user', access: 'ask' })).revoke, false)
+})
+
+test('a session of the user\'s own is asked for once, and a limit is told instead of promised away', () => {
+  const ask = { item_id: 'q', request_id: 'q', kind: 'session_access', member_id: 'a', space_id: 's1', platform: 'codex', title: '旧活', reason: '接着做快', can_allow: true }
+  const [seen] = inboxItems([ask], nameOf)
+  assert.deepEqual([seen.title, seen.subject, seen.actions, seen.ask], ['深白 想用你在 Codex 里的一个会话', '旧活', ['space'], ask])
+  assert.match(seen.why, /接着做快.*以后不再问/)
+  assert.match(sessionAskText({ ...ask, can_allow: false }, '深白').why, /还不能放行/)
+})
+
+test('waiting for a session or for quota is told, whatever else the member does', () => {
+  const row = (session_wait, state) => deliveryRows(posted('m', [{ member_id: 'a', wake: 'mention', state: 'queued' }], ['a']), { attempts: [], messages: [], members: [{ ...a, state, session_wait }], nameOf })[0].text
+  assert.match(row('busy', 'ready'), /会话还在忙/)
+  assert.match(row('quota_exhausted', 'ready'), /额度用完了/)
+  assert.match(row(undefined, 'busy'), /正忙/)
 })
 
 test('someone named from outside the room is asked in and shown nothing yet', () => {

@@ -143,20 +143,20 @@ test('settings, search and platforms go out with known fields only', async (t) =
 
 test('connecting is out of the reach of the page, and says exactly what was confirmed', async (t) => {
   const { host } = setup(t)
-  assert.ok(!CALL_NAMES.some((name) => /connect|renew|sessions/i.test(name)))
+  assert.ok(!CALL_NAMES.some((name) => /connect|renew|allow|revoke/i.test(name)))
   assert.equal((await host.connect({ platform: 'codex', expires_at: 'x' })).error, 'core_unavailable')
   host.start()
   await ready(host)
   const fields = async (result) => { const { data } = await result; assert.ok(!JSON.stringify(data).includes('must-not-pass')); return [data.state, JSON.parse(data.display_name)] }
   assert.deepEqual(await fields(host.connect({ platform: 'codex', expires_at: 'x' })), ['member.connect', { platform: 'codex', expires_at: 'x', purpose: 'chat' }])
-  assert.deepEqual(await fields(host.connect({ platform: 'agy', ref: 'r', expires_at: 'x', member_id: 'm', binding_rev: 2 })), ['member.connect', { platform: 'agy', expires_at: 'x', purpose: 'existing', ref: 'r', exclusive: true, member_id: 'm', binding_rev: 2 }])
+  assert.deepEqual(await fields(host.connect({ platform: 'agy', ref: 'r', expires_at: 'x', member_id: 'm', binding_rev: 2 })), ['member.connect', { platform: 'agy', expires_at: 'x', purpose: 'chat', member_id: 'm', binding_rev: 2 }], 'no session is ever named')
   // Connecting again is a control of the shell's own; the page cannot send it as one.
   assert.equal((await host.reconnect({ space_id: 'lobby', member_id: 'm', binding_rev: 2 })).ok, true)
   assert.equal((await host.control({ attempt_id: 'a-1', action: 'reconnect' })).ok, false)
   assert.deepEqual(await fields(host.renew({ member_id: 'm', binding_rev: 2, expires_at: 'x', tier: 'full' })), ['member.renew', { member_id: 'm', binding_rev: 2, expires_at: 'x' }])
   assert.deepEqual(await fields(host.disconnect({ member_id: 'm', binding_rev: 2 })), ['member.disconnect', { member_id: 'm', binding_rev: 2 }])
-  assert.deepEqual(await fields(host.platformSessions('codex')), ['platform.sessions', { platform: 'codex' }])
-  assert.equal((await host.platformSessions('../x')).error, 'invalid_input')
+  assert.deepEqual(await fields(host.allowSession({ request_id: 'q', member_id: 'm', revision: 3, key: 'other' })), ['session.allow', { request_id: 'q', member_id: 'm', revision: 3 }])
+  assert.deepEqual(await fields(host.revokeSession({ key: 'k', member_id: 'm', revision: 3 })), ['session.revoke', { key: 'k', member_id: 'm', revision: 3 }])
 })
 
 test('a crashing core is restarted three times, then stays stopped until a manual retry', async (t) => {

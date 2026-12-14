@@ -26,6 +26,8 @@ const SELFTEST = !app.isPackaged && process.env.SHELL_SELFTEST === '1'
 const DEV_MODE = !app.isPackaged && process.env.SHELL_DEV === '1'
 const ICON_DIR = path.join(__dirname, 'assets', 'png')
 const OUT_DIR = path.join(__dirname, 'out')
+// A profile of its own, which also means a lock of its own: checks run beside the app the user has open.
+if (SELFTEST) app.setPath('userData', path.join(OUT_DIR, 'selftest-profile'))
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } },
@@ -312,7 +314,7 @@ async function askTier(input) {
     type: input.tier === 'full' ? 'warning' : 'question',
     title: '成员权限',
     message: `把 ${member.display_name} 的权限放宽到「${name}」？`,
-    detail: detail + '\n\n一直有效，直到你改回来，或者换了接入的会话。只管这一个成员。',
+    detail: detail + '\n\n一直有效，直到你改回来，对方换到别的会话也不变。只管这一个成员。',
     buttons: ['取消', `改成「${name}」`],
     defaultId: 0,
     cancelId: 0,
@@ -326,7 +328,7 @@ async function askTier(input) {
 const YEAR = 365 * 24 * 3600 * 1000
 const until = () => new Date(Date.now() + YEAR).toISOString()
 const PLATFORM_NAMES = { codex: 'Codex', agy: 'Antigravity' }
-let joining = null // { platform, member, sessions, done }
+let joining = null // { platform, member, done }
 
 // A member's one registration lives in the lobby, whatever space the page shows.
 async function registered(member_id) {
@@ -334,7 +336,8 @@ async function registered(member_id) {
   return (result.ok && result.data.members.find((entry) => entry.member_id === member_id)) || null
 }
 
-// The page can only ask. Which session is used, and that anything is started at all, is decided in this window.
+// The page can only ask. That anything is started at all is decided in this window. Only a platform is connected:
+// which session the member works in is its own choice.
 async function askConnect(input) {
   const platform = input && input.platform
   if (!PLATFORM_NAMES[platform]) return { ok: false, error: 'unsupported_platform' }
@@ -342,14 +345,14 @@ async function askConnect(input) {
   const member = input.member_id ? await registered(input.member_id) : null
   if (input.member_id && !member) return { ok: false, error: 'not_found' }
   return new Promise((resolve) => {
-    const mine = { platform, member, sessions: null, done: false }
+    const mine = { platform, member, done: false }
     const finish = (result) => { if (!mine.done) { mine.done = true; resolve(result) } }
     joining = mine
     connectWin = new BrowserWindow({
       width: 520,
-      height: 560,
+      height: 380,
       minWidth: 400,
-      minHeight: 420,
+      minHeight: 340,
       parent: win || undefined,
       show: !SELFTEST,
       minimizable: false,
@@ -367,11 +370,11 @@ async function askConnect(input) {
       if (joining === mine) joining = null
       if (!mine.chosen) finish({ ok: false, error: 'cancelled' })
     })
-    mine.choose = async (ref) => {
+    mine.go = async () => {
       if (mine.chosen) return
       mine.chosen = true
       if (connectWin) connectWin.close()
-      finish(await core.connect({ platform, ref, expires_at: until(), ...(member ? { member_id: member.member_id, binding_rev: member.binding_rev } : {}) }))
+      finish(await core.connect({ platform, expires_at: until(), ...(member ? { member_id: member.member_id, binding_rev: member.binding_rev } : {}) }))
     }
     connectWin.loadURL('app://connect/index.html')
   })
@@ -390,15 +393,47 @@ async function confirm(message, detail, yes) {
 async function askRenew(input) {
   const member = await registered(input && input.member_id)
   if (!member || !member.binding) return { ok: false, error: 'not_connected' }
-  if (!await confirm(`让 ${member.display_name} 继续用原来的会话？`, '再有效一年。会话、之前聊的和权限都不变。随时可以断开。', '续一年')) return { ok: false, error: 'cancelled' }
+  if (!await confirm(`让 ${member.display_name} 继续留在枢间？`, '再有效一年。会话、之前聊的和权限都不变。随时可以断开。', '续一年')) return { ok: false, error: 'cancelled' }
   return core.renew({ member_id: member.member_id, binding_rev: member.binding_rev, expires_at: until() })
 }
 
 async function askDisconnect(input) {
   const member = await registered(input && input.member_id)
   if (!member || !member.binding) return { ok: false, error: 'not_connected' }
-  if (!await confirm(`断开 ${member.display_name}？`, '对方不再收到这里的消息。说过的话都留着，平台里的会话也不动。\n\n以后可以再接回来，但会从一个新会话开始。', '断开')) return { ok: false, error: 'cancelled' }
+  if (!await confirm(`断开 ${member.display_name}？`, '对方不再收到这里的消息。说过的话都留着，平台里的会话也不动。\n\n以后可以再接回来，用过的会话还会在清单里。', '断开')) return { ok: false, error: 'cancelled' }
   return core.disconnect({ member_id: member.member_id, binding_rev: member.binding_rev })
+}
+
+// A session the user opened in the platform holds what the user said there. A member uses it only after this one yes.
+// What is shown comes from the core, read again here; the page only points at the request.
+const LIMITS = {
+  busy_check_unavailable: (name) => `枢间看不到你是不是正在 ${name} 里用它。`,
+  folder_writes_may_bypass_approval: (name) => `它那个文件夹里的文件，${name} 会直接改，不来问你。`,
+}
+async function askSession(input) {
+  const inbox = await core.call('listInbox')
+  if (!inbox.ok) return inbox
+  const wanted = inbox.data.items.find((item) => item.kind === 'session_access' && item.request_id === (input && input.request_id))
+  if (!wanted) return { ok: false, error: 'request_closed' }
+  if (!wanted.can_allow) return { ok: false, error: 'busy_check_unavailable' }
+  const member = await registered(wanted.member_id)
+  if (!member) return { ok: false, error: 'not_connected' }
+  const platform = PLATFORM_NAMES[wanted.platform] || wanted.platform
+  const detail = [
+    `会话：${clip(wanted.title || '没有名称')}`, `文件夹：${clip(wanted.cwd || '没读到')}`, `对方的理由：${clip(wanted.reason || '没有写')}`, '',
+    '允许以后，里面原来的内容对方都看得到，在枢间说话时也可能用到。这个会话以后不再问，随时可以在成员页收回。你自己照常可以在那边用它，别和对方同时用就行。',
+    ...(wanted.limits || []).map((key) => LIMITS[key] && LIMITS[key](platform)).filter(Boolean),
+  ].join('\n')
+  if (!await confirm(`让 ${member.display_name} 用你在 ${platform} 里的这个会话？`, detail, '允许')) return { ok: false, error: 'cancelled' }
+  return core.allowSession({ request_id: wanted.request_id, member_id: wanted.member_id, revision: wanted.revision })
+}
+
+// Taking it back is the stricter way, so it takes effect at once.
+async function revokeSession(input) {
+  const result = await core.call('memberSessions', { member_id: input && input.member_id, space_id: 'lobby' })
+  if (!result.ok) return result
+  const found = result.data.sessions.find((entry) => entry.key === input.key)
+  return found ? core.revokeSession({ key: found.key, member_id: input.member_id, revision: found.revision }) : { ok: false, error: 'not_found' }
 }
 
 // Needs no question: it brings back what the user had connected, as it was.
@@ -452,7 +487,7 @@ function countUnread() {
     unread = health.data.unread_count
     if (changed) refreshTray()
     const inbox = await core.call('listInbox')
-    const open = inbox.ok ? inbox.data.items.filter((item) => ['decision', 'question'].includes(item.kind)).map((item) => item.item_id) : [...decisions]
+    const open = inbox.ok ? inbox.data.items.filter((item) => ['decision', 'question', 'session_access'].includes(item.kind)).map((item) => item.item_id) : [...decisions]
     const asked = open.some((id) => !decisions.has(id))
     decisions = new Set(open)
     // Approvals open their own window. Nothing that was said is put on the screen of a computer left alone.
@@ -502,18 +537,13 @@ function startCore() {
   ipcMain.handle('core:waiting', (event) => (fromOurPage(event) ? waitingList() : []))
   ipcMain.handle('core:review-permissions', (event) => { if (fromOurPage(event)) showApproval() })
   ipcMain.handle('core:ask-tier', (event, input) => (fromOurPage(event) ? askTier(input) : { ok: false, error: 'forbidden' }))
-  for (const [channel, ask] of [['core:connect', askConnect], ['core:renew', askRenew], ['core:disconnect', askDisconnect], ['core:reconnect', reconnect]]) {
+  for (const [channel, ask] of [['core:connect', askConnect], ['core:renew', askRenew], ['core:disconnect', askDisconnect], ['core:reconnect', reconnect], ['core:allow-session', askSession], ['core:revoke-session', revokeSession]]) {
     ipcMain.handle(channel, (event, input) => (fromOurPage(event) ? ask(input) : { ok: false, error: 'forbidden' }))
   }
-  ipcMain.handle('connect:about', (event) => (fromConnect(event) && joining ? { name: PLATFORM_NAMES[joining.platform], direct: joining.platform === 'agy', member: joining.member ? String(joining.member.display_name) : null, until: until() } : null))
-  ipcMain.handle('connect:sessions', async (event) => {
-    if (!fromConnect(event) || !joining) return { ok: false, error: 'forbidden' }
-    const result = await core.platformSessions(joining.platform)
-    return result.ok ? { ok: true, sessions: result.data.sessions } : result
-  })
-  ipcMain.handle('connect:answer', (event, yes, ref) => {
+  ipcMain.handle('connect:about', (event) => (fromConnect(event) && joining ? { name: PLATFORM_NAMES[joining.platform], member: joining.member ? String(joining.member.display_name) : null, until: until() } : null))
+  ipcMain.handle('connect:answer', (event, yes) => {
     if (!fromConnect(event) || !joining) return
-    if (yes) joining.choose(typeof ref === 'string' ? ref : null)
+    if (yes) joining.go()
     else connectWin.close()
   })
   ipcMain.handle('permission:list', (event) => (fromApproval(event) ? permissionList() : []))

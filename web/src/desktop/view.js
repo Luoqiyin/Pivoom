@@ -22,8 +22,8 @@ export const memberState = (binding) => (binding ? REASON[binding.reason] || MEM
 
 const UNAVAILABLE = {
   expired: (name) => `${name} 的接入授权到期了，续上以后接着聊，之前聊的都还在`,
-  invalid_binding: (name) => `${name} 的接入设置不对，要重新选会话`,
-  binding_conflict: (name) => `${name} 换了会话或授权，但之前还有一件事没弄清结果。先处理那一条，再重新打开枢间`,
+  invalid_binding: (name) => `${name} 的接入设置不对，要断开后重新接入`,
+  binding_conflict: (name) => `${name} 的接入有变化，但之前还有一件事没弄清结果。先处理那一条，再重新打开枢间`,
   load_failed: (name) => `没能打开 ${name} 的会话。确认平台能用，再点「再连一次」`,
   native_permission_mismatch: (name) => `${name} 那边实际的权限和你选的档位对不上，先不给派活。重新打开枢间会再核对一次`,
   not_connected: (name) => `${name} 没有接入，收不到消息。说过的话都还在`,
@@ -108,6 +108,13 @@ function routeOf(space, members, mentioned, { away, outside, quoted }) {
 // Asked of this member directly, so staying quiet deserves a word. Anyone else may simply not join in.
 const ADDRESSED = new Set(['mention', 'owner', 'direct'])
 
+// Why a member with something to do is not at it yet. It goes on by itself.
+const WAIT = {
+  busy: (name) => `${name} 要用的会话还在忙，空下来就看`,
+  session_unavailable: (name) => `${name} 要用的会话现在打不开，过一会儿会再试`,
+  quota_exhausted: (name) => `${name} 的额度用完了，刷新后接着看`,
+}
+
 const HELD = {
   busy: (name) => `${name} 正忙，这条排着，忙完就看`,
   paused: (name) => `你叫停了 ${name}，恢复后会看到这条`,
@@ -159,10 +166,11 @@ export function deliveryRows(message, { attempts, messages, members, nameOf, hum
         else if (view) rows.push({ ...view, attempt_id, member_id, message_id: message.message_id })
       }
     } else if (state === 'queued') {
-      const held = HELD[members.find((item) => item.member_id === member_id)?.state]
+      const who = members.find((item) => item.member_id === member_id)
+      const held = WAIT[who?.session_wait] || HELD[who?.state]
       if (held) join(held, name)
-    } else if (state === 'blocked' && message.author_id && human && message.author_id !== human) rows.push({ text: `没有转给 ${name}：当时房间暂停了，或者对方换过会话`, actions: [] })
-    else if (state === 'blocked') rows.push({ text: `没有转给 ${name}：对方换过会话或授权，这条不再适用。需要的话再说一次。`, warn: true, actions: [] })
+    } else if (state === 'blocked' && message.author_id && human && message.author_id !== human) rows.push({ text: `没有转给 ${name}：当时房间暂停了，或者对方的接入断开过`, actions: [] })
+    else if (state === 'blocked') rows.push({ text: `没有转给 ${name}：对方的接入断开过，这条不再适用。需要的话再说一次。`, warn: true, actions: [] })
   }
   rows.push(...missedFiles(message, nameOf))
   for (const row of rows) if (row.words) { row.text = row.words(lines.get(row.words).join('、')); delete row.words }
@@ -214,7 +222,7 @@ export function nativeText({ platform, native_permissions: native, tier_pending:
       : `已核对：${name} 按只读、不联网运行。只读的命令直接运行；${native.applied_tier === 'observe' ? '要改文件或联网，一律不放行' : '要改文件或联网，先来申请'}。${native.asks === 'other_tool' ? '申请会先交给你电脑上的另一个工具。' : ''}`
   }
   if (native?.asks === 'always') return `${name} 每次改文件、运行命令前都先来问枢间，按你选的档位处理。`
-  if (native?.asks === 'outside_folder') return `这是你自己的会话：它那个文件夹里的文件，${name} 会直接改，不来问。运行命令、联网和动别处的文件才会来申请。想每次都问，换成枢间新开的会话。`
+  if (native?.asks === 'outside_folder') return `这是你自己的会话：它那个文件夹里的文件，${name} 会直接改，不来问。运行命令、联网和动别处的文件才会来申请。想每次都问，在聊天里让对方换到枢间开的会话。`
   const mode = native?.mode ? `现在用的是自己的「${native.mode}」模式` : '没读到现在用的是哪种模式'
   return `档位只管来问枢间的操作，传不进 ${name}。${name} ${mode}，在那边已经放行的，枢间看不到，也拦不住。`
 }
@@ -248,7 +256,48 @@ export function answerText(ask, { pick, text }) {
 // Words written beside a decision about a request.
 export const besideText = ({ refused, words }) => (refused ? `刚才那个操作我没同意。${words}` : words)
 
-export const INBOX = { approval: '等你批准', question: '等你决定', decision: '等你决定', problem: '出了问题' }
+// A member would like to work in a session the user opened in the platform.
+export function sessionAskText(ask, name) {
+  const platform = platformName(ask.platform)
+  return {
+    text: `${name} 想用你在 ${platform} 里的一个会话`,
+    title: ask.title || '没有名称的会话',
+    reason: ask.reason ? `理由：${ask.reason}` : '',
+    why: ask.can_allow ? '点头一次就行，以后不再问，随时可以收回。' : `枢间看不到你是不是正在 ${platform} 里用它，现在还不能放行。`,
+  }
+}
+
+// One row of a member's list of sessions. What nobody wrote down is said to be unknown, never made up.
+const SESSION = { idle: '空闲', busy: '正在忙', unavailable: '用不了', unknown: '看不出忙不忙' }
+export function sessionText(entry, { current, spaceName, platform }) {
+  const own = entry.origin === 'user'
+  // One that Pivoom opened is called after the platform until someone names it, which says nothing.
+  const name = entry.title === platformName(platform) ? null : entry.title
+  const { used, size } = entry.usage || {}
+  const at = [entry.progress && `做到：${entry.progress}`, entry.next && entry.next !== '无' && `下一步：${entry.next}`].filter(Boolean).join('。')
+  return {
+    title: entry.purpose || name || '没有名称的会话',
+    state: entry.key === current ? '正在用' : SESSION[entry.state] || '状态不明',
+    facts: [
+      ['用途', entry.purpose ? null : '没写过'],
+      ['名称', entry.purpose && name !== entry.purpose ? name : null],
+      ['进度', at],
+      ['用在', entry.spaces.map(spaceName).join('、')],
+      ['上次用', entry.last_used && timeText(entry.last_used)],
+      ['文件夹', entry.cwd],
+      ['装了', used >= 0 && size > 0 ? `${Math.min(100, Math.round(used / size * 100))}%` : null],
+      ['谁开的', own ? '你' + ({ granted: '，允许过对方用', revoked: '，已经收回', ask: '，用之前会先问你' }[entry.access] || '') : null],
+    ],
+    revoke: own && entry.access === 'granted',
+  }
+}
+// What the member works with comes first; the user's own sessions it never used are many and wait below.
+export function sessionGroups({ sessions, current }) {
+  const mine = (entry) => entry.origin === 'user' && entry.access !== 'granted' && !entry.spaces.length && entry.key !== current
+  return { used: sessions.filter((entry) => !mine(entry)).sort((a, b) => (b.key === current) - (a.key === current)), own: sessions.filter(mine) }
+}
+
+export const INBOX = { session_access: '等你点头', approval: '等你批准', question: '等你决定', decision: '等你决定', problem: '出了问题' }
 // The core says what kind of matter it is; the words are the page's. One broken connection is one matter, however many
 // spaces it shows in.
 export function inboxItems(items, nameOf, asks = []) {
@@ -260,6 +309,10 @@ export function inboxItems(items, nameOf, asks = []) {
       const own = asks.filter((ask) => ask.ref === item.item_id || (item.attempt_id && ask.attempt_id === item.attempt_id))
       const about = own.length === 1 && askText(own[0], name)
       return [{ ...item, title: about ? about.text : `${name} 有一项操作要你批准`, subject: about ? about.title : '', why: about ? [about.note, about.why].filter(Boolean).join('。') : '你不回应就不会执行。', actions: ['review'] }]
+    }
+    if (item.kind === 'session_access') {
+      const { text, title, reason, why } = sessionAskText(item, name)
+      return [{ ...item, ask: item, title: text, subject: title, why: [reason, why].filter(Boolean).join('。'), actions: ['space'] }]
     }
     if (item.kind === 'question') return [{ ...item, title: (ASK[item.reason] || ASK.question).title(name), why: stripMarkdown(item.question), actions: ['open'] }]
     if (item.kind === 'decision') return [{ ...item, title: `不确定 ${name} 有没有做完`, why: '先到对应的平台窗口看一眼，别急着重发。看过之后，在那条消息下面选「看过了，不等了」。', actions: ['open'] }]
@@ -306,7 +359,9 @@ const ERRORS = {
   discovery_failed: '没能打开这个平台，先确认它自己能用。',
   invalid_ref: '刚才的列表过期了，再来一次。',
   member_busy: '对方手上还有事，等做完或了结以后再来。',
-  binding_conflict: '这个会话已经接在枢间里了，或者刚刚有变化。看一眼最新状态再试。',
+  binding_conflict: '接入刚刚有变化。看一眼最新状态再试。',
+  session_conflict: '这个会话刚刚有变化，看一眼最新的清单再试。',
+  busy_check_unavailable: '枢间看不到那个会话是不是正在用，先不能放行。',
   connection_failed: '没有接上，什么都没改。确认平台能用，再试一次。',
   connection_lost: '接到一半断了，什么都没改。可以再试一次。',
   connection_timeout: '等了一分钟没有回音，什么都没改。确认平台能用，再试一次。',

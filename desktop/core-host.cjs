@@ -156,6 +156,10 @@ const CALLS = {
     body: { client_request_id: requestId(input.client_request_id), title: text(input.title, 200, 'title') },
   }),
   native: (input) => ({ method: 'GET', path: inSpace(input, 'native') }),
+  // What a member's sessions are for. refresh asks the platform again, which takes longer.
+  memberSessions: (input) => ({ method: 'GET', path: `/members/${encodeURIComponent(opaque(input.member_id, 'member_id'))}/sessions?space_id=${encodeURIComponent(opaque(input.space_id, 'space_id'))}${input.refresh === true ? '&refresh=1' : ''}`, wait: SLOW }),
+  // A member may not use this session of the user's own. Allowing it is not a call of the page: see allowSession().
+  denySession: (input) => ({ method: 'POST', path: `/session-access/${encodeURIComponent(opaque(input.request_id, 'request_id'))}/deny`, body: {} }),
 }
 
 // Immediate controls the page may ask for. Approvals are deliberately absent: they go through
@@ -273,7 +277,7 @@ class CoreHost extends EventEmitter {
     if (message.type === 'command.result') {
       const settle = this.#commands.get(message.command_id)
       if (!settle) return
-      if (message.ok === true) settle({ ok: true, data: pick(Object(message.result), ['state', 'reason', 'earliest', 'allow', 'tier', 'member_id', 'display_name', 'sessions']) })
+      if (message.ok === true) settle({ ok: true, data: pick(Object(message.result), ['state', 'reason', 'earliest', 'allow', 'tier', 'member_id', 'display_name']) })
       else settle({ ok: false, error: CODE.test(message.error) ? message.error : 'control_failed' })
     } else if (message.type === 'permission.request') {
       const request = pick(message, PERMISSION)
@@ -334,17 +338,22 @@ class CoreHost extends EventEmitter {
     return this.#command({ type: 'permission.mode', space_id, member_id, binding_rev, policy_rev, tier })
   }
 
-  // Main process only. Real titles, for the shell's own window and nowhere else.
-  platformSessions(platform) {
-    if (!PLATFORM.test(platform)) return Promise.resolve({ ok: false, error: 'invalid_input' })
-    return this.#command({ type: 'platform.sessions', platform }, SLOW)
+  // Main process only, after the user said yes in a native dialog: one session of the user's own, for one member.
+  allowSession({ request_id, member_id, revision }) {
+    return this.#command({ type: 'session.allow', request_id, member_id, revision })
+  }
+
+  // Taking it back needs no question. It stays here all the same, so that nothing but the shell changes who may use what.
+  revokeSession({ key, member_id, revision }) {
+    return this.#command({ type: 'session.revoke', key, member_id, revision })
   }
 
   // Main process only, after the user confirmed in the shell's own window. The core starts the platform, says one
   // sentence and waits for the answer. Never repeated by itself: a lost answer may still have connected.
-  connect({ platform, ref = null, expires_at, member_id, binding_rev }) {
+  // Only the platform is named. Which session the member then works in is the member's own choice.
+  connect({ platform, expires_at, member_id, binding_rev }) {
     if (!PLATFORM.test(platform)) return Promise.resolve({ ok: false, error: 'invalid_input' })
-    return this.#command({ type: 'member.connect', platform, expires_at, purpose: ref ? 'existing' : 'chat', ...(ref ? { ref, exclusive: true } : {}), ...(member_id ? { member_id, binding_rev } : {}) }, this.#options.connectTimeout)
+    return this.#command({ type: 'member.connect', platform, expires_at, purpose: 'chat', ...(member_id ? { member_id, binding_rev } : {}) }, this.#options.connectTimeout)
   }
 
   renew({ member_id, binding_rev, expires_at }) {

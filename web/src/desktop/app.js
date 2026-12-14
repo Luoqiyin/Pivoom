@@ -10,7 +10,7 @@ import { Order, pinFirst, splitPinned } from './order.js'
 import { merge, readAt } from './reading.js'
 import { panels, settingsView, views } from './panels.js'
 import { sortable, topIn } from './sorter.js'
-import { approvalCard, questionCard } from './cards.js'
+import { approvalCard, questionCard, sessionCard } from './cards.js'
 import { copyText, renderMarkdown, restoreMarkdownScroll, stripMarkdown } from './markdown.js'
 import { closeLightbox, createAttachments } from './attach.js'
 import { closeMenu, openMenu, shouldSkipContextMenu } from './menu.js'
@@ -1138,7 +1138,7 @@ function renderStream() {
   drawn = ui.loaded ? ui.space : null
   const waiting = outbox.items.filter((entry) => entry.space_id === ui.space && !ui.messages.some((message) => message.client_request_id === entry.client_request_id))
   const origin = sourceBanner(spaceOf())
-  const items = [...ui.messages.flatMap((message) => (message.message_id === line ? [el('div', { className: 'desk-line', role: 'separator', data: { motion: 'line' } }, '以下是未读'), messageRow(message)] : [messageRow(message)])), ...waiting.map(pendingRow), ...(ui.loaded ? ui.waiting.filter((ask) => ask.space_id === ui.space) : []).map(approvalCard)]
+  const items = [...ui.messages.flatMap((message) => (message.message_id === line ? [el('div', { className: 'desk-line', role: 'separator', data: { motion: 'line' } }, '以下是未读'), messageRow(message)] : [messageRow(message)])), ...waiting.map(pendingRow), ...(ui.loaded ? ui.waiting.filter((ask) => ask.space_id === ui.space) : []).map(approvalCard), ...(ui.loaded ? ui.inbox.filter((item) => item.kind === 'session_access' && item.space_id === ui.space) : []).map((item) => sessionCard(item.ask))]
   const rows = [...(origin ? [origin] : []), ...(items.length ? items : [emptyRow()])]
   const places = new Map(rows.filter((row) => row.dataset?.motion).map((row) => [row.dataset.motion, row]))
   const kept = [...$('rows').children].filter((row) => row.dataset.motion && row.dataset.motion !== 'line' && places.has(row.dataset.motion))

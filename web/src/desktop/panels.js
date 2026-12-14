@@ -5,7 +5,7 @@ import { avatar, button, el } from './dom.js'
 import { stripMarkdown } from './markdown.js'
 import * as motion from './motion.js'
 import { suggestRoomTitle } from './nav-state.js'
-import { INBOX, TIERS, deliveryDetail, errorText, madeBy, platformName, memberProblem, dayText, memberState, nativeText, platformState, quotaText, timeText } from './view.js'
+import { INBOX, TIERS, sessionGroups, sessionText, deliveryDetail, errorText, madeBy, platformName, memberProblem, dayText, memberState, nativeText, platformState, quotaText, timeText } from './view.js'
 
 const core = window.desktop.core
 const some = (title, ...nodes) => (nodes.some(Boolean) ? block(title, ...nodes) : null)
@@ -48,7 +48,55 @@ function connection(who) {
   if (!who.binding) return row(button('重新接入', () => { ui.rejoin = who; openView('connect') }, 'btn-primary'))
   const ends = Date.parse(who.binding.expires_at) - Date.now()
   return row(ends < SOON ? button('续一年', () => act('renewMember', fields), ends < 0 ? 'btn-primary' : 'btn-secondary') : null,
-    button('换个会话', () => join(who.platform, who.member_id), 'desk-link'), button('断开', () => act('disconnectMember', fields), 'desk-link'))
+    button('断开', () => act('disconnectMember', fields), 'desk-link'))
+}
+
+// The sessions a member has, with what each is for. Which one is used is the member's own choice; the user sees why,
+// and can take back a session of the user's own. Read again whenever the member has moved on.
+let book = { id: null, stamp: null, data: null, error: '', asked: false }
+let whole = { id: null, own: false, used: false }
+async function readBook(who, at, stamp) {
+  const same = book.id === who.member_id
+  book = { id: who.member_id, stamp, data: same ? book.data : null, error: '', asked: same && book.asked }
+  const mine = book
+  const input = { member_id: who.member_id, space_id: at }
+  const result = await core.memberSessions(input)
+  if (book !== mine) return
+  Object.assign(book, result.ok ? { data: result.data } : { error: errorText(result.error) })
+  render()
+  // What changed in the platform itself takes longer to learn.
+  if (book.asked || !result.ok) return
+  const later = await core.memberSessions({ ...input, refresh: true })
+  if (book !== mine || !later.ok) return
+  Object.assign(book, { data: later.data, asked: true })
+  render()
+}
+
+function sessions(who, here) {
+  if (!has('memberSessions') || !who.binding) return null
+  const at = here ? ui.space : 'lobby'
+  const stamp = [at, who.binding_rev, who.state, ui.inbox.filter((item) => item.kind === 'session_access').length].join(' ')
+  if (book.id !== who.member_id || book.stamp !== stamp) readBook(who, at, stamp)
+  if (whole.id !== who.member_id) whole = { id: who.member_id, own: false, used: false }
+  if (book.error) return block('会话', note(book.error), button('再试一次', () => { book.id = null; render() }, 'desk-link'))
+  if (!book.data) return block('会话', note('正在读取…'))
+  const { current, reason } = book.data
+  const { used, own } = sessionGroups(book.data)
+  const spaceName = ({ space_id, title }) => (spaceOf(space_id) ? titleOf(spaceOf(space_id)) : title)
+  const one = (entry) => {
+    const view = sessionText(entry, { current, spaceName, platform: who.platform })
+    return el('li', { className: 'desk-session' + (entry.key === current ? ' desk-session--on' : '') },
+      row(el('strong', {}, view.title), el('span', { className: 'desk-item__state' }, view.state)), facts(view.facts),
+      view.revoke ? button('收回', async () => { await act('revokeSession', { member_id: who.member_id, key: entry.key }); book.stamp = null; render() }, 'desk-link', { 'aria-label': `收回：${view.title}`, data: { key: 'revoke:' + entry.key } }) : null)
+  }
+  const more = (kind, label) => button(label, () => { whole[kind] = !whole[kind]; render() }, 'desk-link', { data: { key: 'more:' + kind }, 'aria-expanded': String(whole[kind]) })
+  const first = whole.used ? used : used.slice(0, 4)
+  return block('会话', note(`用哪个由 ${who.display_name} 自己定。想指定，在聊天里说一声。`),
+    current && reason ? note(`现在用这个的理由：${reason}`) : null,
+    first.length ? el('ul', { className: 'desk-list desk-sessions' }, first.map(one)) : note('还没有用过的会话。'),
+    used.length > 4 ? more('used', whole.used ? '收起' : `还有 ${used.length - 4} 个`) : null,
+    own.length ? more('own', whole.own ? '收起你自己开的' : `你自己开的 ${own.length} 个，对方想用会先问你`) : null,
+    whole.own && own.length ? el('ul', { className: 'desk-list desk-sessions' }, own.map(one)) : null)
 }
 
 function member(id) {
@@ -65,7 +113,8 @@ function member(id) {
           has('updateMember') && ['ready', 'busy', 'paused'].includes(who.state) ? button(who.state === 'paused' ? '恢复' : '先别参与', () => act('updateMember', { member_id: id, paused: who.state !== 'paused' })) : null)),
       who.tier || who.native_permissions ? block('能做什么', who.tier ? tierPicker(who) : null, note(nativeText(who))) : null,
       who.quota?.length ? block('额度', who.quota.map(quotaRow)) : null,
-      binding || who.platform ? block('接入', facts([['平台', platformName(who.platform)], ['会话', binding && (binding.purpose === 'existing' ? '你原来就有的' : '给枢间新开的')], ['用法', binding && (binding.exclusive ? '只给枢间用' : '你在平台里也在用')], ['授权到', binding?.expires_at && dayText(binding.expires_at)]]), binding && !binding.exclusive ? note('共用的会话里原来的内容，对方在这里说话时也知道。') : null, joining === who.platform ? note(JOINING) : connection(who)) : connection(who),
+      sessions(who, here),
+      binding || who.platform ? block('接入', facts([['平台', platformName(who.platform)], ['授权到', binding?.expires_at && dayText(binding.expires_at)]]), joining === who.platform ? note(JOINING) : connection(who)) : connection(who),
       has('updateSettings') ? block('名字', nameForm(who)) : null,
     ],
   }
@@ -142,6 +191,7 @@ export const panels = { member, space, message }
 const INBOX_ACTION = {
   review: () => button('去处理', () => core.reviewPermissions(), 'btn-primary'),
   member: (item) => button('看看', () => { ui.panel = { kind: 'member', id: item.member_id }; render() }),
+  space: (item) => button('去看看', () => openSpace(item.space_id, { fromInbox: true }), 'btn-primary'),
   open: (item) => button('去看那条', () => openMessage(item.space_id, item.message_id, { fromInbox: true }), 'btn-primary'),
 }
 

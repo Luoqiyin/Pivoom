@@ -8,14 +8,9 @@
 <body>
   <form id="form">
     <h1 id="title"></h1>
-    <fieldset>
-      <legend>用哪个会话</legend>
-      <label class="choice"><input type="radio" name="session" value="" checked /><span><strong>新开一个（推荐）</strong><span class="soft">只给枢间用，里面没有别的内容</span></span></label>
-      <div id="sessions" class="sessions"></div>
-      <p class="soft" id="looking">正在看有哪些已有的会话…</p>
-    </fieldset>
-    <p class="warn" id="shared" hidden>选了已有的会话，就只给枢间用，别再在那边接着聊。里面原来的内容，对方在这里说话时也知道。</p>
-    <ul class="soft">
+    <ul>
+      <li>接入的是平台。做哪件事用哪个会话，由对方自己定，也可以新开。想指定，在聊天里说一声。</li>
+      <li>你自己在 <span class="platform"></span> 里开的会话，对方想用会先问你。</li>
       <li>接入时会真的发一句测试的话，答对了才算接上，用掉很少一点额度。</li>
       <li>权限从「受限」开始：读取和搜索直接放行，改动、联网和来申请的命令每次问你。</li>
       <li>有效到 <span id="until"></span>，随时可以断开。</li>

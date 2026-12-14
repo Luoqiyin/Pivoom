@@ -43,6 +43,8 @@ contextBridge.exposeInMainWorld('desktop', Object.freeze({
     dismissQuestion: call('dismissQuestion'),
     registerTask: call('registerTask'),
     native: call('native'),
+    memberSessions: call('memberSessions'),
+    denySession: call('denySession'),
     // stop_now | stop_checkpoint | amend | resume | settle. Resolves to { ok, data } or { ok: false, error }.
     control: (input) => ipcRenderer.invoke('core:control', input),
     // The page can turn a request down, with a word on what to do instead. It can neither allow one nor change a
@@ -57,6 +59,8 @@ contextBridge.exposeInMainWorld('desktop', Object.freeze({
     renewMember: (input) => ipcRenderer.invoke('core:renew', input),
     disconnectMember: (input) => ipcRenderer.invoke('core:disconnect', input),
     reconnectMember: (input) => ipcRenderer.invoke('core:reconnect', input),
+    allowSession: (input) => ipcRenderer.invoke('core:allow-session', input),
+    revokeSession: (input) => ipcRenderer.invoke('core:revoke-session', input),
     getWaiting: () => ipcRenderer.invoke('core:waiting'),
     onWaiting: subscribe('core:waiting'),
   }),

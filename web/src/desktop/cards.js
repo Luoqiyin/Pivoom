@@ -2,7 +2,7 @@
 // typed stays until it is sent, however often the page is drawn anew.
 import { act, keep, memberOf, nameOf, post, render, say, spaceOf, ui } from './app.js'
 import { avatar, button, el } from './dom.js'
-import { ASK, OWN, answerText, askText, errorText } from './view.js'
+import { ASK, OWN, answerText, askText, errorText, sessionAskText } from './view.js'
 
 const core = window.desktop.core
 const draft = (key) => (ui.answers[key] ??= { pick: null, text: '' })
@@ -67,6 +67,43 @@ export function questionCard(message, { jump, sending }) {
     radios.length ? el('div', { role: 'radiogroup', 'aria-label': ask.question }, radios) : null,
     field,
     el('div', { className: 'desk-ask__foot' }, button('不用答了', () => act('dismissQuestion', { space_id: ui.space, message_id: key }), 'desk-link', { data: { key: 'drop:' + key } }), send))
+}
+
+// A session of the user's own is lent only by the user. No is possible right here, yes in the dialog of the shell.
+export function sessionCard(ask) {
+  const author = memberOf(ask.member_id) || { member_id: ask.member_id, display_name: nameOf(ask.member_id) }
+  const { text, title, reason, why } = sessionAskText(ask, author.display_name)
+  const key = ask.request_id
+  const state = draft(key)
+  const decide = async (name, input) => {
+    if (state.sending) return
+    state.sending = true
+    render()
+    const result = await act(name, input)
+    state.sending = false
+    if (!result.ok) return render()
+    const said = state.text.trim()
+    delete ui.answers[key]
+    if (said) post({ space_id: ask.space_id, member_id: ask.member_id, body: name === 'denySession' ? `那个会话先别用。${said}` : said })
+    render()
+  }
+  const refuse = () => decide('denySession', { request_id: key })
+  const no = button('', refuse, '', { disabled: Boolean(state.sending), data: { key: 'no:' + key } })
+  const yes = ask.can_allow ? button('看看再定', () => decide('allowSession', { request_id: key }), '', { disabled: Boolean(state.sending), data: { key: 'yes:' + key } }) : null
+  const label = () => {
+    const said = Boolean(state.text.trim())
+    no.textContent = said ? '不用这个，发给对方' : '不用这个'
+    no.className = said || !yes ? 'btn-primary' : 'btn-secondary'
+    if (yes) yes.className = said ? 'btn-secondary' : 'btn-primary'
+  }
+  label()
+  return el('article', { className: 'msg-row msg-row--agent', data: { motion: 'ask:' + key } },
+    el('div', { className: 'msg-card msg-card--agent desk-ask' },
+      el('div', { className: 'msg-header' }, el('span', { className: 'msg-author' }, avatar(author), el('span', { className: 'author-name' }, text))),
+      el('p', { className: 'desk-ask__title' }, title),
+      el('p', { className: 'desk-ask__title desk-ask__title--raw' }, [reason, ask.cwd ? `文件夹：${ask.cwd}` : ''].filter(Boolean).join('\n')),
+      words(key, '想说的话（可以不写），比如：新开一个就行', label, refuse),
+      el('div', { className: 'desk-ask__foot' }, el('span', {}, why), el('span', { className: 'desk-ask__acts' }, no, yes))))
 }
 
 // A request for permission comes like a message from the member. Turning it down is possible right here; allowing it

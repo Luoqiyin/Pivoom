@@ -48,7 +48,8 @@ async function prompt({ id, params: { sessionId, prompt: parts } }) {
   }
   // 拿不准 leaves a choice to the user, 看看 a result.
   const ask = user.includes('拿不准') ? { kind: 'choice', question: '走<b>哪条</b>路？', options: [{ label: '大路', note: '稳' }, { label: '小路', note: '快' }], recommended: 1 } : user.includes('看看成果') ? { kind: 'review', question: '这样行吗？' } : null
-  say(sessionId, attempt, reply, null, ask ? { ask } : {})
+  // 记下用途 says what the session is for.
+  say(sessionId, attempt, reply, null, { ...(ask ? { ask } : {}), ...(user.includes('记下用途') ? { session_purpose: '记事' } : {}) })
   send({ id, result: { stopReason: 'end_turn' } })
   if (user.includes('下线')) setTimeout(() => process.exit(0), 500)
 }
@@ -59,7 +60,7 @@ lines.on('line', (line) => {
   if (message.method === 'initialize') send({ id: message.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } })
   else if (message.method === 'session/new') send({ id: message.id, result: { sessionId: 'synthetic-' + process.pid + '-' + message.id } })
   else if (message.method === 'session/list') send({ id: message.id, result: { sessions: [{ sessionId: 'synthetic-old', cwd: process.cwd(), title: '读书<b>笔记</b>', updatedAt: '2026-12-01T08:00:00Z' }] } })
-  else if (message.method === 'session/load') send({ id: message.id, result: {} })
+  else if (message.method === 'session/load') send({ id: message.id, result: { modes: { currentModeId: 'default', availableModes: [{ id: 'default' }] } } })
   else if (message.method === 'session/prompt') prompt(message)
   else if (message.method === 'session/cancel' && turn) { send({ id: turn.id, result: { stopReason: 'cancelled' } }); turn = null }
 })

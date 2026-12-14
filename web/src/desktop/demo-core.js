@@ -55,6 +55,18 @@ let inbox = [
   { item_id: 'i1', kind: 'approval', reason: 'permission_requested', space_id: 'room_notes', member_id: 'mem_gpt', attempt_id: null, message_id: null, created_at: ago(3) },
   { item_id: 'i2', kind: 'problem', reason: 'connection_lost', space_id: 'lobby', member_id: 'mem_deepseek', attempt_id: null, message_id: null, created_at: ago(12) },
 ]
+// What each member's sessions are for. The first is the one in use.
+const session = (key, extra) => ({ key, title: null, cwd: 'D:\\示例\\工作文件夹', origin: 'hub', created_at: ago(9000), last_used: ago(60), purpose: null, progress: null, next: null, usage: null, usage_at: null, spaces: [], state: 'idle', reason: null, access: 'granted', revision: 1, ...extra })
+const at = (id) => ({ space_id: id, title: spaces.find((entry) => entry.space_id === id).title })
+const sessionsOf = {
+  mem_gpt: { reason: '笔记的分组做到一半，接着这个最省事', sessions: [
+    session('s1', { purpose: '整理读书笔记', progress: '重复的挑出来了，分成四组', next: '等你看过分组', usage: { used: 96000, size: 258000 }, spaces: [at('lobby'), at('room_notes')], last_used: ago(22) }),
+    session('s2', { purpose: '校对稿子的前半份', progress: '校到第三章', next: '第四章', usage: { used: 214000, size: 258000 }, spaces: [at('room_inner')], last_used: ago(50) }),
+    session('s3', { title: '搬家清单', cwd: 'D:\\示例\\家里', origin: 'user', last_used: ago(2 * 1440) , spaces: [at('lobby')] }),
+    session('s4', { title: '给照片改名的小工具', cwd: 'D:\\示例\\照片', origin: 'user', access: 'ask', last_used: ago(3 * 1440), reason: 'approval_required' }),
+    session('s5', { title: '学做面包', cwd: 'D:\\示例\\家里', origin: 'user', access: 'ask', last_used: ago(8 * 1440), reason: 'approval_required' }),
+  ] },
+}
 const defaults = { autonomy: { unattended_proactive_enabled: false, quiet_hours: null, hard_cap_percent: 90, budget_mode: 'pace', budget_floor_percent: 5, stale_minutes: 15, idle_first_minutes: 10, idle_max_minutes: 240 }, notify: { desktop: true, rooms: 'dot', member_rooms: false }, names: { human: '我', members: {} }, app: { open_at_login: false, close_to_tray: true } }
 const settings = copy(defaults)
 
@@ -140,6 +152,22 @@ const core = {
     const here = find(spaces, 'space_id', space_id)
     return ok({ attachment_limits: LIMITS, members: members.filter((entry) => here.member_ids.includes(entry.member_id)), attempts: attempts.filter((entry) => find(messages, 'message_id', entry.message_id)?.space_id === space_id) })
   },
+  memberSessions: async ({ member_id, refresh }) => {
+    await new Promise((resolve) => setTimeout(resolve, refresh ? 900 : 150))
+    const own = sessionsOf[member_id] ??= { reason: '没有可用会话', sessions: [session('s' + member_id, { purpose: '大厅里的日常', spaces: [at('lobby')] })] }
+    return ok({ current: own.sessions[0].key, reason: own.reason, requested: null, sessions: own.sessions })
+  },
+  denySession: async ({ request_id }) => { inbox = inbox.filter((item) => item.request_id !== request_id); changed(); return ok() },
+  allowSession: async ({ request_id }) => {
+    const ask = inbox.find((item) => item.request_id === request_id)
+    if (!ask) return fail('request_closed')
+    if (!confirm('示例：正式版会弹系统确认框，写明会话、文件夹和理由。允许吗？')) return fail('cancelled')
+    find(sessionsOf[ask.member_id].sessions, 'key', ask.key).access = 'granted'
+    inbox = inbox.filter((item) => item !== ask)
+    changed()
+    return ok()
+  },
+  revokeSession: async ({ member_id, key }) => { find(sessionsOf[member_id].sessions, 'key', key).access = 'revoked'; changed(); return ok() },
   markRead: async ({ space_id, message_id }) => {
     const here = find(spaces, 'space_id', space_id)
     const at = (id) => messages.findIndex((message) => message.message_id === id)
@@ -309,6 +337,7 @@ const demo = {
   arrive: (space_id, count) => { for (let i = 0; i < count; i += 1) messages.push(say(space_id, 'mem_claude', `第 ${demo.count += 1} 条，示例内容。`, 0)); changed(space_id) },
   ask: () => { inbox.push({ item_id: next('i'), kind: 'decision', reason: 'connection_lost', space_id: 'lobby', member_id: 'mem_gpt', attempt_id: null, message_id: messages[0].message_id, created_at: ago(0) }); changed() },
   askHere: (space_id) => { inbox.push({ item_id: next('i'), kind: 'approval', reason: 'permission_requested', space_id, member_id: 'mem_gpt', attempt_id: next('x'), message_id: null, created_at: ago(0) }); tell('waiting', waiting()); changed() },
+  askSession: (space_id, can_allow = true) => { const id = next('q'); inbox.push({ item_id: id, request_id: id, kind: 'session_access', space_id, member_id: 'mem_gpt', message_id: null, reason: '照片改名的脚本在里面，接着改比重写快', key: 's4', platform: 'codex', title: '给照片改名的小工具', cwd: 'D:\\示例\\照片', revision: 1, limits: ['platform_requests_only'], can_allow, created_at: ago(0) }); changed() },
   done: (id) => { inbox = inbox.filter((item) => item.item_id !== id); changed() },
   failNext: () => { failNext = true },
   count: 0,
