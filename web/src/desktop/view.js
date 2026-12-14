@@ -24,12 +24,14 @@ const UNAVAILABLE = {
   expired: (name) => `${name} 的接入授权到期了，续上以后接着聊，之前聊的都还在`,
   invalid_binding: (name) => `${name} 的接入设置不对，要重新选会话`,
   binding_conflict: (name) => `${name} 换了会话或授权，但之前还有一件事没弄清结果。先处理那一条，再重新打开枢间`,
-  load_failed: (name) => `没能打开 ${name} 的会话。确认平台能用，再重新打开枢间`,
+  load_failed: (name) => `没能打开 ${name} 的会话。确认平台能用，再点「再连一次」`,
   native_permission_mismatch: (name) => `${name} 那边实际的权限和你选的档位对不上，先不给派活。重新打开枢间会再核对一次`,
   not_connected: (name) => `${name} 没有接入，收不到消息。说过的话都还在`,
   platform_unavailable: (name) => `这台电脑上没找到 ${name} 用的平台。装好以后重新打开枢间`,
-  connection_lost: (name) => `和 ${name} 的连接断了。重新打开枢间会再连`,
+  connection_lost: (name) => `和 ${name} 的连接断了。点「再连一次」，接着用原来的会话`,
 }
+const BROKEN = new Set(['load_failed', 'connection_lost'])
+export const canReconnect = (member) => member?.state === 'unavailable' && BROKEN.has(member.reason)
 
 const WITHHELD = {
   mixed: '中间混进了别处来的内容，分不清哪句是给这里的',
@@ -81,7 +83,17 @@ export function memberProblem(member) {
 const names = (list) => list.map((member) => member.display_name).join('、')
 
 // One line under the input: who will see this message. The core decides; the page only explains the approved rule.
-export function routeText(space, members, mentioned, { away = [], outside = [], quoted = null } = {}) {
+export function routeText(space, members, mentioned, { away = [], outside = [], quoted = null, files = null } = {}) {
+  const route = routeOf(space, members, mentioned, { away, outside, quoted })
+  if (!files || !members.length || space?.state === 'archived') return route
+  // Only those who get the full text get what is attached.
+  const readers = space.kind === 'direct' ? members : mentioned.length ? mentioned : quoted ? [quoted] : []
+  if (!readers.length) return '附件只传给 @ 到的成员。想让谁看，就 @ 谁'
+  const blind = files.images ? readers.filter((member) => member.image_input === false) : []
+  return blind.length ? `${names(blind)} 现在用的模型看不了图片，只知道有附件` : route
+}
+
+function routeOf(space, members, mentioned, { away, outside, quoted }) {
   if (!space) return ''
   if (space.state === 'archived') return '这个房间已归档，只能看。重新打开后才能说话。'
   if (space.kind === 'direct') return members.length ? `只发给 ${names(members)}` : ''
@@ -152,11 +164,24 @@ export function deliveryRows(message, { attempts, messages, members, nameOf, hum
     } else if (state === 'blocked' && message.author_id && human && message.author_id !== human) rows.push({ text: `没有转给 ${name}：当时房间暂停了，或者对方换过会话`, actions: [] })
     else if (state === 'blocked') rows.push({ text: `没有转给 ${name}：对方换过会话或授权，这条不再适用。需要的话再说一次。`, warn: true, actions: [] })
   }
+  rows.push(...missedFiles(message, nameOf))
   for (const row of rows) if (row.words) { row.text = row.words(lines.get(row.words).join('、')); delete row.words }
   for (const id of message.mentioned_member_ids) {
     if (!message.deliveries.some((entry) => entry.member_id === id)) rows.push(outside.includes(id) ? { text: `已经请 ${nameOf(id)} 进来，对方进来以后才看得到`, actions: [] } : { text: `这条没有转给 ${nameOf(id)}：对方当时用不了，或者还没进来`, warn: true, actions: [] })
   }
   if (!message.deliveries.length && !message.mentioned_member_ids.length) rows.push({ text: '当时没有能看的成员，这条留在这里', actions: [] })
+  return rows
+}
+
+const LEFT_OUT = { image_unsupported: '用的模型看不了图片', image_unknown: '没法确认能不能收图片', image_limit: '图片太大或太多', text_limit: '文字太长', local_only: '这类文件只留在这里', attachment_missing: '文件已经不在了' }
+// Who was not given what is attached, once the core has put the message together. That something was put in is no proof
+// that the platform took it, so nothing is claimed then.
+function missedFiles(message, nameOf) {
+  const told = (message.deliveries || []).filter((entry) => entry.attachment_inputs?.length)
+  const reasons = (entry) => [...new Set(entry.attachment_inputs.filter((input) => input.mode === 'omitted').map((input) => input.reason))]
+  const rows = told.filter((entry) => entry.mode === 'full' && reasons(entry).length).map((entry) => ({ text: `附件没有全部传给 ${nameOf(entry.member_id)}：${reasons(entry).map((reason) => LEFT_OUT[reason] || '没有说明原因').join('，')}`, warn: true, actions: [] }))
+  const others = told.filter((entry) => entry.mode !== 'full' && entry.wake)
+  if (others.length && !told.some((entry) => entry.mode === 'full')) rows.push({ text: `${others.map((entry) => nameOf(entry.member_id)).join('、')} 只知道有附件，没收到内容。想让谁看，就引用这条并 @ 谁`, actions: [] })
   return rows
 }
 
@@ -266,6 +291,11 @@ const ERRORS = {
   command_unconfirmed: '没收到确认，不知道有没有生效。请看最新状态。',
   invalid_input: '内容是空的，或者超过了 4000 字。',
   attachment_missing: '附件已经不在了。放回输入框，重新加一次再发。',
+  invalid_attachment: '这个文件的内容和它的后缀对不上，或者是空的，没有加上。',
+  too_large: '文件太大了。单个最多 8 MB，一条消息合计最多 16 MB。',
+  staging_full: '还没发出去的附件攒得太多了，先发掉或去掉一些。',
+  message_withdrawn: '这条已经撤回了，改一改再发。',
+  not_reconnectable: '现在不用再连，或者还有一件事没了结。看一眼最新状态。',
   already_started: '成员已经开始处理这条了，没法撤回。可以用下面的「立刻停」或「改要求」。',
   space_archived: '这个房间已归档，重新打开后才能说话。',
   duplicate_name: '这个名字已经有人用了，换一个。',

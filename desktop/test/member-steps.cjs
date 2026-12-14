@@ -181,7 +181,7 @@ module.exports = async function memberSteps({ win, approval, connecting, dialog,
   await until(page, `document.getElementById('space-subtitle').textContent.includes('试试简介')`, 'summary changed')
   await until(page, `document.getElementById('btn-voice').classList.contains('hidden')`, 'no voice button without voice')
   await run(win, `document.getElementById('btn-plus').click()`)
-  await until(page, `document.querySelector('.desk-popmenu')?.textContent === '@ 成员从这里开房间'`, 'the plus menu offers only what works')
+  await until(page, `document.querySelector('.desk-popmenu')?.textContent === '图片或文件@ 成员从这里开房间'`, 'the plus menu offers only what works')
   await run(win, `document.querySelector('.desk-popmenu').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`)
   await click('置顶')
   await click('取消置顶')
@@ -198,6 +198,56 @@ module.exports = async function memberSteps({ win, approval, connecting, dialog,
   await click('看原话')
   await until(page, `document.getElementById('space-title').textContent === '大厅' && [...document.querySelectorAll('.msg-row')].some((n) => n.textContent.includes('谁想接都行') && n.textContent.includes('从这里开了房间'))`, 'back at the words it came from')
   report.room = 'made from a message, changed, paused, closed, opened again; both places lead to each other'
+
+  // Files, against the real core: taken in, given to the member who was asked, kept for showing; one taken away again.
+  const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+  const drop = (files) => run(win, `(() => { const d = new DataTransfer(); for (const [name, type, text] of ${JSON.stringify(files)}) d.items.add(new File([type === 'image/png' ? Uint8Array.from(atob(text), (c) => c.charCodeAt(0)) : text], name, { type })); document.getElementById('stage').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: d })) })()`)
+  const chips = (count) => until(page, `document.querySelectorAll('.desk-att-chip:not(.is-uploading)').length === ${count}`, count + ' files above the input')
+  const staged = () => run(win, `window.desktop.core.stagedAttachments({ space_id: 'lobby' }).then((r) => r.data.attachments.length)`)
+  await free()
+  await drop([['说明.txt', 'text/plain', '验收码 42'], ['图.png', 'image/png', PNG], ['多余.md', 'text/markdown', '不要了']])
+  await chips(3)
+  await run(win, `document.querySelector('[aria-label="去掉 多余.md"]').click()`)
+  await chips(2)
+  report.files = { staged: await staged(), hint: await run(win, `document.getElementById('hint').textContent`) }
+  await type('@青竹 看附件')
+  await seen('读到了验收码 42')
+  await seen('附件没有全部传给 青竹：用的模型看不了图片')
+  report.files.after = await staged()
+  report.files.readBack = await run(win, `window.desktop.core.snapshot({ space_id: 'lobby' }).then(async (r) => Promise.all(r.data.messages.findLast((m) => m.attachments?.length).attachments.map(async (a) => { const f = await window.desktop.core.readAttachment({ space_id: 'lobby', attachment_id: a.attachment_id }); return [a.name, f.data.media_type, f.data.bytes.length] })))`)
+  report.files.refused = await run(win, `window.desktop.core.addAttachment({ space_id: 'lobby', name: '假.png', media_type: 'image/png', bytes: new Uint8Array([1, 2, 3]) }).then((r) => r.error)`)
+  await shot(win, 'member-files.png')
+
+  // Taken back before anyone began: words and file stand at the input again, and go out as a new message.
+  await free()
+  await type('@青竹 慢慢做第三件')
+  await stateOf('青竹', '正在忙')
+  await drop([['再看.txt', 'text/plain', '验收码 43']])
+  await chips(1)
+  await type('@青竹 看附件，第二份')
+  await click('撤回')
+  await until(page, `document.getElementById('input').value === '@青竹 看附件，第二份' && document.querySelectorAll('.desk-att-chip').length === 1`, 'words and file are back')
+  await until(page, `![...document.querySelectorAll('.msg-row')].some((n) => n.textContent.includes('第二份'))`, 'gone from the conversation')
+  await shot(win, 'member-withdrawn.png')
+  await run(win, `document.getElementById('btn-send').click()`)
+  await seen('第二份')
+  await click('立刻停')
+  await click('恢复')
+  await seen('读到了验收码 43')
+  report.withdrawn = 'taken back with its file, sent again, answered'
+
+  // The program behind a member ends: said so, and one button brings the same session back.
+  await free()
+  await type('@青竹 说完就下线')
+  await stateOf('青竹', '连不上')
+  if (!await run(win, `Boolean(document.querySelector('#panel [data-key="again:mem_qz"]'))`)) await run(win, `[...document.querySelectorAll('#nav .desk-item')].find((n) => n.textContent.includes('青竹') && n.dataset.key.startsWith('m:')).click()`)
+  await until(page, `Boolean(document.querySelector('#panel [data-key="again:mem_qz"]'))`, 'offered to connect again')
+  await shot(win, 'member-lost.png')
+  await run(win, `document.querySelector('#panel [data-key="again:mem_qz"]').click()`)
+  await free()
+  await type('@青竹 接回来了吗')
+  await seen('收到：@青竹 接回来了吗')
+  report.reconnected = 'same member answers again'
 
   // Said while the user is elsewhere: counted by the core, gone once read.
   await run(win, key('inbox') + '.click()')

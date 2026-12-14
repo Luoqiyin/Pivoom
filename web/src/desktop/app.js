@@ -16,7 +16,7 @@ import { closeLightbox, createAttachments } from './attach.js'
 import { closeMenu, openMenu, shouldSkipContextMenu } from './menu.js'
 import { buildSnippet, hasDraft, NavStack, ScrollMemory } from './nav-state.js'
 import { createVoice } from './voice.js'
-import { UNSURE, besideText, canWithdrawMessage, coreText, deliveryRows, errorText, inboxItems, memberProblem, memberState, pausedAttempt, routeText, timeText } from './view.js'
+import { UNSURE, besideText, canReconnect, canWithdrawMessage, coreText, deliveryRows, errorText, inboxItems, memberProblem, memberState, pausedAttempt, routeText, timeText } from './view.js'
 
 const core = window.desktop.core
 const ALL = { member_id: '*', display_name: '所有人' }
@@ -150,6 +150,7 @@ export async function load() {
   }
   if (native.ok) {
     ui.attempts = native.data.attempts
+    ui.limits = native.data.attachment_limits || null
     ui.members = native.data.members.map((member) => {
       const known = ui.roster.find((entry) => entry.member_id === member.member_id)
       // A session of its own for this space starts with the first message; until then only the one in the lobby exists.
@@ -157,6 +158,7 @@ export async function load() {
       return { ...known, ...member, ...borrowed, at: space }
     })
   }
+  attachments.recall(space, () => new Set(outbox.items.flatMap((item) => item.attachment_ids || [])))
   ui.waiting = waiting
   if (inbox.ok) ui.inbox = inboxItems(inbox.data.items, nameOf, ui.waiting)
   render()
@@ -683,6 +685,7 @@ function openMemberMenu(member, event) {
   openMenu({ x: event.clientX, y: event.clientY, opener: event.currentTarget, label: '成员操作', items: [
     { label: '开始私聊', action: () => openDirect(member.member_id) },
     { label: '查看成员详情', action: () => openPanel('member', member.member_id) },
+    has('reconnectMember') && canReconnect(member) ? { label: '再连一次', action: () => reconnect(member) } : null,
     canPause ? '---' : null,
     canPause ? { label: member.state === 'paused' ? '恢复参与' : '先别参与', action: () => act('updateMember', { member_id: member.member_id, paused: member.state !== 'paused' }) } : null,
     has('disconnectMember') && member.binding ? '---' : null,
@@ -721,8 +724,8 @@ async function withdraw(message) {
 }
 
 // Words, quote and files of a message that did not go out, or was taken back, return to the input of their space.
-function giveBack({ space_id, body, attachments: files, reply_to_message_id: reply }) {
-  attachments.restore(space_id, files)
+function giveBack({ space_id, body, attachments: files, reply_to_message_id: reply, error }) {
+  if (error !== 'attachment_missing') attachments.restore(space_id, files)
   if (space_id !== ui.space) {
     const draft = draftsOf(space_id).load()
     draftsOf(space_id).save({ text: [body, draft?.text].filter(Boolean).join('\n'), replyTo: draft?.replyTo || reply })
@@ -932,6 +935,23 @@ function setCore(state, first = false) {
 
 const notice = (key, text, action) => el('div', { className: 'notice-card notice-card--warn', data: { motion: 'notice:' + key } }, el('span', {}, text), el('div', { className: 'notice-card__actions' }, action ? [action] : []))
 
+// The connection is the same wherever it shows; the core wants to know which of the member's sessions is meant.
+let reconnecting = new Set()
+async function reconnect(member) {
+  const key = member.member_id
+  if (reconnecting.has(key)) return
+  reconnecting.add(key)
+  render()
+  const broken = canReconnect(ui.members.find((entry) => entry.member_id === key))
+  const result = await core.reconnectMember({ space_id: broken ? ui.space : 'lobby', member_id: key })
+  reconnecting.delete(key)
+  if (!result.ok) say(errorText(result.error))
+  else if (result.data.state === 'unavailable') say(`还是没连上 ${member.display_name}。先确认平台自己能用，再试一次。`, { duration: 5000 })
+  else say(`已经接回 ${member.display_name}，还是原来的会话`)
+  await load()
+}
+export const reconnectButton = (member) => (has('reconnectMember') && canReconnect(member) ? button(reconnecting.has(member.member_id) ? '正在连…' : '再连一次', () => reconnect(member), 'btn-secondary', { disabled: reconnecting.has(member.member_id), data: { key: 'again:' + member.member_id } }) : null)
+
 function spaceNotices(space) {
   const change = (label, action) => button(label, () => act('updateSpace', { space_id: space.space_id, action }))
   // Those asked for right here stand in the conversation itself.
@@ -942,7 +962,7 @@ function spaceNotices(space) {
       const paused = pausedAttempt(ui.attempts.filter((entry) => entry.member_id === member.member_id))
       const resume = paused ? () => control(paused.attempt_id, 'resume') : has('updateMember') && (() => act('updateMember', { member_id: member.member_id, paused: false }))
       notices.push(notice(member.member_id, `你叫停了 ${member.display_name}。恢复后才接新消息。停下的那件事不会自动重做，恢复后可以点它下面的「接着做」。`, resume && button('恢复', resume)))
-    } else if (memberProblem(member) && space?.kind === 'direct') notices.push(notice(member.member_id, memberProblem(member)))
+    } else if (memberProblem(member) && space?.kind === 'direct') notices.push(notice(member.member_id, memberProblem(member), reconnectButton(member)))
   }
   if (space?.state === 'paused') notices.push(notice('space', `${space.paused_by && space.paused_by !== ui.human.member_id ? `${nameOf(space.paused_by)} 暂停了这个房间` : '房间已暂停'}：你说的话照常送出，成员之间不再自动接着聊。`, change('恢复房间', 'resume')))
   if (space?.state === 'archived') notices.push(notice('space', '房间已归档，内容都还在，只能看。', change('重新打开', 'reopen')))
@@ -1210,7 +1230,7 @@ function renderComposer() {
   const called = mentioned()
   const here = called.filter((member) => !member.outside)
   const away = here.filter((member) => member.state === 'unavailable')
-  $('hint').textContent = dragHint || routeText(space, ui.members.filter((member) => member.state !== 'unavailable'), here.filter((member) => member.state !== 'unavailable'), { away, outside: called.filter((member) => member.outside), quoted: quoted && memberOf(quoted.author_id) })
+  $('hint').textContent = dragHint || routeText(space, ui.members.filter((member) => member.state !== 'unavailable'), here.filter((member) => member.state !== 'unavailable'), { away, outside: called.filter((member) => member.outside), quoted: quoted && memberOf(quoted.author_id), files: attachments?.count(ui.space) ? { images: attachments.images(ui.space) } : null })
   $('input').disabled = closed
   $('input').placeholder = closed ? '' : space?.kind === 'direct' ? `和 ${space.title} 说…` : ui.loaded && !ui.roster.length ? '接入成员以后，就能在这里聊' : '说点什么。想找谁，就 @ 谁'
   $('btn-plus').disabled = closed || recording
@@ -1390,6 +1410,7 @@ attachments = createAttachments({
   isClosed: () => ui.view !== 'space' || spaceOf()?.state === 'archived',
   insertText: insertIntoInput,
   setDragHint: (text) => { dragHint = text; renderComposer() },
+  getLimits: () => ui.limits,
 })
 voice = createVoice({
   say,

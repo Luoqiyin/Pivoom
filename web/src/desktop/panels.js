@@ -1,6 +1,6 @@
 // Side panels (member, space, message) and full views (inbox, settings, new room, connect).
 import { generateClientRequestId } from '../draft-store.js'
-import { act, exitTransientView, has, load, memberOf, nameOf, openDirect, openMessage, openPanel, openSpace, openView, rememberSource, render, say, spaceOf, titleOf, ui } from './app.js'
+import { act, exitTransientView, has, load, memberOf, nameOf, openDirect, openMessage, openPanel, openSpace, openView, reconnectButton, rememberSource, render, say, spaceOf, titleOf, ui } from './app.js'
 import { avatar, button, el } from './dom.js'
 import { stripMarkdown } from './markdown.js'
 import * as motion from './motion.js'
@@ -61,7 +61,7 @@ function member(id) {
     title: who.display_name,
     nodes: [
       block('', row(avatar(who), el('span', {}, who.state ? memberState(who) : '这里看不到状态')), problem ? note(problem) : null,
-        row(spaceOf()?.kind === 'direct' && here ? null : button('私聊', () => openDirect(id), 'btn-primary'),
+        row(reconnectButton(who),spaceOf()?.kind === 'direct' && here ? null : button('私聊', () => openDirect(id), 'btn-primary'),
           has('updateMember') && ['ready', 'busy', 'paused'].includes(who.state) ? button(who.state === 'paused' ? '恢复' : '先别参与', () => act('updateMember', { member_id: id, paused: who.state !== 'paused' })) : null)),
       who.tier || who.native_permissions ? block('能做什么', who.tier ? tierPicker(who) : null, note(nativeText(who))) : null,
       who.quota?.length ? block('额度', who.quota.map(quotaRow)) : null,

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { OWN, TIERS, answerText, askText, besideText, attemptView, canWithdrawMessage, coreText, deliveryDetail, deliveryRows, errorText, inboxItems, madeBy, memberProblem, memberState, pausedAttempt, platformState, quotaText, routeText, timeText, nativeText } from './view.js'
+import { OWN, TIERS, answerText, askText, besideText, attemptView, canReconnect, canWithdrawMessage, coreText, deliveryDetail, deliveryRows, errorText, inboxItems, madeBy, memberProblem, memberState, pausedAttempt, platformState, quotaText, routeText, timeText, nativeText } from './view.js'
 
 const base = { state: 'running', control: null, amendment_state: null, checkpoint: null }
 const a = { member_id: 'a', display_name: '深白', state: 'ready' }
@@ -205,6 +205,26 @@ test('an answer says in full what was decided, and nothing is sent without one',
   assert.equal(besideText({ refused: false, words: '先备份' }), '先备份')
   const [item] = inboxItems([{ item_id: 'q', kind: 'question', reason: 'choice', question: '去哪', space_id: 's', member_id: 'a', message_id: 'm' }], nameOf)
   assert.deepEqual([item.title, item.why, item.actions], ['深白 要你定一件事', '去哪', ['open']])
+})
+
+test('who gets a file is said before sending, and who did not get it afterwards', () => {
+  const [a, b] = [{ member_id: 'a', display_name: '深白', image_input: false }, { member_id: 'b', display_name: '乙', image_input: null }]
+  const lobby = { kind: 'lobby' }
+  assert.match(routeText(lobby, [a, b], [], { files: { images: true } }), /就 @ 谁/)
+  assert.match(routeText(lobby, [a, b], [a], { files: { images: true } }), /^深白 现在用的模型看不了图片/)
+  assert.match(routeText(lobby, [a, b], [a], { files: { images: false } }), /看全文/)
+  assert.doesNotMatch(routeText(lobby, [a, b], [b], { files: { images: true } }), /看不了/)
+  assert.match(routeText({ kind: 'direct' }, [a], [], { files: { images: false } }), /只发给/)
+  const message = (deliveries) => ({ status: 'posted', message_id: 'm', mentioned_member_ids: [], deliveries: deliveries.map((entry) => ({ wake: 'mention', state: 'included', ...entry })) })
+  const told = (deliveries) => deliveryRows(message(deliveries), { attempts: [], messages: [], members: [a, b], nameOf }).map((row) => row.text)
+  assert.deepEqual(told([{ member_id: 'a', mode: 'full', attachment_inputs: [{ mode: 'text' }, { mode: 'image' }] }]), [])
+  assert.match(told([{ member_id: 'a', mode: 'full', attachment_inputs: [{ mode: 'text' }, { mode: 'omitted', reason: 'image_unsupported' }] }]).join(), /没有全部传给 深白：用的模型看不了图片/)
+  assert.match(told([{ member_id: 'a', mode: 'duty', wake: 'open', attachment_inputs: [{ mode: 'omitted', reason: 'summary_only' }] }]).join(), /深白 只知道有附件/)
+})
+
+test('a broken connection can be tried again, others cannot', () => {
+  for (const reason of ['load_failed', 'connection_lost']) assert.equal(canReconnect({ state: 'unavailable', reason }), true)
+  for (const member of [null, { state: 'ready' }, { state: 'unavailable', reason: 'expired' }]) assert.equal(canReconnect(member), false)
 })
 
 test('queued messages can be withdrawn only before any member starts processing', () => {

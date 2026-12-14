@@ -65,6 +65,7 @@ const changed = (space_id) => { const at = find(spaces, 'space_id', space_id); i
 const waiting = () => inbox.filter((item) => item.kind === 'approval').map(({ item_id: ref, attempt_id, member_id, space_id }) => ({ ref, attempt_id, member_id, space_id, tool: 'create', note: '把刚才聊的整理成一份笔记', title: 'File 读书笔记.md' }))
 const find = (list, key, id) => list.find((entry) => entry[key] === id)
 const attachments = new Map()
+const LIMITS = { max_files: 8, file_bytes: 8 << 20, message_bytes: 16 << 20, image_bytes: 4 << 20, turn_text_bytes: 32768, types: { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', txt: 'text/plain', md: 'text/markdown', csv: 'text/csv', json: 'application/json', js: 'text/plain', pdf: 'application/pdf' }, local_only_types: ['application/pdf'] }
 let state = { status: 'ready' }
 let failNext = false
 
@@ -137,7 +138,7 @@ const core = {
   },
   native: async ({ space_id }) => {
     const here = find(spaces, 'space_id', space_id)
-    return ok({ members: members.filter((entry) => here.member_ids.includes(entry.member_id)), attempts: attempts.filter((entry) => find(messages, 'message_id', entry.message_id)?.space_id === space_id) })
+    return ok({ attachment_limits: LIMITS, members: members.filter((entry) => here.member_ids.includes(entry.member_id)), attempts: attempts.filter((entry) => find(messages, 'message_id', entry.message_id)?.space_id === space_id) })
   },
   markRead: async ({ space_id, message_id }) => {
     const here = find(spaces, 'space_id', space_id)
@@ -187,7 +188,18 @@ const core = {
     if ((message.deliveries || []).some((delivery) => delivery.state !== 'queued' || delivery.attempt_id)) return fail('already_started')
     messages.splice(idx, 1)
     changed(space_id)
-    return ok({ message })
+    return ok({ withdrawn: true, deduplicated: false })
+  },
+  discardAttachment: async ({ attachment_id }) => ok({ discarded: attachments.delete(attachment_id) }),
+  stagedAttachments: async () => ok({ attachments: [] }),
+  reconnectMember: async ({ member_id }) => {
+    await new Promise((resolve) => setTimeout(resolve, 900))
+    const member = find(members, 'member_id', member_id)
+    if (member.state !== 'unavailable') return fail('not_reconnectable')
+    Object.assign(member, { state: 'ready', reason: null })
+    inbox = inbox.filter((item) => !(item.member_id === member_id && item.kind === 'problem'))
+    changed('lobby')
+    return ok(member)
   },
   dismissQuestion: async ({ space_id, message_id }) => { const message = messages.find((entry) => entry.message_id === message_id); message.ask.state = 'dismissed'; changed(space_id); return ok({ message }) },
   onWords: subscribe('words'),

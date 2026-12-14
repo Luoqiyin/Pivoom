@@ -104,6 +104,18 @@ export function formatFileSize(bytes) {
   return `${(n / (1024 * 1024)).toFixed(1)} MB`
 }
 
+// What to do with a file, by the core's limits: 'send' it, 'redraw' a picture first, or only name its 'path' because
+// members could not be given its contents anyway.
+export function fileRoute({ name, size, type }, limits) {
+  if (!limits?.types) return 'send'
+  const kind = limits.types[String(name).split('.').pop().toLowerCase()]
+  if (String(kind ?? type).startsWith('image/')) {
+    if (type === 'image/svg+xml') return 'path'
+    return kind && size <= limits.image_bytes ? 'send' : 'redraw'
+  }
+  return kind && size > 0 && size <= limits.turn_text_bytes && !limits.local_only_types?.includes(kind) ? 'send' : 'path'
+}
+
 export function formatDuration(ms) {
   const total = Math.max(0, Math.floor((Number(ms) || 0) / 1000))
   const m = String(Math.floor(total / 60)).padStart(2, '0')

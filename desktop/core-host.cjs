@@ -53,14 +53,17 @@ function requestId(value) {
   return value
 }
 
-function names(value, field) {
-  check(Array.isArray(value) && value.length <= 100, field)
+function names(value, field, max = 100) {
+  check(Array.isArray(value) && value.length <= max, field)
   return value.map((id) => opaque(id, field))
 }
 
 const inSpace = (input, tail) => `/spaces/${encodeURIComponent(opaque(input.space_id, 'space_id'))}/${tail}`
 // Platforms are looked up one program at a time, each with its own limit in the core.
 const SLOW = 45000
+// The core's own limits for one message.
+const MAX_FILE = 8 * 1024 * 1024
+const MAX_FILES = 8
 const PLATFORM = /^[a-z][a-z0-9_-]{0,30}$/
 const MOVES = new Set(['invite', 'join', 'leave', 'pause', 'resume', 'archive', 'reopen'])
 
@@ -126,11 +129,25 @@ const CALLS = {
   openDirect: (input) => ({ method: 'POST', path: '/spaces', body: { peer_id: opaque(input.peer_id, 'peer_id') } }),
   // Posts to the space. Who is woken is the core's decision, from the mentions and its own rules.
   postMessage: (input) => {
-    const body = { client_request_id: requestId(input.client_request_id), body: text(input.body, 4000, 'body'), mentioned_member_ids: [] }
+    const files = input.attachment_ids == null ? [] : names(input.attachment_ids, 'attachment_ids', MAX_FILES)
+    const body = { client_request_id: requestId(input.client_request_id), body: files.length && !String(input.body ?? '').trim() ? '' : text(input.body, 4000, 'body'), mentioned_member_ids: [] }
+    if (files.length) body.attachment_ids = files
     if (input.reply_to_message_id != null) body.reply_to_message_id = opaque(input.reply_to_message_id, 'reply_to_message_id')
     if (input.mentioned_member_ids != null) body.mentioned_member_ids = names(input.mentioned_member_ids, 'mentioned_member_ids')
     return { method: 'POST', path: inSpace(input, 'messages'), body }
   },
+  // Only as long as no member has begun with it; the core decides.
+  withdrawMessage: (input) => ({ method: 'POST', path: inSpace(input, `messages/${encodeURIComponent(opaque(input.message_id, 'message_id'))}/withdraw`), body: {} }),
+  // Files go as they are, one by one, before the message that names them. The core goes by the name's ending.
+  addAttachment: (input) => {
+    check(input.bytes instanceof Uint8Array && input.bytes.length > 0, 'bytes')
+    check(input.bytes.length <= MAX_FILE, 'size')
+    return { method: 'POST', path: inSpace(input, 'attachments'), raw: Buffer.from(input.bytes.buffer, input.bytes.byteOffset, input.bytes.length), headers: { 'X-Attachment-Name': encodeURIComponent(text(input.name, 180, 'name')) } }
+  },
+  readAttachment: (input) => ({ method: 'GET', path: inSpace(input, 'attachments/' + encodeURIComponent(opaque(input.attachment_id, 'attachment_id'))), binary: true }),
+  // Handed over but not sent yet, e.g. before the app was closed.
+  stagedAttachments: (input) => ({ method: 'GET', path: inSpace(input, 'attachments') }),
+  discardAttachment: (input) => ({ method: 'POST', path: inSpace(input, `attachments/${encodeURIComponent(opaque(input.attachment_id, 'attachment_id'))}/discard`), body: {} }),
   // Closes a member's question without an answer.
   dismissQuestion: (input) => ({ method: 'POST', path: inSpace(input, `messages/${encodeURIComponent(opaque(input.message_id, 'message_id'))}/dismiss`), body: {} }),
   registerTask: (input) => ({
@@ -256,7 +273,7 @@ class CoreHost extends EventEmitter {
     if (message.type === 'command.result') {
       const settle = this.#commands.get(message.command_id)
       if (!settle) return
-      if (message.ok === true) settle({ ok: true, data: pick(Object(message.result), ['state', 'earliest', 'allow', 'tier', 'member_id', 'display_name', 'sessions']) })
+      if (message.ok === true) settle({ ok: true, data: pick(Object(message.result), ['state', 'reason', 'earliest', 'allow', 'tier', 'member_id', 'display_name', 'sessions']) })
       else settle({ ok: false, error: CODE.test(message.error) ? message.error : 'control_failed' })
     } else if (message.type === 'permission.request') {
       const request = pick(message, PERMISSION)
@@ -332,6 +349,11 @@ class CoreHost extends EventEmitter {
 
   renew({ member_id, binding_rev, expires_at }) {
     return this.#command({ type: 'member.renew', member_id, binding_rev, expires_at }, this.#options.connectTimeout)
+  }
+
+  // The same session and the same permissions again, after the connection broke. Nothing is sent twice.
+  reconnect({ space_id, member_id, binding_rev }) {
+    return this.#command({ type: 'control', action: 'reconnect', space_id, member_id, binding_rev }, this.#options.connectTimeout)
   }
 
   disconnect({ member_id, binding_rev }) {
@@ -435,12 +457,12 @@ class CoreHost extends EventEmitter {
     return session === this.#session ? result : { ok: false, status: 0, error: 'core_restarted' }
   }
 
-  #request(session, { method, path, body, wait }) {
+  #request(session, { method, path, body, raw, binary, headers: extra, wait }) {
     return new Promise((resolve) => {
       const fail = (error, status = 0) => resolve({ ok: false, status, error })
-      const payload = body ? Buffer.from(JSON.stringify(body)) : null
+      const payload = raw || (body ? Buffer.from(JSON.stringify(body)) : null)
       const headers = this.#headers(session, method === 'GET' ? session.read : session.write)
-      if (payload) Object.assign(headers, { 'Content-Type': 'application/json', 'Content-Length': payload.length })
+      if (payload) Object.assign(headers, extra, { 'Content-Type': raw ? 'application/octet-stream' : 'application/json', 'Content-Length': payload.length })
       const req = http.request({ host: '127.0.0.1', port: session.port, method, path: PREFIX + path, headers, agent: false }, (res) => {
         const chunks = []
         let size = 0
@@ -450,6 +472,7 @@ class CoreHost extends EventEmitter {
         })
         res.on('error', () => fail('core_unreachable'))
         res.on('end', () => {
+          if (binary && res.statusCode === 200) return resolve({ ok: true, status: 200, data: { bytes: new Uint8Array(Buffer.concat(chunks)), media_type: String(res.headers['content-type'] || '') } })
           let data
           try { data = JSON.parse(Buffer.concat(chunks).toString('utf8')) } catch { return fail('bad_response', res.statusCode) }
           if (res.statusCode >= 200 && res.statusCode < 300) return resolve({ ok: true, status: res.statusCode, data })

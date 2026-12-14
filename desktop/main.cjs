@@ -401,6 +401,13 @@ async function askDisconnect(input) {
   return core.disconnect({ member_id: member.member_id, binding_rev: member.binding_rev })
 }
 
+// Needs no question: it brings back what the user had connected, as it was.
+async function reconnect(input) {
+  const result = await core.call('native', { space_id: input && input.space_id })
+  const member = result.ok && result.data.members.find((entry) => entry.member_id === input.member_id)
+  return member ? core.reconnect({ space_id: input.space_id, member_id: member.member_id, binding_rev: member.binding_rev }) : { ok: false, error: 'not_connected' }
+}
+
 // Runs the core-side check in Electron's own Node (utilityProcess).
 function runCoreCheck() {
   return new Promise((resolve) => {
@@ -495,7 +502,7 @@ function startCore() {
   ipcMain.handle('core:waiting', (event) => (fromOurPage(event) ? waitingList() : []))
   ipcMain.handle('core:review-permissions', (event) => { if (fromOurPage(event)) showApproval() })
   ipcMain.handle('core:ask-tier', (event, input) => (fromOurPage(event) ? askTier(input) : { ok: false, error: 'forbidden' }))
-  for (const [channel, ask] of [['core:connect', askConnect], ['core:renew', askRenew], ['core:disconnect', askDisconnect]]) {
+  for (const [channel, ask] of [['core:connect', askConnect], ['core:renew', askRenew], ['core:disconnect', askDisconnect], ['core:reconnect', reconnect]]) {
     ipcMain.handle(channel, (event, input) => (fromOurPage(event) ? ask(input) : { ok: false, error: 'forbidden' }))
   }
   ipcMain.handle('connect:about', (event) => (fromConnect(event) && joining ? { name: PLATFORM_NAMES[joining.platform], direct: joining.platform === 'agy', member: joining.member ? String(joining.member.display_name) : null, until: until() } : null))

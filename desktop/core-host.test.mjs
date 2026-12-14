@@ -47,6 +47,23 @@ async function until(fn, what) {
 const ready = (host) => until(() => host.state.status === 'ready', 'ready')
 const stopped = (host) => until(() => host.state.status === 'stopped', 'stopped')
 
+test('files go and come as they are, a message may be files alone, and what is out of bounds stays here', async (t) => {
+  const { host } = setup(t)
+  host.start()
+  await ready(host)
+  const sent = await host.call('addAttachment', { space_id: 'lobby', name: '图 1.png', bytes: new Uint8Array([0, 200, 13, 10]), path: 'C:/x' })
+  assert.deepEqual(sent.data, { asked: '/spaces/lobby/attachments', type: 'application/octet-stream', name: encodeURIComponent('图 1.png'), bytes: [0, 200, 13, 10] })
+  const back = await host.call('readAttachment', { space_id: 'lobby', attachment_id: 'a1' })
+  assert.deepEqual([[...back.data.bytes], back.data.media_type], [[0, 255, 10, 13], 'image/png'])
+  for (const bytes of [new Uint8Array(0), 'text', new Uint8Array(8 * 1024 * 1024 + 1)]) assert.equal((await host.call('addAttachment', { space_id: 'lobby', name: 'a.txt', bytes })).ok, false)
+  const post = (fields) => host.call('postMessage', { space_id: 'lobby', client_request_id: 'files-1', ...fields })
+  const alone = await post({ body: ' ', attachment_ids: ['a1'] })
+  assert.deepEqual([alone.data.message.body, alone.data.message.attachment_ids], ['', ['a1']])
+  assert.equal((await post({ body: ' ', attachment_ids: [] })).error, 'invalid_input')
+  assert.equal((await post({ body: 'x', attachment_ids: Array.from({ length: 9 }, (_, i) => 'a' + i) })).error, 'invalid_input')
+  assert.deepEqual((await host.call('withdrawMessage', { space_id: 'room', message_id: 'm1', force: true })).data, { asked: '/spaces/room/messages/m1/withdraw', body: {} })
+})
+
 test('handshake, split tokens, reads and writes', async (t) => {
   const { host, seen } = setup(t)
   assert.equal((await host.call('health')).error, 'core_unavailable')
@@ -133,6 +150,9 @@ test('connecting is out of the reach of the page, and says exactly what was conf
   const fields = async (result) => { const { data } = await result; assert.ok(!JSON.stringify(data).includes('must-not-pass')); return [data.state, JSON.parse(data.display_name)] }
   assert.deepEqual(await fields(host.connect({ platform: 'codex', expires_at: 'x' })), ['member.connect', { platform: 'codex', expires_at: 'x', purpose: 'chat' }])
   assert.deepEqual(await fields(host.connect({ platform: 'agy', ref: 'r', expires_at: 'x', member_id: 'm', binding_rev: 2 })), ['member.connect', { platform: 'agy', expires_at: 'x', purpose: 'existing', ref: 'r', exclusive: true, member_id: 'm', binding_rev: 2 }])
+  // Connecting again is a control of the shell's own; the page cannot send it as one.
+  assert.equal((await host.reconnect({ space_id: 'lobby', member_id: 'm', binding_rev: 2 })).ok, true)
+  assert.equal((await host.control({ attempt_id: 'a-1', action: 'reconnect' })).ok, false)
   assert.deepEqual(await fields(host.renew({ member_id: 'm', binding_rev: 2, expires_at: 'x', tier: 'full' })), ['member.renew', { member_id: 'm', binding_rev: 2, expires_at: 'x' }])
   assert.deepEqual(await fields(host.disconnect({ member_id: 'm', binding_rev: 2 })), ['member.disconnect', { member_id: 'm', binding_rev: 2 }])
   assert.deepEqual(await fields(host.platformSessions('codex')), ['platform.sessions', { platform: 'codex' }])

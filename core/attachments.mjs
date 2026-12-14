@@ -7,6 +7,9 @@ const types={
   png:'image/png', jpg:'image/jpeg', jpeg:'image/jpeg', webp:'image/webp',
   txt:'text/plain', log:'text/plain', md:'text/markdown', csv:'text/csv', json:'application/json', pdf:'application/pdf',
 }
+// Source and settings are text to the members, whatever a browser would do with them.
+for (const ext of ('js mjs cjs ts tsx jsx vue py java kt c h cpp hpp cs go rs rb php swift lua sh ps1 bat sql '+
+  'html css scss xml yml yaml toml ini conf srt vtt tsv diff patch').split(' ')) types[ext]='text/plain'
 export const limits={
   max_files:8, file_bytes:8*MiB, message_bytes:16*MiB, staged_bytes:128*MiB,
   image_bytes:4*MiB, turn_image_bytes:8*MiB, turn_images:8, turn_text_bytes:32768,

@@ -55,10 +55,18 @@ const server = http.createServer((req, res) => {
   // Says back what it was asked, so the checks see what the shell really sends.
   if (path.startsWith('/spaces/lobby/snapshot?')) return reply(200, { asked: path })
   if (/^\/(search\?|storage|platforms)/.test(path) || (path === '/settings' && req.method === 'GET')) return reply(200, { asked: path })
-  if (path === '/rooms' || path === '/settings' || /^\/spaces\/room\/\w+$/.test(path)) {
+  if (path === '/rooms' || path === '/settings' || /^\/spaces\/room\/(\w+|messages\/m1\/withdraw)$/.test(path)) {
     let raw = ''
     req.on('data', (chunk) => { raw += chunk })
     req.on('end', () => reply(200, { asked: path, body: JSON.parse(raw) }))
+    return
+  }
+  // A file comes as it is and goes back the same way.
+  if (/^\/spaces\/lobby\/attachments/.test(path)) {
+    if (req.method === 'GET') { res.writeHead(200, { 'Content-Type': 'image/png' }); return res.end(Buffer.from([0, 255, 10, 13])) }
+    const chunks = []
+    req.on('data', (chunk) => chunks.push(chunk))
+    req.on('end', () => reply(201, { asked: path, type: req.headers['content-type'], name: req.headers['x-attachment-name'], bytes: [...Buffer.concat(chunks)] }))
     return
   }
   if (path === '/spaces/elsewhere/snapshot') { res.writeHead(302, { Location: 'http://127.0.0.1:1/stolen' }); return res.end('{}') }

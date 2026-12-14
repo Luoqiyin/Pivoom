@@ -1,7 +1,8 @@
 // Synthetic ACP agent for end-to-end shell checks; no model, no platform. Copy it as acp.js into an
 // empty folder, then bind executable = node.exe and cwd = that folder: "node acp --stdio" runs it.
 // The user text picks the behaviour: 慢 waits for cancel, 批准 asks for permission
-// first, 拿不准 and 看看成果 ask the user something, 断 fails without an outcome, 超长 stops at the token limit.
+// first, 拿不准 and 看看成果 ask the user something, 看附件 says which words of a file came along, 下线 answers and then
+// ends the program, 断 fails without an outcome, 超长 stops at the token limit.
 'use strict'
 
 const lines = require('node:readline').createInterface({ input: process.stdin })
@@ -21,7 +22,8 @@ function titleFor(user) {
   return user.includes('藏') ? '执行 "echo a\u200bb"' : '删除 <b>临时文件</b>'
 }
 
-async function prompt({ id, params: { sessionId, prompt: [{ text }] } }) {
+async function prompt({ id, params: { sessionId, prompt: parts } }) {
+  const { text } = parts[0]
   if (turn && text.startsWith('仅修改')) {
     say(sessionId, turn.attempt, '按新要求改好了', /"change":"([^"]+)"/.exec(text)[1])
     send({ id: turn.id, result: { stopReason: 'end_turn' } })
@@ -37,6 +39,7 @@ async function prompt({ id, params: { sessionId, prompt: [{ text }] } }) {
   if (user.includes('断')) return send({ id, error: { code: -32000, message: 'synthetic' } })
   if (user.includes('超长')) return send({ id, result: { stopReason: 'max_tokens' } })
   let reply = '收到：' + user
+  if (user.includes('看附件')) reply += /验收码 \d+/.exec(text) ? '｜读到了' + /验收码 \d+/.exec(text)[0] : '｜没有读到'
   if (user.includes('批准')) {
     const request = ++seq
     const outcome = new Promise((resolve) => waiting.set(request, resolve))
@@ -47,6 +50,7 @@ async function prompt({ id, params: { sessionId, prompt: [{ text }] } }) {
   const ask = user.includes('拿不准') ? { kind: 'choice', question: '走<b>哪条</b>路？', options: [{ label: '大路', note: '稳' }, { label: '小路', note: '快' }], recommended: 1 } : user.includes('看看成果') ? { kind: 'review', question: '这样行吗？' } : null
   say(sessionId, attempt, reply, null, ask ? { ask } : {})
   send({ id, result: { stopReason: 'end_turn' } })
+  if (user.includes('下线')) setTimeout(() => process.exit(0), 500)
 }
 
 lines.on('line', (line) => {

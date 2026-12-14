@@ -1,6 +1,20 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { NavStack, ScrollMemory, buildSnippet, formatDuration, formatFileSize, hasDraft, normalizeMenuItems, quoteFilePath, suggestRoomTitle } from './nav-state.js'
+import { NavStack, ScrollMemory, buildSnippet, formatDuration, formatFileSize, fileRoute, hasDraft, normalizeMenuItems, quoteFilePath, suggestRoomTitle } from './nav-state.js'
+
+test('a file is sent, redrawn first, or only named, by the limits of the core', () => {
+  const limits = { types: { png: 'image/png', jpg: 'image/jpeg', txt: 'text/plain', pdf: 'application/pdf' }, image_bytes: 100, turn_text_bytes: 50, local_only_types: ['application/pdf'] }
+  const route = (name, size, type) => fileRoute({ name, size, type }, limits)
+  assert.equal(route('a.PNG', 100, 'image/png'), 'send')
+  assert.equal(route('a.png', 101, 'image/png'), 'redraw')
+  assert.equal(route('a.gif', 10, 'image/gif'), 'redraw')
+  assert.equal(route('a.svg', 10, 'image/svg+xml'), 'path')
+  assert.equal(route('a.txt', 50, 'text/plain'), 'send')
+  assert.equal(route('a.txt', 51, 'text/plain'), 'path')
+  assert.equal(route('a.pdf', 10, 'application/pdf'), 'path')
+  assert.equal(route('a.docx', 10, ''), 'path')
+  assert.equal(fileRoute({ name: 'a.docx', size: 10, type: '' }, null), 'send')
+})
 
 test('hasDraft detects text, quote, or pending attachments, and ignores whitespace-only text', () => {
   assert.equal(hasDraft(null, 0), false)

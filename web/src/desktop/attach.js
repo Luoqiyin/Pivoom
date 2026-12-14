@@ -1,7 +1,7 @@
-// Attachment staging (in memory only, never persisted to localStorage), paste/drop handling,
+// Attachment staging (the files lie with the core; here only what is needed to show them), paste/drop handling,
 // sent message rendering, and image lightbox preview.
 import { el } from './dom.js'
-import { formatFileSize, quoteFilePath } from './nav-state.js'
+import { fileRoute, formatFileSize, quoteFilePath } from './nav-state.js'
 import { errorText } from './view.js'
 
 const isImageType = (type) => String(type || '').toLowerCase().startsWith('image/')
@@ -19,6 +19,21 @@ function toBlob(bytes, mediaType) {
     return new Blob([arr], { type: mediaType || 'application/octet-stream' })
   }
   return new Blob([], { type: mediaType || 'application/octet-stream' })
+}
+
+// A picture the core does not take, by kind or size, once more as a plain and not too large one.
+const WIDEST = 2560
+async function redraw(file) {
+  const picture = await createImageBitmap(file)
+  const scale = Math.min(1, WIDEST / Math.max(picture.width, picture.height))
+  const canvas = el('canvas', { width: Math.round(picture.width * scale), height: Math.round(picture.height * scale) })
+  const pen = canvas.getContext('2d')
+  pen.fillStyle = '#fff'
+  pen.fillRect(0, 0, canvas.width, canvas.height)
+  pen.drawImage(picture, 0, 0, canvas.width, canvas.height)
+  picture.close()
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.9))
+  return new File([blob], file.name.replace(/\.[^.]*$/, '') + '.jpg', { type: 'image/jpeg' })
 }
 
 let lightboxEl = null
@@ -53,8 +68,8 @@ export function openLightbox({ url, name, opener = null }) {
   closeBtn.focus({ preventScroll: true })
 }
 
-export function createAttachments({ core, has, say, onChange, onStreamRedraw, getSpace, isClosed, insertText, setDragHint }) {
-  // Pending per-space attachments stay in memory only; never serialized into localStorage.
+export function createAttachments({ core, has, say, onChange, onStreamRedraw, getSpace, isClosed, insertText, setDragHint, getLimits = () => null }) {
+  // Files above the input, per space.
   const pending = new Map()
   // Cache of loaded attachment object URLs by attachment_id so renderStream redraws never flicker.
   const loaded = new Map()
@@ -70,15 +85,40 @@ export function createAttachments({ core, has, say, onChange, onStreamRedraw, ge
     if (files.length) addFiles(files, getSpace())
   })
 
+  const pathOf = (file) => { try { return quoteFilePath(window.desktop?.pathOf?.(file)) } catch { return '' } }
+
+  // What members cannot be given goes into the input as a path: a member allowed to read it can open it there.
+  function asPaths(files, why) {
+    const paths = files.map(pathOf).filter(Boolean)
+    if (paths.length) insertText(paths.join(' '))
+    const left = files.length - paths.length
+    say([paths.length ? `${why}，已把文件路径填进输入框，成员可以按路径去看` : '', left ? `${paths.length ? `另有 ${left} 个` : why + '，'}没有加上` : ''].filter(Boolean).join('。'), { duration: 5000 })
+  }
+
   async function addFiles(files, spaceId = getSpace()) {
     if (!files?.length || isClosed() || !has('addAttachment')) return
-    for (const file of files) {
+    const limits = getLimits()
+    const given = [...files].map((file) => (file.name ? file : new File([file], isImageType(file.type) ? '粘贴的图片.' + file.type.slice(6).replace('jpeg', 'jpg') : '未命名.txt', { type: file.type })))
+    const routes = given.map((file) => fileRoute(file, limits))
+    const aside = given.filter((_file, i) => routes[i] === 'path')
+    if (aside.length) asPaths(aside, '这类文件没法直接传给成员')
+    let going = given.filter((_file, i) => routes[i] !== 'path')
+    const room = (limits?.max_files ?? Infinity) - listFor(spaceId).length
+    if (going.length > room) {
+      going = going.slice(0, Math.max(0, room))
+      say(`一条消息最多带 ${limits.max_files} 个文件，多的没有加上`, { duration: 4000 })
+    }
+    for (const given of going) {
+      let file = given
+      if (fileRoute(file, limits) === 'redraw') {
+        try { file = await redraw(file) } catch { asPaths([given], '这张图片没法直接传给成员'); continue }
+      }
       const localId = `att_local_${++seq}`
       const media_type = file.type || 'application/octet-stream'
       const previewUrl = isImageType(media_type) ? URL.createObjectURL(file) : ''
       const entry = {
         localId,
-        name: file.name || (isImageType(media_type) ? '粘贴的图片.png' : '未命名文件'),
+        name: file.name,
         media_type,
         size: file.size || 0,
         previewUrl,
@@ -88,15 +128,18 @@ export function createAttachments({ core, has, say, onChange, onStreamRedraw, ge
       pending.set(spaceId, [...listFor(spaceId), entry])
       onChange()
       try {
-        const bytes = new Uint8Array(await file.arrayBuffer())
-        const res = await core.addAttachment({ space_id: spaceId, name: entry.name, media_type: entry.media_type, bytes })
+        const total = listFor(spaceId).reduce((sum, item) => sum + item.size, 0)
+        const hand = async (what) => core.addAttachment({ space_id: spaceId, name: what.name, media_type: what.type, bytes: new Uint8Array(await what.arrayBuffer()) })
+        let res = total > (limits?.message_bytes ?? Infinity) ? { ok: false, error: 'too_large' } : await hand(file)
+        // Some cameras add data of their own after a picture.
+        if (res?.error === 'invalid_attachment' && isImageType(media_type)) res = await redraw(file).then(hand, () => res)
         if (!res?.ok || !res.data?.attachment) {
           remove(spaceId, localId)
           say(res?.error ? errorText(res.error) : '附件没有加上，请稍后再试。')
           continue
         }
         // Taken away again while it was being read.
-        if (!listFor(spaceId).includes(entry)) continue
+        if (!listFor(spaceId).includes(entry)) { discard(spaceId, res.data.attachment); continue }
         entry.attachment = res.data.attachment
         entry.uploading = false
         // The message shows the same picture at once, without asking the core for it.
@@ -109,11 +152,17 @@ export function createAttachments({ core, has, say, onChange, onStreamRedraw, ge
     }
   }
 
+  // Nobody needs it any more. Should this fail, the core keeps it a while; nothing else depends on it.
+  const discard = (spaceId, { attachment_id }) => { if (has('discardAttachment')) core.discardAttachment({ space_id: spaceId, attachment_id }) }
+
   function remove(spaceId, localId) {
     const items = listFor(spaceId)
     const target = items.find((item) => item.localId === localId)
     if (target?.previewUrl) URL.revokeObjectURL(target.previewUrl)
-    if (target?.attachment) loaded.delete(target.attachment.attachment_id)
+    if (target?.attachment) {
+      loaded.delete(target.attachment.attachment_id)
+      discard(spaceId, target.attachment)
+    }
     const next = items.filter((item) => item.localId !== localId)
     if (next.length) pending.set(spaceId, next)
     else pending.delete(spaceId)
@@ -128,9 +177,36 @@ export function createAttachments({ core, has, say, onChange, onStreamRedraw, ge
 
   // Files of a message that was taken back stand above the input again.
   function restore(spaceId, list) {
-    if (!list?.length) return
+    const known = new Set(listFor(spaceId).map((item) => item.attachment?.attachment_id))
+    list = (list || []).filter((attachment) => !known.has(attachment.attachment_id))
+    if (!list.length) return
     const back = list.map((attachment) => ({ localId: `att_local_${++seq}`, name: attachment.name, media_type: attachment.media_type, size: attachment.size, previewUrl: loaded.get(attachment.attachment_id)?.url || '', uploading: false, attachment }))
     pending.set(spaceId, [...back, ...listFor(spaceId)])
+    onChange()
+  }
+
+  // Like the words of a draft, files not sent yet are still there after a restart. sending names those that wait in
+  // the outbox.
+  const recalled = new Set()
+  async function recall(spaceId, sending) {
+    if (recalled.has(spaceId) || !has('stagedAttachments')) return
+    recalled.add(spaceId)
+    const res = await core.stagedAttachments({ space_id: spaceId })
+    if (!res?.ok) { recalled.delete(spaceId); return }
+    if (listFor(spaceId).some((item) => item.uploading)) return
+    const waiting = sending()
+    const list = res.data.attachments.filter((entry) => !waiting.has(entry.attachment_id)).slice(-8)
+    restore(spaceId, list)
+    for (const entry of list) if (isImageType(entry.media_type)) preview(spaceId, entry)
+  }
+
+  async function preview(spaceId, attachment) {
+    const item = listFor(spaceId).find((entry) => entry.attachment?.attachment_id === attachment.attachment_id)
+    if (!item || item.previewUrl) return
+    const res = await core.readAttachment({ space_id: spaceId, attachment_id: attachment.attachment_id })
+    if (!res?.ok || item.previewUrl) return
+    item.previewUrl = URL.createObjectURL(toBlob(res.data.bytes, attachment.media_type))
+    loaded.set(attachment.attachment_id, { url: item.previewUrl, loading: false, failed: false })
     onChange()
   }
 
@@ -222,18 +298,7 @@ export function createAttachments({ core, has, say, onChange, onStreamRedraw, ge
         addFiles(files, getSpace())
         return
       }
-      const pathOf = window.desktop?.pathOf
-      if (typeof pathOf === 'function') {
-        const paths = files.map((file) => {
-          try { return quoteFilePath(pathOf(file)) } catch { return '' }
-        }).filter(Boolean)
-        if (paths.length) {
-          insertText(paths.join(' '))
-          say('已把文件路径填进输入框（这一版暂不支持直接发附件）', { duration: 4000 })
-          return
-        }
-      }
-      say('这一版还不能直接发图片或文件，可以把路径贴进来让成员看', { duration: 4000 })
+      asPaths(files, '这一版还不能直接发图片或文件')
     })
   }
 
@@ -319,6 +384,8 @@ export function createAttachments({ core, has, say, onChange, onStreamRedraw, ge
     remove,
     consume,
     restore,
+    recall,
+    images: (spaceId) => listFor(spaceId).some((item) => isImageType(item.media_type)),
     renderBar,
     handlePaste,
     bindDrop,
