@@ -169,7 +169,7 @@ export class Memory {
       ...(this.privateReason(row,alias)?{private_reason:this.privateReason(row,alias)}:{}),
       ...(kind==='direct'?{from_direct:true}:{}),...(source?{source}:{})}
   }
-  find({member_id:member,q='',scope,state='active',author,after,before,limit=40},actor=operator) {
+  find({member_id:member,q='',scope,state='active',author,after,before,space,limit=40},actor=operator) {
     if (member && actor!==operator && member!==actor) throw missing()
     if (actor!==operator) member=actor
     if (member) this.mount(member)
@@ -185,6 +185,7 @@ export class Memory {
       if (author) {clauses.push('member=?');args.push(author)}
       if (after) {clauses.push('updated>=?');args.push(after)}
       if (before) {clauses.push('updated<?');args.push(before)}
+      if (space) {clauses.push('space=?');args.push(space)}
       if (q.trim()) {
         if ([...q].length>=3 && state==='active') {
           clauses.push(`rowid IN (SELECT rowid FROM ${alias}.words WHERE words MATCH ?)`)
@@ -281,6 +282,12 @@ export class Memory {
       for (let i=0;i+3<=run.length;i++) grams.add(run.slice(i,i+3))
     }
     for (const word of text.match(/[A-Za-z0-9_]{3,}/g)??[]) grams.add(word.toLowerCase())
+    // 很短的问句（「钥匙」「发票」）没有三字片段，补两字片段去查，别只剩最近几条
+    if (text.trim().length<=12) {
+      for (const run of text.match(/[\p{Script=Han}]+/gu)??[]) {
+        for (let i=0;i+2<=run.length;i++) grams.add(run.slice(i,i+2))
+      }
+    }
     const hits=new Map()
     for (const q of [...grams].slice(0,24)) {
       for (const item of this.find({q,limit:3},member).items) {
@@ -293,13 +300,19 @@ export class Memory {
     // 第 10 条：老大改过或定下的排最前，单独留一份额度，别被杂事挤掉
     const pinned=this.find({scope:'work',state:'active'},member).items.filter(item=>item.authority==='user')
     matches.unshift(...pinned)
-    const cards=[],refs={}
+    const cards=[],refs={},shortOf=new Map()
     let budget=first?2000:900
+    // 第 10 条：老大那一类单独留额度，别把查询命中的和最近的挤没
+    let pinnedBudget=Math.min(first?800:400,budget)
+    const pinnedIds=new Set(pinned.map(item=>item.id))
     for (const item of matches) {
       if (refs[item.id]) continue
       const {id,revision,member_id,authority,scope,text}=item
+      // 第 11 条：给成员的是本轮短号（m1、m2），64 位 id 由核心自己映射回去
+      const ref='m'+(shortOf.size+1)
+      shortOf.set(ref,id)
       // 第 9 条：卡上带记录日期，到天就够，成员分得清上周和今天
-      const card={id,revision,member_id,authority,scope,text,noted_at:String(item.created_at??'').slice(0,10),
+      const card={id:ref,revision,member_id,authority,scope,text,noted_at:String(item.created_at??'').slice(0,10),
         knowledge:member_id===member?item.knowledge:'heard',...(item.from_direct?{from_direct:true}:{})}
       // Only the same audience may receive an original, never through a shared index.
       if (item.source?.space_id===b.space_id && member_id===member && authority!=='user') {
@@ -307,13 +320,20 @@ export class Memory {
         if (safeMemory(original,180) && !this.locked(['source',b.space_id,item.source.message_id])) card.original=original
       }
       const cost=Buffer.byteLength(JSON.stringify(card))
-      if (cost>budget) continue
-      budget-=cost
+      if (pinnedIds.has(id)) {
+        if (cost>pinnedBudget) continue
+        pinnedBudget-=cost
+      } else {
+        if (cost>budget) continue
+        budget-=cost
+      }
       refs[id]=revision
       cards.push(card)
     }
     session.memoryOpened=true
-    this.db.prepare('INSERT INTO work.projections VALUES(?,?)').run(attempt,JSON.stringify(refs))
+    // '__ref' 存本轮短号 → 真 id；其余键仍是 id → 版本号（finish 的守卫要用）
+    const record={...refs,__ref:Object.fromEntries(shortOf)}
+    this.db.prepare('INSERT INTO work.projections VALUES(?,?)').run(attempt,JSON.stringify(record))
     return {memory:{member_id:member,cards}}
   }
 
@@ -321,7 +341,10 @@ export class Memory {
     const member=b.member_id
     const seen=this.db.prepare('SELECT refs FROM work.projections WHERE attempt=?').get(turn.attempt_id)
     if (!seen || !Array.isArray(result.memories) || this.member!==member) return
-    const refs=JSON.parse(seen.refs)
+    const record=JSON.parse(seen.refs)
+    const shortMap=record.__ref??{}
+    const refs=Object.fromEntries(Object.entries(record).filter(([key])=>key!=='__ref'))
+    const realId=value=>shortMap[value]??value
     const inputs=JSON.parse(turn.inputs)
     // Never accept an unlabelled paraphrase of stale context. Even a writer
     // omitting based_on cannot reinstate a fact corrected during its turn.
@@ -354,7 +377,7 @@ export class Memory {
         (!text.includes(row.body.trim()) && !text.includes(space) &&
         (origin.kind!=='room'||!text.includes(origin.title))))
       const alias=work?'work':'social'
-      const parents=note.based_on??[]
+      const parents=(note.based_on??[]).map(realId)
       if (!Array.isArray(parents)||parents.length>8||parents.some(id=>{
         if (!validId(id)||!Object.hasOwn(refs,id)||this.locked(['invalid',id])) return true
         const parent=this.db.prepare('SELECT revision,state FROM work.cards WHERE id=?').get(id) ??
@@ -377,7 +400,8 @@ export class Memory {
         ? (['witnessed','heard','inferred','generated'].includes(note.knowledge)?note.knowledge:'generated')
         : 'heard'
       // 第 7 条：新说法能不能顶掉旧的，看权威等级（老大 > 成员 > 推断）
-      const replaces=validId(note.replaces)&&Object.hasOwn(refs,note.replaces)?note.replaces:null
+      const replacedBy=realId(note.replaces)
+      const replaces=validId(replacedBy)&&Object.hasOwn(refs,replacedBy)?replacedBy:null
       const rank=level=>level==='user'?3:level==='member'?2:1
       const mine=fromUser?'user':(knowledge==='inferred'?'inference':'member')
       let state='active'

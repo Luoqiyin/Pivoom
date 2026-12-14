@@ -205,17 +205,18 @@ async function main() {
     settle(f, before)
     await waitReady(f)
 
-    const expect = idsOf(MEMORIES.filter(m => q.expect.includes(m.id)).map(m => m.text))
-    const forbid = idsOf(MEMORIES.filter(m => q.forbid.includes(m.id)).map(m => m.text))
+    // 卡上的 id 自第 11 条起是本轮短号（m1、m2），判定按文本对
+    const expect = MEMORIES.filter(m => q.expect.includes(m.id)).map(m => m.text)
+    const forbid = MEMORIES.filter(m => q.forbid.includes(m.id)).map(m => m.text)
     const pick = strategy => (strategy === 'none' ? [] : strategy === 'recent' ? recentCards : cards)
     const measure = strategy => {
       const got = pick(strategy)
-      const gotIds = new Set(got.map(c => c.id))
+      const gotTexts = new Set(got.map(c => c.text))
       return {
-        hit: expect.filter(id => gotIds.has(id)).length,
+        hit: expect.filter(text => gotTexts.has(text)).length,
         expect: expect.length,
-        spill: got.filter(c => !expect.includes(c.id) && !forbid.includes(c.id)).length,
-        bad: got.filter(c => forbid.includes(c.id)).length,
+        spill: got.filter(c => !expect.includes(c.text) && !forbid.includes(c.text)).length,
+        bad: got.filter(c => forbid.includes(c.text)).length,
         bytes: Buffer.byteLength(JSON.stringify(got)),
         cards: got.length,
       }
