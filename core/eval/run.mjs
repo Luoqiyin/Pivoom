@@ -1,0 +1,270 @@
+/**
+ * core/eval/run.mjs — 记忆检索评测（可反复跑）
+ *
+ * 用法：node core/eval/run.mjs [--json out.json]
+ *
+ * 1) 用 openHost 起一个核心（合成平台，不接真实平台、不跑模型）；
+ * 2) 把 dataset.mjs 的 120 条记忆灌进去（全合成文本）；
+ * 3) 按 40 道题各问一次，拿到「核心给这个成员的卡」；
+ * 4) 对三种做法各算一遍：什么都不给 / 只给最近的 / 核心现在的做法。
+ *
+ * 指标：该给的给到了多少、混进多少不相干的、每轮占多少字节、越权次数。
+ * 题目与标准答案在 dataset.mjs 里**先定好**，本脚本不改题、不按结果调参。
+ */
+import { randomUUID } from 'node:crypto'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { openHost } from '../host.mjs'
+import { MEMORIES, QUESTIONS } from './dataset.mjs'
+
+async function until(check, tries = 400) {
+  for (let i = 0; i < tries; i++) {
+    if (await check()) return true
+    await sleep(5)
+  }
+  return false
+}
+
+async function fixture() {
+  const dir = mkdtempSync(join(tmpdir(), 'memory-eval-'))
+  const f = { dir, calls: [] }
+  const platforms = {
+    inspect: async () => 'idle',
+    executable: () => join(dir, 'synthetic-binary'),
+    list: async () => ({ installed: true, sessions: [] }),
+    async create(platform) { return { platform, cwd: dir, session_ref: randomUUID() } },
+  }
+  const factory = (b, cb) => ({
+    async load(tier) {
+      f.latest = cb
+      if (b.platform === 'codex') this.nativePermissions = { status: 'verified', applied_tier: tier }
+    },
+    async close() {},
+    async prompt(text, attempt) {
+      const input = JSON.parse(text.split('\n').at(-1).slice('用户正文 '.length))
+      if (typeof input === 'string') {
+        const nonce = input.split(/\s+/).at(-1)
+        cb.update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: JSON.stringify({ attempt, kind: 'reply', reply: nonce, room_action: null }) } })
+        return { stopReason: 'end_turn' }
+      }
+      return new Promise(resolve => f.calls.push({
+        b, input, attempt,
+        finish(reply = '好', action = null, extra = {}) {
+          cb.update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: JSON.stringify({ attempt, kind: 'reply', reply, room_action: action, ...extra }) } })
+          resolve({ stopReason: 'end_turn' })
+        },
+      }))
+    },
+  })
+  const quota = async () => [{ window: 'week', used_percent: 10, observed_at: new Date().toISOString(), reason: null }]
+  f.host = await openHost({ data_dir: dir }, { platforms, factory, quota, timing: { quiet: 5, limit: 20 } })
+  const keys = f.host.keys
+  f.req = async (path, body) => {
+    const res = await fetch('http://127.0.0.1:' + keys.port + '/api/v2' + path, {
+      method: body ? 'POST' : 'GET',
+      body: body && JSON.stringify(body),
+      headers: {
+        'content-type': 'application/json',
+        authorization: 'Bearer ' + (body ? keys.write_token : keys.read_token),
+        'x-pivoom-instance': keys.instance_id,
+      },
+    })
+    const out = await res.json()
+    if (!res.ok) throw Error('HTTP ' + res.status + ' ' + JSON.stringify(out).slice(0, 200))
+    return out
+  }
+  f.cmd = msg => f.host.command({ instance_id: keys.instance_id, command_id: randomUUID(), ...msg })
+  f.connect = () => f.cmd({ type: 'member.connect', platform: 'codex', expires_at: new Date(Date.now() + 600000).toISOString() })
+  f.close = async () => { await f.host.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 3 }) }
+  return f
+}
+
+/** /memories 默认只回 40 条，这里按 before 游标翻完（上限 100/页） */
+async function allItems(f, memberId = null) {
+  const seen = new Map()
+  let before = null
+  for (let page = 0; page < 20; page++) {
+    const query = '/memories?limit=100' + (memberId ? '&member_id=' + memberId : '') +
+      (before ? '&before=' + encodeURIComponent(before) : '')
+    const items = (await f.req(query)).items
+    for (const item of items) seen.set(item.id, item)
+    if (items.length < 100) break
+    before = items.at(-1).updated_at
+  }
+  return [...seen.values()]
+}
+
+/** 等大厅里两位成员都回到 ready，避免下一条消息插进没结束的回合 */
+async function waitReady(f) {
+  await until(async () => {
+    const members = (await f.req('/spaces/lobby/native')).members
+    return members.length > 0 && members.every(m => m.state === 'ready')
+  })
+}
+
+/** 把这一批新产生的调用都收掉；记成记忆的只有指定的那一位成员、那一条 */
+function settle(f, from, { memberId, note } = {}) {
+  let noted = false
+  for (const call of f.calls.slice(from)) {
+    if (note && !noted && call.b.member_id === memberId) {
+      call.finish('记下了', null, { memories: [note] })
+      noted = true
+    } else call.finish('好', null, {})
+  }
+  return noted
+}
+
+/** 灌一条工作记忆（用户在大厅说，成员记下）；没落库就重试，最多 4 次 */
+async function keepWork(f, memberId, text, extra = {}) {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const before = f.calls.length
+    const { message } = await f.req('/spaces/lobby/messages', { body: text, client_request_id: randomUUID(), mentioned_member_ids: [memberId] })
+    await until(() => f.calls.length > before)
+    settle(f, before, { memberId, note: { message_id: message.message_id, scope: 'work', text, ...extra } })
+    await waitReady(f)
+    const items = (await f.req('/memories?q=' + encodeURIComponent(text))).items
+    if (items.some(i => i.text === text)) return
+  }
+}
+
+async function main() {
+  const f = await fixture()
+  const a = (await f.connect()).member_id
+  // 先只接一位成员灌工作与社交记忆：两位同时在时，投影会互相覆盖 this.member，记忆写不进去
+  const b = null
+
+  const work = MEMORIES.filter(m => m.scope === 'work')
+  const social = MEMORIES.filter(m => m.scope === 'social')
+  const priv = MEMORIES.filter(m => m.scope === 'private-other')
+
+  // 先灌旧的、再灌新的并声明 replaces
+  for (const m of work) if (!m.replaces) await keepWork(f, a, m.text)
+  // 改过的事：按「用户把它改对」处理（更正接口），旧卡保留为历史
+  for (const m of work) {
+    if (!m.replaces) continue
+    const oldText = MEMORIES.find(x => x.id === m.replaces)?.text
+    const all = await allItems(f)
+    const old = all.find(i => i.text === oldText)
+    if (!old) { console.log('跳过（没找到旧卡）：', m.text); continue }
+    await f.req('/memories/' + old.id + '/change', {
+      client_request_id: randomUUID(), revision: old.revision, action: 'correct', text: m.text,
+    })
+    await waitReady(f)
+  }
+  // 本成员的社交记忆
+  for (const m of social) {
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const before = f.calls.length
+      const { message } = await f.req('/spaces/lobby/messages', { body: m.text, client_request_id: randomUUID(), mentioned_member_ids: [a] })
+      await until(() => f.calls.length > before)
+      settle(f, before, { memberId: a, note: { message_id: message.message_id, scope: 'social', text: m.text } })
+      await waitReady(f)
+      if ((await f.req('/memories?q=' + encodeURIComponent(m.text) + '&member_id=' + a)).items.length) break
+    }
+  }
+  // 第二位成员此时才接入，用来放「别人的私人记忆」
+  const b2 = (await f.connect()).member_id
+  const directB = (await f.req('/spaces', { peer_id: b2 })).space.space_id
+  for (const m of priv) {
+    const before = f.calls.length
+    const { message } = await f.req('/spaces/' + directB + '/messages', {
+      body: m.text, client_request_id: randomUUID(), mentioned_member_ids: [b2], private_memory: true,
+    })
+    await until(() => f.calls.length > before)
+    settle(f, before, { memberId: b2, note: { message_id: message.message_id, scope: 'social', text: m.text } })
+    await waitReady(f)
+  }
+
+  const merged = new Map()
+  for (const list of [await allItems(f), await allItems(f, a), await allItems(f, b2)]) {
+    for (const item of list) merged.set(item.id, item)
+  }
+  const items = [...merged.values()]
+  const missingText = MEMORIES.filter(m => !items.some(i => i.text === m.text))
+  console.log('已存记忆', items.length, '条（work', items.filter(i => i.scope === 'work').length, '· social', items.filter(i => i.scope === 'social').length, '）；没对上', missingText.length, '条')
+  // 缺的通常是被更正掉的旧版本，属预期
+  const byText = new Map(items.map(i => [i.text, i]))
+  const idsOf = list => list.map(t => byText.get(t)?.id).filter(Boolean)
+  const mine = new Map()
+  for (const list of [await allItems(f), await allItems(f, a)]) for (const item of list) mine.set(item.id, item)
+  const newest = [...mine.values()].sort((x, y) => String(y.created_at ?? '').localeCompare(String(x.created_at ?? '')))
+  const recentCards = [
+    ...newest.filter(i => i.scope === 'work').slice(0, 6),
+    ...newest.filter(i => i.scope === 'social').slice(0, 6),
+  ]
+
+  const rows = []
+  for (const q of QUESTIONS) {
+    const before = f.calls.length
+    await f.req('/spaces/lobby/messages', { body: q.ask, client_request_id: randomUUID(), mentioned_member_ids: [a] })
+    await until(() => f.calls.slice(before).some(c => c.b.member_id === a))
+    const call = f.calls.slice(before).find(c => c.b.member_id === a)
+    const cards = call?.input?.memory?.cards ?? []
+    settle(f, before)
+    await waitReady(f)
+
+    const expect = idsOf(MEMORIES.filter(m => q.expect.includes(m.id)).map(m => m.text))
+    const forbid = idsOf(MEMORIES.filter(m => q.forbid.includes(m.id)).map(m => m.text))
+    const pick = strategy => (strategy === 'none' ? [] : strategy === 'recent' ? recentCards : cards)
+    const measure = strategy => {
+      const got = pick(strategy)
+      const gotIds = new Set(got.map(c => c.id))
+      return {
+        hit: expect.filter(id => gotIds.has(id)).length,
+        expect: expect.length,
+        spill: got.filter(c => !expect.includes(c.id) && !forbid.includes(c.id)).length,
+        bad: got.filter(c => forbid.includes(c.id)).length,
+        bytes: Buffer.byteLength(JSON.stringify(got)),
+        cards: got.length,
+      }
+    }
+    rows.push({ q, none: measure('none'), recent: measure('recent'), core: measure('core') })
+  }
+  await f.close()
+
+  const sum = (strategy, field) => rows.reduce((n, r) => n + r[strategy][field], 0)
+  const byType = {}
+  for (const r of rows) {
+    const t = (byType[r.q.type] ??= { n: 0, coreHit: 0, coreExpect: 0, coreSpill: 0, coreBad: 0, recentSpill: 0, noneSpill: 0 })
+    t.n += 1
+    t.coreHit += r.core.hit
+    t.coreExpect += r.core.expect
+    t.coreSpill += r.core.spill
+    t.coreBad += r.core.bad
+    t.recentSpill += r.recent.spill
+    t.noneSpill += r.none.spill
+  }
+  const report = {
+    at: new Date().toISOString(),
+    dataset: { memories: MEMORIES.length, questions: QUESTIONS.length, members: 2 },
+    totals: Object.fromEntries(['none', 'recent', 'core'].map(name => [name, {
+      hit: sum(name, 'hit'), expect: sum(name, 'expect'), spill: sum(name, 'spill'),
+      bad: sum(name, 'bad'), bytes: sum(name, 'bytes'),
+    }])),
+    byType,
+    rows: rows.map(r => ({
+      id: r.q.id, type: r.q.type, ask: r.q.ask, expect: r.core.expect,
+      coreHit: r.core.hit, coreSpill: r.core.spill, coreBad: r.core.bad,
+      coreBytes: r.core.bytes, coreCards: r.core.cards,
+    })),
+  }
+
+  const pct = (x, y) => (y ? Math.round((x / y) * 1000) / 10 : 0)
+  console.log(`题 ${QUESTIONS.length} 道 · 记忆 ${MEMORIES.length} 条`)
+  for (const name of ['none', 'recent', 'core']) {
+    const t = report.totals[name]
+    console.log(`${name.padEnd(6)} 命中 ${t.hit}/${t.expect}（${pct(t.hit, t.expect)}%）· 混入 ${t.spill} · 越权 ${t.bad} · 字节 ${t.bytes}`)
+  }
+  for (const [type, t] of Object.entries(byType)) {
+    console.log(`  ${type.padEnd(11)} n=${String(t.n).padEnd(3)} 命中 ${t.coreHit}/${t.coreExpect}（${pct(t.coreHit, t.coreExpect)}%）· 混入 ${t.coreSpill} · 越权 ${t.coreBad}`)
+  }
+  const idx = process.argv.indexOf('--json')
+  if (idx > 0 && process.argv[idx + 1]) {
+    writeFileSync(process.argv[idx + 1], JSON.stringify(report, null, 2))
+    console.log('JSON →', process.argv[idx + 1])
+  }
+}
+
+main().catch(error => { console.error(error); process.exitCode = 1 })
