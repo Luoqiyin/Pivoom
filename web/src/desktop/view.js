@@ -334,8 +334,8 @@ export function memoryText(item, { nameOf, place }) {
 export function directMemorySyncText(items) {
   if (!Array.isArray(items) || !items.length) return ''
   if (items.length === 1) {
-    const raw = String(items[0].text || '').replace(/\s+/g, ' ').trim()
-    const excerpt = raw.length > 24 ? raw.slice(0, 24) + '…' : raw
+    const chars = Array.from(String(items[0].text || '').replace(/\s+/g, ' ').trim())
+    const excerpt = chars.length > 24 ? chars.slice(0, 24).join('') + '…' : chars.join('')
     return excerpt ? `已同步 1 条工作要点（“${excerpt}”）` : '已同步 1 条工作要点'
   }
   return `已同步 ${items.length} 条工作要点`

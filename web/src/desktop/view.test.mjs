@@ -278,3 +278,9 @@ test('queued messages can be withdrawn only before any member starts processing'
   assert.equal(canWithdrawMessage({ ...mine, deliveries: [] }, 'me'), false)
   assert.match(errorText('already_started'), /已经开始处理/)
 })
+
+test('directMemorySyncText truncates by Unicode code points without splitting emoji surrogate pairs', () => {
+  const line = directMemorySyncText([{ text: '01234567890123456789012🎉后续内容' }])
+  assert.equal(line, '已同步 1 条工作要点（“01234567890123456789012🎉…”）')
+  assert.equal(directMemorySyncText([{ text: 'a' }, { text: 'b' }]), '已同步 2 条工作要点')
+})
