@@ -339,19 +339,40 @@ const core = {
     for (const [group, fields] of Object.entries(change)) for (const [key, value] of Object.entries(fields)) if (key !== 'members') settings[group][key] = value === null ? defaults[group][key] : value
     return ok({ settings, defaults })
   },
-  listPlatforms: async () => ok({ platforms: [
-    { platform: 'codex', name: 'Codex', installed: true, connected: true, can_chat: true, can_act: false, sessions: [], problem: null },
-    { platform: 'other', name: '另一个助手', installed: true, connected: false, can_chat: false, can_act: false, sessions: [], problem: null },
-    { platform: 'later', name: '以后的平台', installed: true, connected: false, can_chat: false, can_act: false, sessions: [], problem: 'unsupported_platform' },
-    { platform: 'missing', name: '没装的平台', installed: false, connected: false, can_chat: false, can_act: false, sessions: [], problem: 'not_installed' },
-  ] }),
-  connectMember: async ({ member_id }) => {
-    await new Promise((resolve) => setTimeout(resolve, 1200))
-    const who = member_id && find(members, 'member_id', member_id)
-    if (!who) return fail('roundtrip_failed')
-    Object.assign(who, { state: 'ready', reason: null, tier: 'limited', binding: { title: '枢间专用会话', exclusive: true, expires_at: ago(-365 * 1440) } })
-    changed()
-    return ok({ member_id })
+  listPlatforms: async () => {
+    const hasCodex = members.some((m) => m.platform === 'Codex' && m.binding)
+    const hasOther = members.some((m) => m.platform === 'Claude 桌面版' && m.binding)
+    return ok({ platforms: [
+      { platform: 'codex', name: 'Codex', installed: true, connected: hasCodex, can_chat: hasCodex, can_act: false, sessions: [], problem: null },
+      { platform: 'claude', name: 'Claude 桌面版', installed: true, connected: hasOther, can_chat: hasOther, can_act: false, sessions: [], problem: null },
+      { platform: 'later', name: '以后的平台', installed: true, connected: false, can_chat: false, can_act: false, sessions: [], problem: 'unsupported_platform' },
+      { platform: 'missing', name: '没装的平台', installed: false, connected: false, can_chat: false, can_act: false, sessions: [], problem: 'not_installed' },
+    ] })
+  },
+  connectMember: async ({ platform, member_id }) => {
+    await new Promise((resolve) => setTimeout(resolve, 600))
+    const existing = member_id && find(members, 'member_id', member_id)
+    if (existing) {
+      Object.assign(existing, { state: 'ready', reason: null, tier: 'limited', binding: { title: '枢间专用会话', exclusive: true, expires_at: ago(-365 * 1440) } })
+      changed()
+      return ok({ member_id: existing.member_id })
+    }
+    const meta = platform === 'claude'
+      ? { id: 'mem_claude', name: 'Claude', label: 'Claude 桌面版' }
+      : platform === 'codex'
+        ? { id: 'mem_gpt', name: 'GPT', label: 'Codex' }
+        : null
+    if (!meta) return fail('roundtrip_failed')
+    let created = find(members, 'member_id', meta.id)
+    if (!created) {
+      created = member(meta.id, meta.name, meta.label, { tier: 'limited', quota: [{ window: 'fiveHours', used_percent: 5, observed_at: ago(0) }] })
+      members.push(created)
+    } else {
+      Object.assign(created, { state: 'ready', reason: null, tier: 'limited', binding: { title: '枢间专用会话', exclusive: true, expires_at: ago(-365 * 1440) } })
+    }
+    if (!spaces[0].member_ids.includes(created.member_id)) spaces[0].member_ids.push(created.member_id)
+    changed('lobby')
+    return ok({ member_id: created.member_id })
   },
   renewMember: async ({ member_id }) => { find(members, 'member_id', member_id).binding.expires_at = ago(-365 * 1440); changed(); return ok() },
   disconnectMember: async ({ member_id }) => {
@@ -377,7 +398,7 @@ const demo = {
   link: (status) => { state = { status }; tell('state', state) },
   arrive: (space_id, count) => { for (let i = 0; i < count; i += 1) messages.push(say(space_id, 'mem_claude', `第 ${demo.count += 1} 条，示例内容。`, 0)); changed(space_id) },
   ask: () => { inbox.push({ item_id: next('i'), kind: 'decision', reason: 'connection_lost', space_id: 'lobby', member_id: 'mem_gpt', attempt_id: null, message_id: messages[0].message_id, created_at: ago(0) }); changed() },
-  askHere: (space_id) => { inbox.push({ item_id: next('i'), kind: 'approval', reason: 'permission_requested', space_id, member_id: 'mem_gpt', attempt_id: next('x'), message_id: null, created_at: ago(0) }); tell('waiting', waiting()); changed() },
+  askHere: (space_id, member_id = members[0]?.member_id || 'mem_gpt') => { inbox.push({ item_id: next('i'), kind: 'approval', reason: 'permission_requested', space_id, member_id, attempt_id: next('x'), message_id: null, created_at: ago(0) }); tell('waiting', waiting()); changed() },
   askSession: (space_id, can_allow = true) => { const id = next('q'); inbox.push({ item_id: id, request_id: id, kind: 'session_access', space_id, member_id: 'mem_gpt', message_id: null, reason: '照片改名的脚本在里面，接着改比重写快', key: 's4', platform: 'codex', title: '给照片改名的小工具', cwd: 'D:\\示例\\照片', revision: 1, limits: ['platform_requests_only'], can_allow, created_at: ago(0) }); changed() },
   done: (id) => { inbox = inbox.filter((item) => item.item_id !== id); changed() },
   failNext: () => { failNext = true },

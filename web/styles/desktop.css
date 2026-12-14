@@ -444,3 +444,14 @@ li.is-lifted .desk-item::before, .desk-group.is-lifted::before { background: var
 
 /* Whom a member turned to, beside its name. */
 .desk-to { color: var(--ink-muted); font-size: .8125rem; font-weight: 400; }
+/* ---- First-run onboarding & connect ---- */
+.desk-empty__title { margin: 0 0 6px; font-size: 17px; font-weight: 600; color: var(--ink-primary); }
+.desk-empty__sub { margin: 0 0 14px; font-size: 13.5px; line-height: 1.7; color: var(--ink-secondary); }
+.desk-starters { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 520px; margin: 4px auto 0; }
+.desk-starter { padding: 7px 13px; border: 1px solid var(--border-hairline); border-radius: var(--radius-pill); background: var(--bg-surface); color: var(--ink-primary); font: inherit; font-size: 13px; cursor: pointer; }
+.desk-starter:hover { border-color: var(--border-strong); background: var(--bg-elevated); }
+.desk-connect-intro { padding: 10px 14px; border: 1px solid var(--border-hairline); border-radius: var(--radius-md); background: var(--bg-surface); font-size: 13px; line-height: 1.65; color: var(--ink-secondary); }
+.desk-connect-none { margin-bottom: 12px; }
+.desk-connect-none p { margin: 0 0 4px; }
+.desk-card--joining { border-color: var(--accent-dsh); background: var(--bg-elevated); }
+.desk-joining-note { margin: 6px 0 0; font-size: 13px; line-height: 1.6; color: var(--accent-dsh); }

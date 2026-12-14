@@ -372,6 +372,36 @@ export function inboxItems(items, nameOf, asks = []) {
 const FOUND = { not_installed: '这台电脑上没找到', discovery_failed: '装了，但没能打开', unsupported_platform: '还不能接入' }
 export const platformState = (entry) => (entry.connected ? '已接入' : FOUND[entry.problem] || (entry.installed ? '已安装，还没接入' : '这台电脑上没找到'))
 
+// Actionable next-step guidance for platforms that cannot be connected immediately.
+export function platformHelp(entry) {
+  if (!entry || entry.connected) return ''
+  if (entry.problem === 'discovery_failed') return '先打开这个软件确认已登录并能正常对话，再点下方「再找一遍」。'
+  if (entry.problem === 'unsupported_platform') return '当前版本暂未开放接入。'
+  if (entry.problem === 'not_installed' || !entry.installed) return '装好并登录后，点下方「再找一遍」重新检测。'
+  return ''
+}
+
+// Put ready-to-connect platforms first so first-time users immediately see what they can add.
+export function sortPlatforms(list = []) {
+  const rank = (entry) => {
+    if (entry.installed && !entry.problem && !entry.connected) return 0
+    if (entry.connected) return 1
+    if (entry.installed && entry.problem && entry.problem !== 'unsupported_platform') return 2
+    if (!entry.installed || entry.problem === 'not_installed') return 3
+    return 4
+  }
+  return [...list].sort((a, b) => rank(a) - rank(b))
+}
+
+// Lightweight non-coding starter prompts for a brand-new lobby right after connecting the first member.
+export function starterPrompts() {
+  return [
+    '打声招呼，先认识一下',
+    '帮我把今天要做的三件事排个先后',
+    '介绍一下你平时能帮我做什么',
+  ]
+}
+
 // Who opened a room, in words.
 export const madeBy = (space, human, nameOf) => (space.created_by === human ? '你开的' : `${nameOf(space.created_by)} 开的`)
 
