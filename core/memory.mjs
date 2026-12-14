@@ -274,12 +274,16 @@ export class Memory {
     const matches=[...hits.values()].sort((left,right)=>right.score-left.score).map(hit=>hit.item)
     const recent=['work','social'].map(scope=>this.find({scope,limit:6},member).items)
     for (let i=0;i<6;i++) for (const list of recent) if (list[i]) matches.push(list[i])
+    // 第 10 条：老大改过或定下的排最前，单独留一份额度，别被杂事挤掉
+    const pinned=this.find({scope:'work',state:'active'},member).items.filter(item=>item.authority==='user')
+    matches.unshift(...pinned)
     const cards=[],refs={}
     let budget=first?2000:900
     for (const item of matches) {
       if (refs[item.id]) continue
       const {id,revision,member_id,authority,scope,text}=item
-      const card={id,revision,member_id,authority,scope,text,
+      // 第 9 条：卡上带记录日期，到天就够，成员分得清上周和今天
+      const card={id,revision,member_id,authority,scope,text,noted_at:String(item.created_at??'').slice(0,10),
         knowledge:member_id===member?item.knowledge:'heard',...(item.from_direct?{from_direct:true}:{})}
       // Only the same audience may receive an original, never through a shared index.
       if (item.source?.space_id===b.space_id && member_id===member && authority!=='user') {
@@ -341,6 +345,13 @@ export class Memory {
           (!work && this.db.prepare('SELECT revision,state FROM social.cards WHERE id=?').get(id))
         return !parent||parent.state!=='active'||refs[id]!==parent.revision
       })) continue
+      // 第 8 条：工作库里已有去掉空白标点后相同的有效条目，就不再新建
+      const flat=value=>String(value??'').replace(/[\s\p{P}\p{S}]/gu,'').toLowerCase()
+      if (alias==='work') {
+        const same=this.db.prepare("SELECT id,text FROM work.cards WHERE state='active'").all()
+          .find(card=>flat(card.text)===flat(text))
+        if (same) continue
+      }
       const id=this.key([turn.attempt_id,i])
       if (this.locked(['deleted',id]) || this.db.prepare('SELECT 1 FROM work.cards WHERE id=? UNION SELECT 1 FROM social.cards WHERE id=?').get(id,id)) continue
       const at=now()
