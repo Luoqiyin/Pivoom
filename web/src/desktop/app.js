@@ -15,6 +15,7 @@ import { copyText, renderMarkdown, restoreMarkdownScroll, stripMarkdown } from '
 import { closeLightbox, createAttachments } from './attach.js'
 import { closeMenu, openMenu, shouldSkipContextMenu } from './menu.js'
 import { buildSnippet, hasDraft, NavStack, ScrollMemory } from './nav-state.js'
+import { createQuickJump } from './quick-jump.js'
 import { createVoice } from './voice.js'
 import { UNSURE, besideText, canReconnect, canWithdrawMessage, coreText, deliveryRows, errorText, inboxItems, memberProblem, memberState, pausedAttempt, routeText, timeText } from './view.js'
 
@@ -105,6 +106,7 @@ const drafts = () => draftsOf(ui.space)
 let dragHint = ''
 let attachments = null
 let voice = null
+let quickJump = null
 const spaceHasDraft = (id) => !(ui.view === 'space' && id === ui.space) && hasDraft(draftsOf(id).load(), attachments?.count(id) || 0)
 
 function captureScroll() {
@@ -287,6 +289,7 @@ export function openSpace(id, { fromHistory = false, fromInbox = false } = {}) {
   const sameSaved = !switching && ui.view !== 'space' && ui.loaded && !spaceOf(id)?.unread && !unread().length ? scrollMemory.get(id) : null
   if (sameSaved && loaded(sameSaved.id)) restoreSpot = sameSaved
   Object.assign(ui, { view: 'space', space: id, follow: !sameSaved, hint: '', fromInbox: Boolean(fromInbox) })
+  quickJump?.recordVisit(id)
   closeNav()
   readDraft()
   render()
@@ -896,7 +899,8 @@ function renderNav() {
   badges = new Set(marked.keys())
   const strip = item({ label: rail ? '展开目录' : '收起目录', lead: mark(el('span', { className: 'desk-side' })), key: 'rail', onclick: () => setRail(!rail) })
   strip.classList.add('desk-fold-nav')
-  swap($('nav-foot'), [el('ul', { className: 'desk-list' }, has('getSettings') ? item({ label: '设置', lead: mark('⚙'), key: 'settings', onclick: () => setDialog(true) }) : null, strip)])
+  const qjBtn = item({ label: '快跳', state: 'Ctrl+K', lead: mark('⌘'), key: 'quickjump', onclick: () => quickJump?.open(document.activeElement) })
+  swap($('nav-foot'), [el('ul', { className: 'desk-list' }, qjBtn, has('getSettings') ? item({ label: '设置', lead: mark('⚙'), key: 'settings', onclick: () => setDialog(true) }) : null, strip)])
   const words = ui.loaded && ui.core.status === 'connecting' ? '正在重新连上本机核心…' : coreText(ui.core)
   if ($('core-text').textContent !== words) $('core-text').textContent = words
   $('core-status').dataset.state = ui.core.status
@@ -1422,11 +1426,32 @@ voice = createVoice({
   onChange: () => renderComposer(),
   getVoice: () => window.desktop?.voice,
 })
+quickJump = createQuickJump({
+  core,
+  has,
+  getUi: () => ui,
+  nameOf,
+  spaceOf,
+  titleOf,
+  getDraftIds: () => new Set(ui.spaces.filter((s) => spaceHasDraft(s.space_id)).map((s) => s.space_id)),
+  onOpenSpace: (id) => openSpace(id),
+  onOpenView: (view) => {
+    if (view === 'newRoom') ui.source = null
+    if (view === 'connect') ui.rejoin = null
+    openView(view)
+  },
+  onOpenMessage: (spaceId, messageId) => openMessage(spaceId, messageId),
+  onOpenDirect: (memberId) => openDirect(memberId),
+  onOpenSettings: () => setDialog(true),
+  onToggleRail: () => setRail(!rail),
+  isRail: () => rail,
+})
+quickJump.recordVisit(ui.space)
 $('btn-plus').addEventListener('click', openPlusMenu)
 $('btn-voice').addEventListener('click', () => voice.start())
 $('input').addEventListener('paste', (event) => attachments.handlePaste(event))
 attachments.bindDrop($('stage'), document.querySelector('.composer-box'))
-registerPopupCloser(() => closeLightbox() || closeMenu(true) || voice.cancel())
+registerPopupCloser(() => quickJump.close(true) || closeLightbox() || closeMenu(true) || voice.cancel())
 function focusSearch() {
   if (dialog || $('filter').classList.contains('hidden')) return
   if (rail && !phone.matches) setRail(false)
@@ -1447,7 +1472,14 @@ document.addEventListener('keydown', (event) => {
   const ctrl = event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey
   const key = event.key.toLowerCase()
   if (ctrl && key === 'b') { event.preventDefault(); return dialog ? undefined : setRail(!rail) }
-  if (ctrl && (key === 'k' || key === 'f')) { event.preventDefault(); return focusSearch() }
+  if (ctrl && key === 'k') {
+    event.preventDefault()
+    if (dialog) return
+    if (quickJump.isOpen()) quickJump.close(true)
+    else quickJump.open(document.activeElement)
+    return
+  }
+  if (ctrl && key === 'f') { event.preventDefault(); return focusSearch() }
   if (ctrl && event.key === ',') { if (has('getSettings')) { event.preventDefault(); setDialog(!dialog) } return }
   if (event.altKey && !event.ctrlKey && !event.shiftKey && !event.metaKey && event.key === 'ArrowLeft') {
     if (dialog) return
