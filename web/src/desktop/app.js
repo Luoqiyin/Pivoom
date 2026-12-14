@@ -18,6 +18,7 @@ import { buildSnippet, hasDraft, NavStack, ScrollMemory } from './nav-state.js'
 import { createVoice } from './voice.js'
 import { UNSURE, besideText, canReconnect, canWithdrawMessage, coreText, deliveryRows, directMemorySyncText, errorText, inboxItems, memberProblem, memberState, pausedAttempt, routeText, starterPrompts, timeText, turnedTo } from './view.js'
 import { focusMemory } from './memory.js'
+import { deliveryCreditLine, workProgressLine } from './workbench-model.js'
 
 const core = window.desktop.core
 const ALL = { member_id: '*', display_name: '所有人' }
@@ -32,7 +33,7 @@ export const ui = {
   // older: where the next page further up starts; null when the first message is here.
   spaces: [], roster: [], members: [], messages: [], older: null, attempts: [], inbox: [],
   space: 'lobby', view: 'space', panel: null, loaded: false,
-  waiting: [], hint: '', replyTo: null, amends: {}, answers: {}, follow: true, filter: '', open: unfolded(), source: null, rejoin: null, returnTo: null, directShared: new Map(), privateNext: {},
+  waiting: [], hint: '', replyTo: null, amends: {}, answers: {}, follow: true, filter: '', open: unfolded(), source: null, rejoin: null, returnTo: null, directShared: new Map(), privateNext: {}, works: [],
 }
 const outbox = new Outbox(window.localStorage)
 const order = new Order(window.localStorage)
@@ -120,9 +121,10 @@ function captureScroll() {
 export async function load() {
   const mine = ++generation
   const space = ui.space
-  const [list, snapshot, native, lobby, waiting, inbox, workMemories] = await Promise.all([
+  const [list, snapshot, native, lobby, waiting, inbox, workMemories, wb] = await Promise.all([
     core.listSpaces(), core.snapshot({ space_id: space }), core.native({ space_id: space }), space === 'lobby' ? null : core.native({ space_id: 'lobby' }), core.getWaiting(), core.listInbox(),
     has('listMemories') && spaceOf(space)?.kind === 'direct' ? core.listMemories({ scope: 'work', state: 'active', limit: 100 }) : null,
+    has('getWorkbench') ? core.getWorkbench() : null,
   ])
   // A newer load or a switch of space has already taken over.
   if (mine !== generation) return
@@ -188,6 +190,7 @@ export async function load() {
     })
   }
   ui.directShared = shared
+  if (wb?.ok) ui.works = wb.data.works || []
   render()
   views[ui.view]?.refresh?.()
   quiet = false
@@ -221,7 +224,7 @@ async function reach(id, draw, pages = PAGES) {
 
 export function openMessage(spaceId, id, options = {}) {
   if (ui.space === spaceId && ui.view === 'space') {
-    if (options.fromInbox || options.fromMemory) { ui.returnTo = options.fromMemory ? 'memory' : 'inbox'; renderTop() }
+    if (options.fromInbox || options.fromMemory || options.fromWorkbench) { ui.returnTo = cameFrom(options); renderTop() }
     return jump(id)
   }
   target = id
@@ -287,14 +290,15 @@ function tally() {
 }
 
 // Pages one comes back to after following something on them.
-const PAGES_BACK = new Set(['inbox', 'memory'])
+const PAGES_BACK = new Set(['inbox', 'memory', 'workbench'])
 function currentLocation() {
   if (PAGES_BACK.has(ui.view)) return { kind: ui.view }
   if (ui.view === 'space') return { kind: 'space', spaceId: ui.space }
   return null
 }
 
-export function openSpace(id, { fromHistory = false, fromInbox = false, fromMemory = false } = {}) {
+const cameFrom = ({ fromInbox, fromMemory, fromWorkbench }) => (fromMemory ? 'memory' : fromWorkbench ? 'workbench' : fromInbox ? 'inbox' : null)
+export function openSpace(id, { fromHistory = false, fromInbox = false, fromMemory = false, fromWorkbench = false } = {}) {
   if (voice?.active()) voice.cancel()
   captureScroll()
   saveDraft()
@@ -313,7 +317,7 @@ export function openSpace(id, { fromHistory = false, fromInbox = false, fromMemo
   if (switching || ui.view !== 'space') { away = true; landing = line = null }
   const sameSaved = !switching && ui.view !== 'space' && ui.loaded && !spaceOf(id)?.unread && !unread().length ? scrollMemory.get(id) : null
   if (sameSaved && loaded(sameSaved.id)) restoreSpot = sameSaved
-  const returnTo = fromMemory ? 'memory' : fromInbox ? 'inbox' : null
+  const returnTo = cameFrom({ fromInbox, fromMemory, fromWorkbench })
   Object.assign(ui, { view: 'space', space: id, follow: !sameSaved, hint: '', returnTo })
   closeNav()
   readDraft()
@@ -916,6 +920,7 @@ function renderNav() {
     el('ul', { className: 'desk-list' },
       item({ main: true, label: '待我处理', lead: mark('!'), badge: ui.inbox.length, current: ui.view === 'inbox', key: 'inbox', onclick: () => openView('inbox') }),
       ui.spaces.filter((space) => space.kind === 'lobby').map((space) => spaceItem(space, mark('#'))),
+      has('getWorkbench') ? item({ main: true, label: '工作台', lead: mark('⊞'), current: ui.view === 'workbench', key: 'workbench', onclick: () => openView('workbench') }) : null,
       has('listMemories') ? item({ main: true, label: '记忆', lead: mark('※'), current: ui.view === 'memory', key: 'memory', onclick: () => openView('memory') }) : null),
     ...placed.map(([name, nodes, entries]) => group(name, nodes, entries)),
     !known && ui.link !== 'ready' ? el('p', { className: 'desk-note' }, '连上后会列出房间和成员。') : null,
@@ -1021,6 +1026,7 @@ function renderTop() {
   if (showBack) {
     back.textContent = ui.returnTo === 'memory'
       ? '← 返回记忆'
+      : ui.returnTo === 'workbench' ? '← 返回工作台'
       : ui.inbox.length ? `← 待我处理 · 剩 ${ui.inbox.length} 项` : '← 待我处理（已清完）'
     back.setAttribute('aria-label', back.textContent)
   }
@@ -1123,6 +1129,9 @@ function messageRow(message) {
   const further = message.reply_to_message_id && ui.older && !loaded(message.reply_to_message_id)
   const opened = (message.room_ids || []).map((id) => spaceOf(id)).filter(Boolean)
   const synced = spaceOf()?.kind === 'direct' ? (ui.directShared.get(message.message_id) || []) : []
+  const linkedWork = ui.works.find((work) => work.origin?.space_id === ui.space && work.origin?.message_id === message.message_id)
+  const progressStrip = linkedWork ? workProgressLine(linkedWork, nameOf) : null
+  const credit = message.collaboration ? deliveryCreditLine(message.collaboration, nameOf) : null
   const author = memberOf(message.author_id) || { member_id: message.author_id, display_name: message.author_name || '成员' }
   const since = flash?.id === message.message_id ? performance.now() - flash.at : Infinity
   const lit = since < MOTION.duration.highlight
@@ -1150,6 +1159,11 @@ function messageRow(message) {
       el('span', {}, directMemorySyncText(synced)),
       button('查看', () => focusMemory(synced[0]), 'desk-link', { data: { key: 'ms:' + message.message_id } }),
       has('changeMemory') ? button('撤回共享', () => withdrawDirectShared(synced), 'desk-link', { data: { key: 'mw:' + message.message_id } }) : null) : null,
+    progressStrip ? el('div', { className: 'desk-attempt desk-coop-line' + (progressStrip.warn ? ' desk-attempt--warn' : '') },
+      el('span', {}, progressStrip.text),
+      progressStrip.roomId && progressStrip.roomId !== ui.space ? button('进房间看过程', () => openSpace(progressStrip.roomId), 'desk-link', { data: { key: 'cr:' + message.message_id } }) : null,
+      has('getWorkbench') ? button('看工作台', () => openView('workbench'), 'desk-link', { data: { key: 'cw:' + message.message_id } }) : null) : null,
+    credit ? el('div', { className: 'desk-attempt desk-credit desk-credit--' + credit.kind }, el('span', {}, credit.text)) : null,
     opened.length ? el('div', { className: 'desk-attempt' }, el('span', {}, '从这里开了房间'), opened.map((room) => button(titleOf(room), () => openSpace(room.space_id), 'desk-link', { data: { key: `o:${message.message_id}:${room.space_id}` } }))) : null,
     el('div', { className: 'desk-tools' },
       String(message.body || '').trim() ? button('复制', () => copyMessage(message.body), 'desk-link', { data: { key: 'c:' + message.message_id } }) : null,
@@ -1446,7 +1460,7 @@ function closePanel() {
 
 $('btn-send').addEventListener('click', send)
 $('jump').addEventListener('click', leap)
-$('back-inbox').addEventListener('click', () => openView(ui.returnTo === 'memory' ? 'memory' : 'inbox'))
+$('back-inbox').addEventListener('click', () => openView(ui.returnTo || 'inbox'))
 $('btn-private').addEventListener('click', () => {
   if (spaceOf()?.kind !== 'direct' || !canPrivateMemory()) return
   ui.privateNext[ui.space] = !ui.privateNext[ui.space]
