@@ -16,7 +16,8 @@ import { closeLightbox, createAttachments } from './attach.js'
 import { closeMenu, openMenu, shouldSkipContextMenu } from './menu.js'
 import { buildSnippet, hasDraft, NavStack, ScrollMemory } from './nav-state.js'
 import { createVoice } from './voice.js'
-import { UNSURE, besideText, canReconnect, canWithdrawMessage, coreText, deliveryRows, errorText, inboxItems, memberProblem, memberState, pausedAttempt, routeText, timeText, turnedTo } from './view.js'
+import { UNSURE, besideText, canReconnect, canWithdrawMessage, coreText, deliveryRows, directMemorySyncText, errorText, inboxItems, memberProblem, memberState, pausedAttempt, routeText, timeText, turnedTo } from './view.js'
+import { focusMemory } from './memory.js'
 
 const core = window.desktop.core
 const ALL = { member_id: '*', display_name: '所有人' }
@@ -31,7 +32,7 @@ export const ui = {
   // older: where the next page further up starts; null when the first message is here.
   spaces: [], roster: [], members: [], messages: [], older: null, attempts: [], inbox: [],
   space: 'lobby', view: 'space', panel: null, loaded: false,
-  waiting: [], hint: '', replyTo: null, amends: {}, answers: {}, follow: true, filter: '', open: unfolded(), source: null, rejoin: null, fromInbox: false,
+  waiting: [], hint: '', replyTo: null, amends: {}, answers: {}, follow: true, filter: '', open: unfolded(), source: null, rejoin: null, returnTo: null, directShared: new Map(), privateNext: {},
 }
 const outbox = new Outbox(window.localStorage)
 const order = new Order(window.localStorage)
@@ -50,6 +51,7 @@ const overlay = matchMedia('(max-width: 1179px)')
 const phone = matchMedia('(max-width: 720px)')
 
 export const has = (name) => typeof core[name] === 'function'
+const canPrivateMemory = () => Boolean(window.desktop?.privateMemory)
 export const spaceOf = (id = ui.space) => ui.spaces.find((entry) => entry.space_id === id)
 // As the member is here; someone who is not here, as in the lobby.
 export const memberOf = (id) => ui.members.find((entry) => entry.member_id === id) || ui.roster.find((entry) => entry.member_id === id)
@@ -118,8 +120,9 @@ function captureScroll() {
 export async function load() {
   const mine = ++generation
   const space = ui.space
-  const [list, snapshot, native, lobby, waiting, inbox] = await Promise.all([
+  const [list, snapshot, native, lobby, waiting, inbox, workMemories] = await Promise.all([
     core.listSpaces(), core.snapshot({ space_id: space }), core.native({ space_id: space }), space === 'lobby' ? null : core.native({ space_id: 'lobby' }), core.getWaiting(), core.listInbox(),
+    has('listMemories') && spaceOf(space)?.kind === 'direct' ? core.listMemories({ scope: 'work', state: 'active', limit: 100 }) : null,
   ])
   // A newer load or a switch of space has already taken over.
   if (mine !== generation) return
@@ -161,6 +164,30 @@ export async function load() {
   attachments.recall(space, () => new Set(outbox.items.flatMap((item) => item.attachment_ids || [])))
   ui.waiting = waiting
   if (inbox.ok) ui.inbox = inboxItems(inbox.data.items, nameOf, ui.waiting)
+  const shared = new Map()
+  if (workMemories?.ok) {
+    for (const item of workMemories.data.items) {
+      if (item.source?.space_id !== space || !item.source.message_id) continue
+      const bucket = shared.get(item.source.message_id) || []
+      bucket.push(item)
+      shared.set(item.source.message_id, bucket)
+    }
+  } else if (has('listMemories') && spaceOf(space)?.kind === 'direct') {
+    // Space metadata may just have arrived on first load; refresh direct-chat memory hints right after.
+    core.listMemories({ scope: 'work', state: 'active', limit: 100 }).then((res) => {
+      if (!res?.ok || ui.space !== space || ui.view !== 'space') return
+      const lateMap = new Map()
+      for (const item of res.data.items) {
+        if (item.source?.space_id !== space || !item.source.message_id) continue
+        const bucket = lateMap.get(item.source.message_id) || []
+        bucket.push(item)
+        lateMap.set(item.source.message_id, bucket)
+      }
+      ui.directShared = lateMap
+      renderStream()
+    })
+  }
+  ui.directShared = shared
   render()
   views[ui.view]?.refresh?.()
   quiet = false
@@ -194,7 +221,7 @@ async function reach(id, draw, pages = PAGES) {
 
 export function openMessage(spaceId, id, options = {}) {
   if (ui.space === spaceId && ui.view === 'space') {
-    if (options.fromInbox) { ui.fromInbox = true; renderTop() }
+    if (options.fromInbox || options.fromMemory) { ui.returnTo = options.fromMemory ? 'memory' : 'inbox'; renderTop() }
     return jump(id)
   }
   target = id
@@ -267,7 +294,7 @@ function currentLocation() {
   return null
 }
 
-export function openSpace(id, { fromHistory = false, fromInbox = false } = {}) {
+export function openSpace(id, { fromHistory = false, fromInbox = false, fromMemory = false } = {}) {
   if (voice?.active()) voice.cancel()
   captureScroll()
   saveDraft()
@@ -280,13 +307,14 @@ export function openSpace(id, { fromHistory = false, fromInbox = false } = {}) {
   if (switching) {
     // Who is there is known already, so a name typed at once still reaches its owner.
     const ids = spaceOf(id)?.member_ids || []
-    Object.assign(ui, { messages: [], older: null, members: ui.roster.filter((member) => ids.includes(member.member_id)), attempts: [], loaded: false, panel: null })
+    Object.assign(ui, { messages: [], older: null, members: ui.roster.filter((member) => ids.includes(member.member_id)), attempts: [], loaded: false, panel: null, directShared: new Map() })
     restoreSpot = null
   }
   if (switching || ui.view !== 'space') { away = true; landing = line = null }
   const sameSaved = !switching && ui.view !== 'space' && ui.loaded && !spaceOf(id)?.unread && !unread().length ? scrollMemory.get(id) : null
   if (sameSaved && loaded(sameSaved.id)) restoreSpot = sameSaved
-  Object.assign(ui, { view: 'space', space: id, follow: !sameSaved, hint: '', fromInbox: Boolean(fromInbox) })
+  const returnTo = fromMemory ? 'memory' : fromInbox ? 'inbox' : null
+  Object.assign(ui, { view: 'space', space: id, follow: !sameSaved, hint: '', returnTo })
   closeNav()
   readDraft()
   render()
@@ -303,7 +331,7 @@ export function openView(view, { fromHistory = false } = {}) {
     if (prev) transientBack = prev
   } else if (PAGES_BACK.has(view)) {
     if (!fromHistory && prev && prev.kind !== view) navStack.push(prev)
-    ui.fromInbox = false
+    ui.returnTo = null
   }
   away = true
   Object.assign(ui, { view, panel: null })
@@ -445,14 +473,17 @@ function send() {
     if (ui.view === 'space' && outbox.items.some((entry) => entry.client_request_id === id)) renderStream()
   }, MOTION.delay.slowVisible)
   const staged = hasAtts ? attachments.consume(ui.space) : { attachment_ids: [], attachments: [] }
+  const privateOnly = spaceOf()?.kind === 'direct' && canPrivateMemory() && Boolean(ui.privateNext[ui.space])
   outbox.add({
     space_id: ui.space,
     client_request_id: id,
     body,
     mentioned_member_ids: mentioned().map((member) => member.member_id),
     reply_to_message_id: ui.replyTo,
+    ...(privateOnly ? { private_memory: true } : {}),
     ...(staged.attachment_ids.length ? { attachment_ids: staged.attachment_ids, attachments: staged.attachments } : {}),
   })
+  if (privateOnly) delete ui.privateNext[ui.space]
   $('input').value = ''
   requestId = null
   Object.assign(ui, { replyTo: null, follow: true })
@@ -982,10 +1013,12 @@ function renderTop() {
   $('space-title').textContent = view ? view.title : direct ? `和 ${space.title} 私聊` : titleOf(space)
   $('space-subtitle').textContent = view ? view.subtitle : direct ? (only ? memberState(only) : '') : [space?.summary, ui.members.length ? `${ui.members.length} 位成员` : ui.loaded ? '还没有成员' : ''].filter(Boolean).join(' · ')
   const back = $('back-inbox')
-  const showBack = !view && ui.fromInbox
+  const showBack = !view && Boolean(ui.returnTo)
   back.classList.toggle('hidden', !showBack)
   if (showBack) {
-    back.textContent = ui.inbox.length ? `← 待我处理 · 剩 ${ui.inbox.length} 项` : '← 待我处理（已清完）'
+    back.textContent = ui.returnTo === 'memory'
+      ? '← 返回记忆'
+      : ui.inbox.length ? `← 待我处理 · 剩 ${ui.inbox.length} 项` : '← 待我处理（已清完）'
     back.setAttribute('aria-label', back.textContent)
   }
   const toggle = $('panel-toggle')
@@ -1064,6 +1097,21 @@ async function jump(messageId) {
 // The same id before and after the core has confirmed the message, so nothing enters twice.
 const rowKey = (message) => (message.author_id === ui.human.member_id && message.client_request_id) || message.message_id
 
+async function withdrawDirectShared(items) {
+  if (!has('changeMemory') || !items?.length) return
+  for (const item of items) {
+    const result = await core.changeMemory({ id: item.id, revision: item.revision, client_request_id: generateClientRequestId(), action: 'withdraw' })
+    if (!result?.ok) {
+      if (result?.error !== 'cancelled') say(errorText(result?.error))
+      await load()
+      return
+    }
+  }
+  const peer = titleOf(spaceOf())
+  say(`已撤回共享，仅留在 ${peer} 的个人记忆里`)
+  await load()
+}
+
 function messageRow(message) {
   const mine = message.author_id === ui.human.member_id
   const at = ui.messages.indexOf(message)
@@ -1071,6 +1119,7 @@ function messageRow(message) {
   const quoted = message.reply_to_message_id && ui.messages.slice(0, mine ? at : at - 1).find((entry) => entry.message_id === message.reply_to_message_id)
   const further = message.reply_to_message_id && ui.older && !loaded(message.reply_to_message_id)
   const opened = (message.room_ids || []).map((id) => spaceOf(id)).filter(Boolean)
+  const synced = spaceOf()?.kind === 'direct' ? (ui.directShared.get(message.message_id) || []) : []
   const author = memberOf(message.author_id) || { member_id: message.author_id, display_name: message.author_name || '成员' }
   const since = flash?.id === message.message_id ? performance.now() - flash.at : Infinity
   const lit = since < MOTION.duration.highlight
@@ -1087,13 +1136,17 @@ function messageRow(message) {
     el('div', { className: 'msg-card ' + (mine ? 'msg-card--human' : 'msg-card--agent') + (lit ? ' desk-flash' : ''), style: lit ? `--since: ${-Math.round(since)}ms` : null, oncontextmenu: (event) => openMessageMenu(message, event) },
       el('div', { className: 'msg-header' },
         el('span', { className: 'msg-author' }, mine ? null : avatar(author), el('span', { className: 'author-name' }, mine ? ui.human.display_name : author.display_name), to ? el('span', { className: 'desk-to' }, to) : null),
-        el('span', { className: 'msg-meta-right' }, timeText(message.created_at))),
+        el('span', { className: 'msg-meta-right' }, message.private_memory ? el('span', { className: 'desk-msg-private' }, '只告诉对方') : null, timeText(message.created_at))),
       quoted ? el('button', { type: 'button', className: 'msg-quote', data: { key: 'q:' + message.message_id }, onclick: () => jump(quoted.message_id) }, el('span', { className: 'msg-quote__author' }, nameOf(quoted.author_id)), el('span', { className: 'msg-quote__text' }, stripMarkdown(quoted.body))) : null,
       further ? el('button', { type: 'button', className: 'msg-quote', data: { key: 'q:' + message.message_id }, onclick: () => jump(message.reply_to_message_id) }, el('span', { className: 'msg-quote__text' }, '引用了更早的一条，点这里去看')) : null,
       String(message.body || '').trim() ? renderMarkdown(message.body, { id: message.message_id, mentions: mentionNames(message), el, onCopy: (ok) => say(ok ? '已复制' : '没复制上，请选中文字后再复制'), onRedraw: renderStream }) : null,
       attachments?.renderMessageAttachments(ui.space, message.attachments),
       message.ask ? questionCard(message, { jump, sending: outbox.items.some((entry) => !entry.error && entry.reply_to_message_id === message.message_id) }) : null),
     statusNodes,
+    synced.length ? el('div', { className: 'desk-attempt desk-mem-sync' },
+      el('span', {}, directMemorySyncText(synced)),
+      button('查看', () => focusMemory(synced[0]), 'desk-link', { data: { key: 'ms:' + message.message_id } }),
+      has('changeMemory') ? button('撤回共享', () => withdrawDirectShared(synced), 'desk-link', { data: { key: 'mw:' + message.message_id } }) : null) : null,
     opened.length ? el('div', { className: 'desk-attempt' }, el('span', {}, '从这里开了房间'), opened.map((room) => button(titleOf(room), () => openSpace(room.space_id), 'desk-link', { data: { key: `o:${message.message_id}:${room.space_id}` } }))) : null,
     el('div', { className: 'desk-tools' },
       String(message.body || '').trim() ? button('复制', () => copyMessage(message.body), 'desk-link', { data: { key: 'c:' + message.message_id } }) : null,
@@ -1235,7 +1288,14 @@ function renderComposer() {
   const called = mentioned()
   const here = called.filter((member) => !member.outside)
   const away = here.filter((member) => member.state === 'unavailable')
-  $('hint').textContent = dragHint || routeText(space, ui.members.filter((member) => member.state !== 'unavailable'), here.filter((member) => member.state !== 'unavailable'), { away, outside: called.filter((member) => member.outside), quoted: quoted && memberOf(quoted.author_id), files: attachments?.count(ui.space) ? { images: attachments.images(ui.space) } : null })
+  const showPrivate = space?.kind === 'direct' && has('listMemories') && canPrivateMemory()
+  const privateOnly = showPrivate && Boolean(ui.privateNext[ui.space])
+  const privBtn = $('btn-private')
+  privBtn.classList.toggle('hidden', !showPrivate)
+  privBtn.classList.toggle('is-on', privateOnly)
+  privBtn.setAttribute('aria-pressed', String(privateOnly))
+  privBtn.disabled = closed || recording
+  $('hint').textContent = dragHint || routeText(space, ui.members.filter((member) => member.state !== 'unavailable'), here.filter((member) => member.state !== 'unavailable'), { away, outside: called.filter((member) => member.outside), quoted: quoted && memberOf(quoted.author_id), files: attachments?.count(ui.space) ? { images: attachments.images(ui.space) } : null, privateOnly })
   $('input').disabled = closed
   $('input').placeholder = closed ? '' : space?.kind === 'direct' ? `和 ${space.title} 说…` : ui.loaded && !ui.roster.length ? '接入成员以后，就能在这里聊' : '说点什么。想找谁，就 @ 谁'
   $('btn-plus').disabled = closed || recording
@@ -1361,7 +1421,13 @@ function closePanel() {
 
 $('btn-send').addEventListener('click', send)
 $('jump').addEventListener('click', leap)
-$('back-inbox').addEventListener('click', () => openView('inbox'))
+$('back-inbox').addEventListener('click', () => openView(ui.returnTo === 'memory' ? 'memory' : 'inbox'))
+$('btn-private').addEventListener('click', () => {
+  if (spaceOf()?.kind !== 'direct' || !canPrivateMemory()) return
+  ui.privateNext[ui.space] = !ui.privateNext[ui.space]
+  renderComposer()
+  $('input').focus()
+})
 document.addEventListener('visibilitychange', () => { if (document.hidden) away = true; else load() })
 // follow stays true while the reader is at the newest message; notices and the input growing must not break it.
 $('stream').addEventListener('scroll', () => {
@@ -1495,6 +1561,7 @@ document.addEventListener('keydown', (event) => {
     renderComposer()
     return
   }
+  if (views[ui.view]?.onEscape?.()) { event.preventDefault(); return }
   if (ui.panel) { event.preventDefault(); closePanel(); return }
   if (ui.view === 'newRoom' || ui.view === 'connect') { event.preventDefault(); exitTransientView() }
 })

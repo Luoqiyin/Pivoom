@@ -84,8 +84,8 @@ export function memberProblem(member) {
 const names = (list) => list.map((member) => member.display_name).join('、')
 
 // One line under the input: who will see this message. The core decides; the page only explains the approved rule.
-export function routeText(space, members, mentioned, { away = [], outside = [], quoted = null, files = null } = {}) {
-  const route = routeOf(space, members, mentioned, { away, outside, quoted })
+export function routeText(space, members, mentioned, { away = [], outside = [], quoted = null, files = null, privateOnly = false } = {}) {
+  const route = routeOf(space, members, mentioned, { away, outside, quoted, privateOnly })
   if (!files || !members.length || space?.state === 'archived') return route
   // Only those who get the full text get what is attached.
   const readers = space.kind === 'direct' ? members : mentioned.length ? mentioned : quoted ? [quoted] : []
@@ -94,10 +94,10 @@ export function routeText(space, members, mentioned, { away = [], outside = [], 
   return blind.length ? `${names(blind)} 现在用的模型看不了图片，只知道有附件` : route
 }
 
-function routeOf(space, members, mentioned, { away, outside, quoted }) {
+function routeOf(space, members, mentioned, { away, outside, quoted, privateOnly }) {
   if (!space) return ''
   if (space.state === 'archived') return '这个房间已归档，只能看。重新打开后才能说话。'
-  if (space.kind === 'direct') return members.length ? `只发给 ${names(members)}` : ''
+  if (space.kind === 'direct') return members.length ? (privateOnly ? `只发给 ${names(members)}，不会记进大家共享的记忆` : `只发给 ${names(members)}`) : ''
   const missed = [away.length ? `${names(away)} 现在连不上` : '', outside.length ? `会请 ${names(outside)} 进来，对方进来以后才看得到` : ''].filter(Boolean).join('。')
   if (!members.length) return missed || '这里还没有能说话的成员，消息会先留在这里'
   if (mentioned.length) return `请 ${names(mentioned)} 看全文${mentioned.length < members.length ? '，其他成员只收到一行摘要' : ''}${missed && '。' + missed}`
@@ -312,10 +312,33 @@ export function memoryText(item, { nameOf, place }) {
   const who = nameOf(item.member_id)
   const said = item.authority === 'user' ? '你改过' : KNOWN[item.knowledge] || ''
   const where = item.from_direct ? `来自和 ${who} 的私聊` : place ? `来自 ${place}` : ''
+  const badges = []
+  if (item.authority === 'user') badges.push({ kind: 'user', text: '你改过' })
+  if (item.state === 'disputed') badges.push({ kind: 'warn', text: '说法不一' })
+  else if (item.state === 'outdated') badges.push({ kind: 'muted', text: '已过时' })
+  else if (item.state === 'private') badges.push({ kind: 'muted', text: '已收回' })
+  else if (item.state === 'shared') badges.push({ kind: 'ok', text: '已共享' })
+  if (item.scope === 'work' && item.from_direct) badges.push({ kind: 'direct', text: '来自私聊' })
+  const note = item.state === 'disputed'
+    ? '和另一条说法不一样，成员先不拿它当真。改正以后就算数。'
+    : SECRET[item.private_reason]
+      || (item.state === 'outdated' ? '已标为过时，保留记录，成员不再拿它当现在的事。' : '')
+      || (item.state === 'shared' ? '这条已经转成大家共享的记忆，所有成员都查得到。' : '')
   return {
     from: [`${who} 记的`, said, where].filter(Boolean).join(' · '),
-    note: item.state === 'disputed' ? '和另一条说法不一样，成员先不拿它当真。改正以后就算数。' : SECRET[item.private_reason] || '',
+    badges,
+    note,
   }
+}
+
+export function directMemorySyncText(items) {
+  if (!Array.isArray(items) || !items.length) return ''
+  if (items.length === 1) {
+    const chars = Array.from(String(items[0].text || '').replace(/\s+/g, ' ').trim())
+    const excerpt = chars.length > 24 ? chars.slice(0, 24).join('') + '…' : chars.join('')
+    return excerpt ? `已同步 1 条工作要点（“${excerpt}”）` : '已同步 1 条工作要点'
+  }
+  return `已同步 ${items.length} 条工作要点`
 }
 
 export const INBOX = { session_access: '等你点头', approval: '等你批准', question: '等你决定', decision: '等你决定', problem: '出了问题' }
