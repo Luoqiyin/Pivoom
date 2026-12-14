@@ -75,7 +75,7 @@ const config = {
     selectPerMachineByDefault: false,
     allowElevation: false,
     packElevateHelper: false,
-    allowToChangeInstallationDirectory: true,
+    allowToChangeInstallationDirectory: false, // the page for it is in installer.nsh
     createDesktopShortcut: true,
     createStartMenuShortcut: true,
     shortcutName: '枢间',
@@ -84,6 +84,8 @@ const config = {
     installerLanguages: ['zh_CN', 'en_US'],
     differentialPackage: false,
     include: path.join(desktop, 'installer', 'installer.nsh'),
+    installerSidebar: path.join(desktop, 'installer', 'side.bmp'),
+    uninstallerSidebar: path.join(desktop, 'installer', 'side.bmp'),
   },
 }
 process.env.CSC_IDENTITY_AUTO_DISCOVERY = 'false' // not signed yet
