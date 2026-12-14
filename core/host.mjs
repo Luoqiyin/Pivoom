@@ -176,6 +176,16 @@ export async function openHost({ data_dir, legacy_path, agy, bindings, routing, 
         native.schedule()
         return json(res,200,result)
       }
+      const withdraw=/^\/api\/v2\/spaces\/([\w-]{1,100})\/messages\/([\w-]{1,100})\/withdraw$/.exec(url)
+      if (withdraw) {
+        if (!input || typeof input!=='object' || Array.isArray(input) || Object.keys(input).length) throw new CoreError('invalid_input',400)
+        const result=ledger.withdraw(withdraw[1],withdraw[2])
+        if (!result.deduplicated) {
+          changed(ledger.space(withdraw[1]),'withdraw')
+          native.schedule()
+        }
+        return json(res,200,result)
+      }
       const closed=/^\/api\/v2\/spaces\/([\w-]{1,100})\/messages\/([\w-]{1,100})\/dismiss$/.exec(url)
       if (closed) {
         const {message,space}=ledger.dismiss(closed[1],closed[2])

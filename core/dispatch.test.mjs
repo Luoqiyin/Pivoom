@@ -52,7 +52,7 @@ async function fixture(t, routing = [], ids = ['a','b'], tweak = b => b, load) {
   }
   await start()
   t.after(async()=>{ await host.close(); rmSync(root,{recursive:true,force:true,maxRetries:3}) })
-  const req = async (path,body) => {
+  const req = async (path,body,error) => {
     const k = host.keys
     const response = await fetch('http://127.0.0.1:'+k.port+'/api/v2/spaces'+path,{
       method:body?'POST':'GET', body:body && JSON.stringify(body),headers:{
@@ -61,7 +61,8 @@ async function fixture(t, routing = [], ids = ['a','b'], tweak = b => b, load) {
       },
     })
     const result = await response.json()
-    assert.ok(response.ok,JSON.stringify(result))
+    if (error) assert.equal(result.error,error)
+    else assert.ok(response.ok,JSON.stringify(result))
     return result
   }
   const send = (body, mentioned_member_ids=[], client_request_id=randomUUID(), space='lobby') =>
@@ -495,4 +496,36 @@ test('a sleep gap does not consume a platform timeout and overdue batches restar
   assert.equal(f.calls.length,1)
   await until(()=>f.calls.length===2)
   f.calls.forEach(c=>c.finish())
+})
+
+test('withdraw wins before claim, including summary and replay after restart',async t=>{
+  const f=await fixture(t)
+  const data={body:'never send',mentioned_member_ids:['a'],client_request_id:'withdraw-one'}
+  const {message}=await f.req('/lobby/messages',data)
+  assert.deepEqual(message.deliveries.map(d=>d.mode),['full','summary'])
+  const path='/lobby/messages/'+message.message_id+'/withdraw'
+  assert.equal((await f.req(path,{})).withdrawn,true)
+  await f.restart()
+  assert.equal((await f.req(path,{})).deduplicated,true)
+  await f.req('/lobby/messages',data,'message_withdrawn')
+  await f.req('/lobby/messages',{...data,body:'other'},'request_conflict')
+  assert.deepEqual(await f.snapshot(),[])
+  await f.send('next',['a','b'])
+  await until(()=>f.calls.length===2)
+  for (const call of f.calls) {
+    assert.deepEqual(call.input.messages.map(m=>m.text),['next'])
+    call.finish()
+  }
+})
+
+test('withdraw loses once even one recipient claims, including after completion',async t=>{
+  const f=await fixture(t)
+  const {message}=await f.send('keep',['a'])
+  const path='/lobby/messages/'+message.message_id+'/withdraw'
+  await until(()=>f.calls.length===1)
+  await f.req(path,{},'already_started')
+  f.calls[0].finish('reply')
+  await until(async()=> (await f.snapshot()).length===2)
+  await f.req(path,{},'already_started')
+  await f.req('/lobby/messages/'+(await f.snapshot())[1].message_id+'/withdraw',{},'not_found')
 })

@@ -266,7 +266,7 @@ export class Dispatch {
       }
     }
     if (undirected && (openWork || waiting)) {
-      const last = db.prepare("SELECT * FROM deliveries WHERE space_id=? AND mode='duty' ORDER BY rowid DESC LIMIT 1")
+      const last = db.prepare("SELECT * FROM deliveries WHERE space_id=? AND mode='duty' AND state<>'withdrawn' ORDER BY rowid DESC LIMIT 1")
         .get(space)
       const ongoing = online.filter(m => wake.has(m.member_id))
       const pool = ongoing.length ? ongoing : online
