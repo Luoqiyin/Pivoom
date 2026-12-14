@@ -14,7 +14,7 @@ function words(key, hint, changed, submit) {
   return el('textarea', {
     className: 'desk-field desk-ask__words', rows: 1, maxLength: 2000, value: state.text, placeholder: hint, 'aria-label': hint, data: { key: 'words:' + key },
     oninput: (event) => { state.text = event.target.value; changed() },
-    onkeydown: (event) => { if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return; event.preventDefault(); if (state.text.trim()) submit() },
+    onkeydown: (event) => { if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return; event.preventDefault(); if (state.text.trim()) submit() },
   })
 }
 
@@ -125,7 +125,10 @@ export function approvalCard(ask) {
     render()
   }
   const no = button('不允许', refuse, '', { disabled: Boolean(state.sending), data: { key: 'no:' + ask.ref } })
-  const look = button('去处理', () => core.reviewPermissions(), '', { disabled: Boolean(state.sending), data: { key: 'ask:' + ask.ref } })
+  const look = button('去处理', async () => {
+    const result = await core.reviewPermissions()
+    if (result && !result.ok) say(errorText(result.error))
+  }, '', { disabled: Boolean(state.sending), data: { key: 'ask:' + ask.ref } })
   // Once there are words, sending them is what the user is about to do.
   const label = () => {
     const said = Boolean(state.text.trim())
@@ -140,5 +143,5 @@ export function approvalCard(ask) {
       note ? el('p', { className: 'desk-ask__title' }, note) : null,
       el('p', { className: 'desk-ask__title' + (note ? ' desk-ask__title--raw' : '') }, title),
       words(ask.ref, `不同意的话，写一句让 ${author.display_name} 改做什么`, label, refuse),
-      el('div', { className: 'desk-ask__foot' }, el('span', {}, why), el('span', { className: 'desk-ask__acts' }, no, look))))
+      el('div', { className: 'desk-ask__foot' }, el('span', {}, `${why}点「去处理」会打开独立确认窗看清细节再定。`), el('span', { className: 'desk-ask__acts' }, no, look))))
 }

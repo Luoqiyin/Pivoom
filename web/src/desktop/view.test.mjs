@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { OWN, TIERS, answerText, askText, besideText, attemptView, canReconnect, canWithdrawMessage, coreText, deliveryDetail, deliveryRows, errorText, inboxItems, madeBy, memberProblem, memoryText, memberState, pausedAttempt, platformState, quotaText, routeText, sessionAskText, sessionGroups, sessionText, timeText, nativeText } from './view.js'
+import { OWN, TIERS, answerText, askText, besideText, attemptView, canReconnect, canWithdrawMessage, coreText, deliveryDetail, deliveryRows, errorText, inboxItems, madeBy, memberProblem, memoryText, memberState, pausedAttempt, platformHelp, platformState, quotaText, routeText, sessionAskText, sessionGroups, sessionText, sortPlatforms, starterPrompts, timeText, nativeText } from './view.js'
 
 const base = { state: 'running', control: null, amendment_state: null, checkpoint: null }
 const a = { member_id: 'a', display_name: '深白', state: 'ready' }
@@ -210,6 +210,17 @@ test('someone named from outside the room is asked in and shown nothing yet', ()
 
 test('connecting, quota and a missing platform each say what is the matter', () => {
   assert.deepEqual([{ connected: true }, { installed: true }, { installed: true, problem: 'unsupported_platform' }, { installed: false, problem: 'not_installed' }].map(platformState), ['已接入', '已安装，还没接入', '还不能接入', '这台电脑上没找到'])
+  const ordered = sortPlatforms([
+    { platform: 'missing', installed: false, problem: 'not_installed' },
+    { platform: 'unsupported', installed: true, problem: 'unsupported_platform' },
+    { platform: 'done', installed: true, connected: true },
+    { platform: 'ready', installed: true, connected: false },
+  ])
+  assert.deepEqual(ordered.map((p) => p.platform), ['ready', 'done', 'missing', 'unsupported'])
+  assert.match(platformHelp({ installed: true, problem: 'discovery_failed' }), /再找一遍/)
+  assert.match(platformHelp({ installed: false, problem: 'not_installed' }), /装好并登录/)
+  assert.equal(platformHelp({ installed: true, connected: true }), '')
+  assert.equal(starterPrompts().length, 3)
   const [quota] = inboxItems([{ item_id: 'q', kind: 'problem', reason: 'quota_unavailable', space_id: 'lobby', member_id: 'a' }], nameOf)
   assert.match(quota.title, /读不到 深白 的额度/)
   assert.match(quota.why, /不影响聊天/)

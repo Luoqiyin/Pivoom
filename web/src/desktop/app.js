@@ -16,7 +16,7 @@ import { closeLightbox, createAttachments } from './attach.js'
 import { closeMenu, openMenu, shouldSkipContextMenu } from './menu.js'
 import { buildSnippet, hasDraft, NavStack, ScrollMemory } from './nav-state.js'
 import { createVoice } from './voice.js'
-import { UNSURE, besideText, canReconnect, canWithdrawMessage, coreText, deliveryRows, errorText, inboxItems, memberProblem, memberState, pausedAttempt, routeText, timeText } from './view.js'
+import { UNSURE, besideText, canReconnect, canWithdrawMessage, coreText, deliveryRows, errorText, inboxItems, memberProblem, memberState, pausedAttempt, routeText, starterPrompts, timeText } from './view.js'
 
 const core = window.desktop.core
 const ALL = { member_id: '*', display_name: '所有人' }
@@ -961,6 +961,9 @@ function spaceNotices(space) {
   // Those asked for right here stand in the conversation itself.
   const elsewhere = ui.waiting.filter((ask) => ask.space_id !== ui.space).length
   const notices = elsewhere ? [notice('approval', `别的地方有 ${elsewhere} 个操作等你批准。你不回应就不会执行。`, button('去处理', () => core.reviewPermissions()))] : []
+  if (ui.loaded && space?.kind === 'lobby' && !ui.roster.length && ui.messages.length > 0 && has('connectMember')) {
+    notices.push(notice('no_members', '还没有接入成员，上面的消息暂时没有人能看到。', button('去接入成员', () => { ui.rejoin = null; openView('connect') }, 'btn-primary')))
+  }
   for (const member of ui.members) {
     if (member.state === 'paused') {
       const paused = pausedAttempt(ui.attempts.filter((entry) => entry.member_id === member.member_id))
@@ -1120,8 +1123,30 @@ function pendingRow(entry) {
 
 function emptyRow() {
   if (!ui.loaded) return el('div', { className: 'desk-empty' }, ui.core.status === 'ready' ? '正在打开…' : coreText(ui.core))
-  if (ui.roster.length) return el('div', { className: 'desk-empty' }, spaceOf()?.kind === 'direct' ? `和 ${titleOf(spaceOf())} 打个招呼吧。` : '这里还没有人说话。')
-  return el('div', { className: 'desk-empty' }, el('p', {}, '这里是大厅，你和成员都在这里说话。', el('br'), '先接入一位成员，就能聊起来。'), has('connectMember') ? button('接入成员', () => openView('connect'), 'btn-primary') : null)
+  if (ui.roster.length) {
+    if (spaceOf()?.kind === 'direct') return el('div', { className: 'desk-empty' }, `和 ${titleOf(spaceOf())} 打个招呼吧。`)
+    if (spaceOf()?.kind === 'lobby') {
+      const names = ui.roster.map((m) => m.display_name).join('、')
+      return el('div', { className: 'desk-empty desk-empty--ready' },
+        el('p', { className: 'desk-empty__title' }, `${names} 已经在大厅里了`),
+        el('p', { className: 'desk-empty__sub' }, '直接发一句试试看，不用特别格式；想单找某一位，打 @ 选名字就行。'),
+        el('div', { className: 'desk-starters', role: 'group', 'aria-label': '试试这样开头' },
+          starterPrompts().map((text) => el('button', {
+            type: 'button',
+            className: 'desk-starter',
+            onclick: () => {
+              $('input').value = text
+              edited()
+              $('input').focus()
+            },
+          }, text))))
+    }
+    return el('div', { className: 'desk-empty' }, '这里还没有人说话。')
+  }
+  return el('div', { className: 'desk-empty desk-empty--welcome' },
+    el('p', { className: 'desk-empty__title' }, '欢迎来到枢间'),
+    el('p', { className: 'desk-empty__sub' }, '这里是大厅，你和电脑上已装的 AI 成员都在这里聊。', el('br'), '默认先问过你再动手，记录只留在本机。'),
+    has('connectMember') ? button('接入第一位成员', () => { ui.rejoin = null; openView('connect') }, 'btn-primary') : null)
 }
 
 let composing = false
@@ -1236,7 +1261,7 @@ function renderComposer() {
   const away = here.filter((member) => member.state === 'unavailable')
   $('hint').textContent = dragHint || routeText(space, ui.members.filter((member) => member.state !== 'unavailable'), here.filter((member) => member.state !== 'unavailable'), { away, outside: called.filter((member) => member.outside), quoted: quoted && memberOf(quoted.author_id), files: attachments?.count(ui.space) ? { images: attachments.images(ui.space) } : null })
   $('input').disabled = closed
-  $('input').placeholder = closed ? '' : space?.kind === 'direct' ? `和 ${space.title} 说…` : ui.loaded && !ui.roster.length ? '接入成员以后，就能在这里聊' : '说点什么。想找谁，就 @ 谁'
+  $('input').placeholder = closed ? '' : space?.kind === 'direct' ? `和 ${space.title} 说…` : ui.loaded && !ui.roster.length ? '接入成员以后，就能在这里聊' : ui.loaded && ui.roster.length === 1 && !ui.messages.length && space?.kind === 'lobby' ? `和 ${ui.roster[0].display_name} 说第一句话…` : '说点什么。想找谁，就 @ 谁'
   $('btn-plus').disabled = closed || recording
   const canVoice = Boolean(voice?.supported())
   $('btn-voice').classList.toggle('hidden', !canVoice)

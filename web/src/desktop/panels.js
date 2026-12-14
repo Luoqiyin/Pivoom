@@ -6,7 +6,7 @@ import { stripMarkdown } from './markdown.js'
 import * as motion from './motion.js'
 import { suggestRoomTitle } from './nav-state.js'
 import { memoryView } from './memory.js'
-import { INBOX, TIERS, sessionGroups, sessionText, deliveryDetail, errorText, madeBy, platformName, memberProblem, dayText, memberState, nativeText, platformState, quotaText, timeText } from './view.js'
+import { INBOX, TIERS, sessionGroups, sessionText, deliveryDetail, errorText, madeBy, platformHelp, platformName, memberProblem, dayText, memberState, nativeText, platformState, quotaText, sortPlatforms, timeText } from './view.js'
 
 const core = window.desktop.core
 const some = (title, ...nodes) => (nodes.some(Boolean) ? block(title, ...nodes) : null)
@@ -325,6 +325,7 @@ let joining = ''
 const JOINING = '先在弹出的小窗口里确认。确认后会真的发一句话试一下，最多等一分钟。'
 async function join(platform, member_id) {
   if (joining) return
+  const wasEmpty = ui.roster.length === 0
   joining = platform
   render()
   const result = await core.connectMember({ platform, ...(member_id ? { member_id } : {}) })
@@ -332,20 +333,23 @@ async function join(platform, member_id) {
   platforms = null
   if (!result.ok) { if (result.error !== 'cancelled') say(errorText(result.error)); return render() }
   ui.rejoin = null
-  say('接上了，可以开始聊。')
   if (ui.view === 'connect') openSpace('lobby'); else load()
+  say(wasEmpty ? '接上了！在大厅发第一句话试试。' : '接上了，可以开始聊。')
 }
 const loadPlatforms = async () => { const result = await core.listPlatforms(); platforms = result.ok ? result.data.platforms : []; render() }
 
 function platformCard(entry) {
   const open = entry.installed && !entry.problem
+  const busy = joining === entry.platform
+  const help = platformHelp(entry)
   // Someone who was here before comes back as the same member, with the same name and past.
   const back = ui.rejoin ? [ui.rejoin] : (entry.former_member_ids || []).map(memberOf).filter(Boolean)
   const go = (label, member_id, first) => button(label, () => join(entry.platform, member_id), first ? 'btn-primary' : 'btn-secondary', { disabled: Boolean(joining), data: { key: (member_id ? 'back:' + member_id + ':' : 'new:') + entry.platform } })
-  return el('article', { className: 'desk-card' },
-    row(el('h3', {}, entry.name), el('span', { className: 'desk-item__state' }, platformState(entry))),
+  return el('article', { className: 'desk-card' + (busy ? ' desk-card--joining' : '') },
+    row(el('h3', {}, entry.name), el('span', { className: 'desk-item__state' }, busy ? '正在接入…' : platformState(entry))),
     entry.connected && entry.can_chat ? el('p', {}, '试过了，能和你聊天。') : null,
-    joining === entry.platform ? note(JOINING) : open ? row(back.map((who, i) => go(`${ui.rejoin ? '用它接回' : '接回'} ${who.display_name}`, who.member_id, !i)), ui.rejoin || entry.connected ? null : go(back.length ? '接成新成员' : '接入', undefined, !back.length)) : null)
+    !busy && help ? note(help) : null,
+    busy ? el('p', { className: 'desk-joining-note' }, `正在接入 ${entry.name}。${JOINING}`) : open ? row(back.map((who, i) => go(`${ui.rejoin ? '用它接回' : '接回'} ${who.display_name}`, who.member_id, !i)), ui.rejoin || entry.connected ? null : go(back.length ? '接成新成员' : '接入', undefined, !back.length)) : null)
 }
 
 const connect = {
@@ -355,7 +359,18 @@ const connect = {
   opened: () => { platforms = null },
   draw: () => {
     if (!platforms) { loadPlatforms(); return [note('正在查看这台电脑…')] }
-    return [...platforms.map(platformCard), row(button('再找一遍', () => { platforms = null; render() }), button('返回', () => exitTransientView()))]
+    const ordered = sortPlatforms(platforms)
+    const anyReady = ordered.some((entry) => entry.installed && !entry.problem && !entry.connected)
+    const anyConnected = ordered.some((entry) => entry.connected)
+    const intro = !ui.rejoin && !ui.roster.length
+      ? el('div', { className: 'desk-connect-intro' }, '接入前会弹一次系统确认窗。新成员默认是「受限」档——改动文件或联网前都会先问你，之后随时可调或断开。')
+      : null
+    const noneReady = !anyReady && !anyConnected
+      ? el('div', { className: 'desk-block desk-connect-none' },
+        el('p', {}, '这台电脑上还没检测到可直接接入的平台。'),
+        note('先安装并登录支持的 AI 平台（如 Claude、Codex、Antigravity、DeepSeek Harness），完成后点下方「再找一遍」。'))
+      : null
+    return [intro, noneReady, ...ordered.map(platformCard), row(button('再找一遍', () => { platforms = null; render() }), button('返回', () => exitTransientView()))].filter(Boolean)
   },
 }
 
