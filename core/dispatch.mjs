@@ -333,6 +333,7 @@ export class Dispatch {
         "ORDER BY d.rowid").all(b.space_id,b.member_id)
       const first = rows.find(r => r.batch)
       if (!first || first.due_ms > Date.now() || s.retryAt>Date.now() || !this.ledger.book.gate(s)) continue
+      this.ledger.memory?.mount(b.member_id)
       const job = atomic(this.db, () => {
         const last = rows.find(r => r.batch && r.batch !== first.batch)?.pos ?? Infinity
         const selected = rows.filter(r => r.batch === first.batch || (!r.batch && r.pos < last))

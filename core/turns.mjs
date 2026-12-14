@@ -199,6 +199,7 @@ export class Turns {
     const asked = this.ledger.questions.open(b.space_id,b.member_id).map(q => q.question)
     const prompt = project(this.ledger.preferences?.decorate(this.binding)??this.binding, key, {
       ...this.ledger.book?.project(this.binding),
+      ...this.ledger.memory?.project(this.binding,key,rows),
       members: this.ledger.dispatch.roster(b.space_id),
       ...(b.space_id==='lobby'?{room_options:this.ledger.optionsFor(b.member_id)}:{}),
       ...(asked.length?{waiting_for_user:asked}:{}),
@@ -299,6 +300,7 @@ export class Turns {
   finish(id, result, source, pure=false) {
     const b = this.binding
     let mayAct=false
+    if (this.ledger.memory && result.memories) this.ledger.memory.mount(b.member_id)
     atomic(this.db, () => {
       const turn = this.get(id)
       if (turn.reply_message_id || !['submitted','running','unknown_outcome','withheld'].includes(turn.state)) return
@@ -340,6 +342,9 @@ export class Turns {
           this.ledger.share(b.space_id,reply)
           this.ledger.dispatch.reply(b.space_id, reply, b.member_id, result, inputs, id)
         }
+      }
+      if (source==='session.prompt' && !turn.mixed && !turn.control && !result.redacted) {
+        this.ledger.memory?.finish(b,turn,result)
       }
       const checkpoint = result.checkpoint
       if (checkpoint) this.db.prepare('INSERT INTO candidates VALUES(?,?,?,?,?)')
