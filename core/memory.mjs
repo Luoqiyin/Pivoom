@@ -123,6 +123,16 @@ export class Memory {
     this.db.prepare(`DELETE FROM ${alias}.cards WHERE id=?`).run(row.id)
     this.lock(['deleted',row.id],kind)
   }
+  // 中文没有空格，整句当一个词就永远查不到；索引里再放一份三字片段（第 3 条）
+  indexText(text) {
+    const grams=new Set()
+    for (const run of text.match(/[\p{Script=Han}]+/gu)??[]) {
+      for (let i=0;i+3<=run.length;i++) grams.add(run.slice(i,i+3))
+    }
+    for (const word of text.match(/[A-Za-z0-9_]{3,}/g)??[]) grams.add(word.toLowerCase())
+    return grams.size? text+' '+[...grams].join(' ') : text
+  }
+
   save(alias,row) {
     const {id,member,space,message,attempt,text,knowledge,authority,revision,state,created,updated}=row
     this.db.prepare(`INSERT INTO ${alias}.cards VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
@@ -132,7 +142,7 @@ export class Memory {
     this.db.prepare(`INSERT INTO ${alias}.versions VALUES(?,?,?)`).run(id,revision,JSON.stringify({text,state,authority,updated}))
     const {rowid}=this.db.prepare(`SELECT rowid FROM ${alias}.cards WHERE id=?`).get(id)
     this.db.prepare(`DELETE FROM ${alias}.words WHERE rowid=?`).run(rowid)
-    if (state==='active') this.db.prepare(`INSERT INTO ${alias}.words(rowid,text) VALUES(?,?)`).run(rowid,text)
+    if (state==='active') this.db.prepare(`INSERT INTO ${alias}.words(rowid,text) VALUES(?,?)`).run(rowid,this.indexText(text))
   }
   source(row,actor) {
     if (!this.l.canRead(row.space,actor,row.message)) return null
@@ -230,6 +240,8 @@ export class Memory {
           next.text=input.text.trim()
           next.authority='user'
           next.knowledge='witnessed'
+          // 第 5 条：改正就是让它重新算数（说法不一 / 过时的都要变回有效）
+          next.state='active'
         } else next.state='outdated'
         this.save(alias,next)
       }
@@ -246,10 +258,20 @@ export class Memory {
     const session=this.l.dispatch.get(b.space_id,member)
     if (this.l.book?.policy?.otherHumans || this.member!==member) return {}
     const first=!session.memoryOpened
-    const words=rows.filter(r=>r.mode==='full').map(r=>r.body).join(' ')
-      .match(/[\p{L}\p{N}_-]{2,40}/gu)??[]
-    const matches=[]
-    for (const q of words.slice(0,4)) matches.push(...this.find({q,limit:3},member).items)
+    // 第 3 条：中文按三字片段查（索引里也存了片段），按命中多少排，再补最近的
+    const text=rows.filter(r=>r.mode==='full').map(r=>r.body).join(' ')
+    const grams=new Set()
+    for (const run of text.match(/[\p{Script=Han}]+/gu)??[]) {
+      for (let i=0;i+3<=run.length;i++) grams.add(run.slice(i,i+3))
+    }
+    for (const word of text.match(/[A-Za-z0-9_]{3,}/g)??[]) grams.add(word.toLowerCase())
+    const hits=new Map()
+    for (const q of [...grams].slice(0,24)) {
+      for (const item of this.find({q,limit:3},member).items) {
+        hits.set(item.id,{item,score:(hits.get(item.id)?.score??0)+1})
+      }
+    }
+    const matches=[...hits.values()].sort((left,right)=>right.score-left.score).map(hit=>hit.item)
     const recent=['work','social'].map(scope=>this.find({scope,limit:6},member).items)
     for (let i=0;i<6;i++) for (const list of recent) if (list[i]) matches.push(list[i])
     const cards=[],refs={}
@@ -295,10 +317,11 @@ export class Memory {
     for (const [i,note] of result.memories.slice(0,4).entries()) {
       if (!note || !safeMemory(note.text) || !inputs.includes(note.message_id)) continue
       const message=note.message_id, space=b.space_id
+      // 第 1 条：这一轮收到就算数（摘要也算），能不能读由 canRead 决定；不再要求 mode='full'
       const row=this.db.prepare("SELECT m.body,m.author_id FROM messages m JOIN deliveries d USING(space_id,message_id) "+
-        "WHERE m.space_id=? AND d.message_id=? AND d.member_id=? AND d.attempt_id=? AND d.mode='full'")
+        "WHERE m.space_id=? AND d.message_id=? AND d.member_id=? AND d.attempt_id=?")
         .get(space,message,member,turn.attempt_id)
-      if (!row || row.author_id!==operator || !safeMemory(row.body,4000) || !this.l.canRead(space,member,message)) continue
+      if (!row || !safeMemory(row.body,4000) || !this.l.canRead(space,member,message)) continue
       const lock=this.db.prepare('SELECT kind FROM work.locks WHERE hash=?').get(this.key(['source',space,message]))
       if (lock && lock.kind!=='private') continue
       const text=note.text.trim()
@@ -321,9 +344,31 @@ export class Memory {
       const id=this.key([turn.attempt_id,i])
       if (this.locked(['deleted',id]) || this.db.prepare('SELECT 1 FROM work.cards WHERE id=? UNION SELECT 1 FROM social.cards WHERE id=?').get(id,id)) continue
       const at=now()
-      const knowledge=['witnessed','heard','inferred','generated'].includes(note.knowledge)?note.knowledge:'generated'
-      const conflict=validId(note.replaces) && Object.hasOwn(refs,note.replaces)
-      const state=conflict?'disputed':'active'
+      // 第 2 条：不是老大本人说的，一律按「听说」记，不能冒充老大说的
+      const fromUser=row.author_id===operator
+      const knowledge=fromUser
+        ? (['witnessed','heard','inferred','generated'].includes(note.knowledge)?note.knowledge:'generated')
+        : 'heard'
+      // 第 7 条：新说法能不能顶掉旧的，看权威等级（老大 > 成员 > 推断）
+      const replaces=validId(note.replaces)&&Object.hasOwn(refs,note.replaces)?note.replaces:null
+      const rank=level=>level==='user'?3:level==='member'?2:1
+      const mine=fromUser?'user':(knowledge==='inferred'?'inference':'member')
+      let state='active'
+      if (replaces) {
+        const oldWork=this.db.prepare('SELECT * FROM work.cards WHERE id=?').get(replaces)
+        const oldRow=oldWork??this.db.prepare('SELECT * FROM social.cards WHERE id=?').get(replaces)
+        const oldAlias=oldWork?'work':'social'
+        // 老大亲手改过的卡只有老大能改；等级低的说法顶不掉等级高的
+        if (!oldRow||rank(mine)<rank(oldRow.authority)||(oldRow.authority==='user'&&mine!=='user')) state='disputed'
+        else {
+          // 旧卡只标过时，不动它的版本号：动了会让本轮已发的投影对不上，成员这一轮就白跑
+          const replacedAt=now()
+          this.db.prepare('UPDATE '+oldAlias+'.cards SET state=?,updated=? WHERE id=?').run('outdated',replacedAt,oldRow.id)
+          this.db.prepare('DELETE FROM '+oldAlias+'.words WHERE rowid=(SELECT rowid FROM '+oldAlias+'.cards WHERE id=?)').run(oldRow.id)
+          this.db.prepare('INSERT OR REPLACE INTO '+oldAlias+'.versions VALUES(?,?,?)')
+            .run(oldRow.id,oldRow.revision,JSON.stringify({text:oldRow.text,state:'outdated',authority:oldRow.authority,updated:replacedAt,replaced_by:id}))
+        }
+      }
       this.save(alias,{id,member,space,message,attempt:turn.attempt_id,text,knowledge,revision:1,
         authority:knowledge==='inferred'?'inference':'member',state,created:at,updated:at})
       for (const parent of new Set(parents)) this.db.prepare('INSERT INTO work.dependencies VALUES(?,?)').run(id,parent)
