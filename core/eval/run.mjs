@@ -17,7 +17,10 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { openHost } from '../host.mjs'
-import { MEMORIES, QUESTIONS } from './dataset.mjs'
+// 默认用自测集；--dataset 指定别的（例如猪咪狸的盲测集），题目本身不动
+const datasetArg = process.argv.indexOf('--dataset')
+const datasetPath = datasetArg > 0 ? process.argv[datasetArg + 1] : './dataset.mjs'
+const { MEMORIES, QUESTIONS } = await import(datasetPath.startsWith('.') ? datasetPath : './' + datasetPath)
 
 async function until(check, tries = 400) {
   for (let i = 0; i < tries; i++) {
