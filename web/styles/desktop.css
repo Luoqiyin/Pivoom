@@ -408,3 +408,6 @@ li.is-lifted .desk-item::before, .desk-group.is-lifted::before { background: var
 .desk-voice__bar { width: 3px; border-radius: 2px; background: var(--status-guard); min-height: 4px; }
 .desk-voice__acts { display: inline-flex; gap: 6px; margin-left: auto; }
 .desk-voice__btn { padding: 4px 10px; font-size: 12.5px; }
+
+/* Whom a member turned to, beside its name. */
+.desk-to { color: var(--ink-muted); font-size: .8125rem; font-weight: 400; }

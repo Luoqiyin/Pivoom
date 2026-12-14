@@ -1,6 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { OWN, TIERS, answerText, askText, besideText, attemptView, canReconnect, canWithdrawMessage, coreText, deliveryDetail, deliveryRows, errorText, inboxItems, madeBy, memberProblem, memoryText, memberState, pausedAttempt, platformState, quotaText, routeText, sessionAskText, sessionGroups, sessionText, timeText, nativeText } from './view.js'
+import { OWN, TIERS, answerText, askText, besideText, attemptView, canReconnect, canWithdrawMessage, coreText, deliveryDetail, deliveryRows, errorText, inboxItems, madeBy, memberProblem, memoryText, memberState, pausedAttempt, platformState, quotaText, routeText, sessionAskText, sessionGroups, sessionText, timeText, turnedTo, nativeText } from './view.js'
+
+test('a member turning to another is shown unless the words already name them', () => {
+  const name = (id) => ({ a: '甲', b: '乙' })[id]
+  assert.equal(turnedTo({ author_id: 'a', body: '请核对', mentioned_member_ids: ['b'] }, 'me', name), '对 乙')
+  assert.equal(turnedTo({ author_id: 'a', body: '@乙 请核对', mentioned_member_ids: ['b'] }, 'me', name), '')
+  assert.equal(turnedTo({ author_id: 'me', body: '看看', mentioned_member_ids: ['b'] }, 'me', name), '')
+  assert.equal(turnedTo({ author_id: 'a', body: '好' }, 'me', name), '')
+})
 
 const base = { state: 'running', control: null, amendment_state: null, checkpoint: null }
 const a = { member_id: 'a', display_name: '深白', state: 'ready' }

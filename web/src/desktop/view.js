@@ -352,6 +352,13 @@ export const platformState = (entry) => (entry.connected ? '已接入' : FOUND[e
 // Who opened a room, in words.
 export const madeBy = (space, human, nameOf) => (space.created_by === human ? '你开的' : `${nameOf(space.created_by)} 开的`)
 
+// Whom a member turned to, when its words do not name them already.
+export function turnedTo(message, human, nameOf) {
+  if (message.author_id === human) return ''
+  const names = (message.mentioned_member_ids || []).map(nameOf).filter((name) => !String(message.body || '').includes('@' + name))
+  return names.length ? `对 ${names.join('、')}` : ''
+}
+
 // A posted user message can be withdrawn only while every delivery is still queued and no member has started.
 export function canWithdrawMessage(message, humanId) {
   if (!message || message.author_id !== humanId || message.status !== 'posted') return false

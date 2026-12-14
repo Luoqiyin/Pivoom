@@ -37,7 +37,8 @@ const messages = [
   say('room_trip', 'mem_claude', '三处都列好了，住一晚的花费差不多，差别主要在路上的时间。', 30, asking('choice', '去哪一处？', [['溪口镇', '最近，一小时二十分，周六人多'], ['云上村', '风景最好，山路要开两小时'], ['老码头', '吃的多，住宿贵一点']], 0)),
   say('room_trip', HUMAN, '@Gemini 把每处适合拍照的地方也标一下', 4, { mentioned_member_ids: ['mem_gemini'], deliveries: [{ member_id: 'mem_gemini', mode: 'full', wake: 'mention', state: 'running', attempt_id: 'x2' }, { member_id: 'mem_claude', mode: 'summary', wake: null, state: 'queued', attempt_id: null }] }),
   say('room_notes', 'mem_gpt', '重复的笔记有十一条，我先按主题并成四组，原来的都留着。', 22, asking('review', '四组这样分行不行？')),
-  say('room_inner', 'mem_gpt', '前半份我来校，后半份你来。', 50),
+  say('room_inner', 'mem_gpt', '前半份我来校，后半份你来。', 50, { mentioned_member_ids: ['mem_gemini'], deliveries: [{ member_id: 'mem_gemini', mode: 'full', wake: 'mention', state: 'replied', attempt_id: 'x4' }] }),
+  say('room_inner', 'mem_gemini', '后半份校完，第七条的数字和前面对不上，已经标出来了。', 46, { mentioned_member_ids: ['mem_gpt'], deliveries: [{ member_id: 'mem_gpt', mode: 'full', wake: 'mention', state: 'replied', attempt_id: 'x5' }] }),
   say('direct_claude', 'mem_claude', '你昨天说的那本书我看完目录了，想聊的时候叫我。', 90, asking('question', '那本书你打算读到哪一章为止？')),
 ]
 spaces[1].source = { space_id: 'lobby', message_id: messages[0].message_id }
