@@ -6,6 +6,7 @@ import { stripMarkdown } from './markdown.js'
 import * as motion from './motion.js'
 import { suggestRoomTitle } from './nav-state.js'
 import { memoryView } from './memory.js'
+import { workbenchView } from './workbench.js'
 import { INBOX, TIERS, sessionGroups, sessionText, deliveryDetail, errorText, madeBy, platformName, memberProblem, dayText, memberState, nativeText, platformState, quotaText, timeText } from './view.js'
 
 const core = window.desktop.core
@@ -359,4 +360,4 @@ const connect = {
   },
 }
 
-export const views = { inbox, newRoom, connect, memory: memoryView }
+export const views = { inbox, newRoom, connect, memory: memoryView, workbench: workbenchView }

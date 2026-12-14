@@ -31,7 +31,7 @@ export const ui = {
   // older: where the next page further up starts; null when the first message is here.
   spaces: [], roster: [], members: [], messages: [], older: null, attempts: [], inbox: [],
   space: 'lobby', view: 'space', panel: null, loaded: false,
-  waiting: [], hint: '', replyTo: null, amends: {}, answers: {}, follow: true, filter: '', open: unfolded(), source: null, rejoin: null, fromInbox: false,
+  waiting: [], hint: '', replyTo: null, amends: {}, answers: {}, follow: true, filter: '', open: unfolded(), source: null, rejoin: null, fromInbox: false, fromWorkbench: false,
 }
 const outbox = new Outbox(window.localStorage)
 const order = new Order(window.localStorage)
@@ -194,7 +194,8 @@ async function reach(id, draw, pages = PAGES) {
 
 export function openMessage(spaceId, id, options = {}) {
   if (ui.space === spaceId && ui.view === 'space') {
-    if (options.fromInbox) { ui.fromInbox = true; renderTop() }
+    if (options.fromInbox) { ui.fromInbox = true; ui.fromWorkbench = false; renderTop() }
+    else if (options.fromWorkbench) { ui.fromWorkbench = true; ui.fromInbox = false; renderTop() }
     return jump(id)
   }
   target = id
@@ -260,14 +261,14 @@ function tally() {
 }
 
 // Pages one comes back to after following something on them.
-const PAGES_BACK = new Set(['inbox', 'memory'])
+const PAGES_BACK = new Set(['inbox', 'memory', 'workbench'])
 function currentLocation() {
   if (PAGES_BACK.has(ui.view)) return { kind: ui.view }
   if (ui.view === 'space') return { kind: 'space', spaceId: ui.space }
   return null
 }
 
-export function openSpace(id, { fromHistory = false, fromInbox = false } = {}) {
+export function openSpace(id, { fromHistory = false, fromInbox = false, fromWorkbench = false } = {}) {
   if (voice?.active()) voice.cancel()
   captureScroll()
   saveDraft()
@@ -286,7 +287,7 @@ export function openSpace(id, { fromHistory = false, fromInbox = false } = {}) {
   if (switching || ui.view !== 'space') { away = true; landing = line = null }
   const sameSaved = !switching && ui.view !== 'space' && ui.loaded && !spaceOf(id)?.unread && !unread().length ? scrollMemory.get(id) : null
   if (sameSaved && loaded(sameSaved.id)) restoreSpot = sameSaved
-  Object.assign(ui, { view: 'space', space: id, follow: !sameSaved, hint: '', fromInbox: Boolean(fromInbox) })
+  Object.assign(ui, { view: 'space', space: id, follow: !sameSaved, hint: '', fromInbox: Boolean(fromInbox), fromWorkbench: Boolean(fromWorkbench) })
   closeNav()
   readDraft()
   render()
@@ -304,6 +305,7 @@ export function openView(view, { fromHistory = false } = {}) {
   } else if (PAGES_BACK.has(view)) {
     if (!fromHistory && prev && prev.kind !== view) navStack.push(prev)
     ui.fromInbox = false
+    ui.fromWorkbench = false
   }
   away = true
   Object.assign(ui, { view, panel: null })
@@ -885,6 +887,7 @@ function renderNav() {
     el('ul', { className: 'desk-list' },
       item({ main: true, label: '待我处理', lead: mark('!'), badge: ui.inbox.length, current: ui.view === 'inbox', key: 'inbox', onclick: () => openView('inbox') }),
       ui.spaces.filter((space) => space.kind === 'lobby').map((space) => spaceItem(space, mark('#'))),
+      has('getWorkbench') ? item({ main: true, label: '工作台', lead: mark('⊞'), current: ui.view === 'workbench', key: 'workbench', onclick: () => openView('workbench') }) : null,
       has('listMemories') ? item({ main: true, label: '记忆', lead: mark('※'), current: ui.view === 'memory', key: 'memory', onclick: () => openView('memory') }) : null),
     ...placed.map(([name, nodes, entries]) => group(name, nodes, entries)),
     !known && ui.link !== 'ready' ? el('p', { className: 'desk-note' }, '连上后会列出房间和成员。') : null,
@@ -982,10 +985,12 @@ function renderTop() {
   $('space-title').textContent = view ? view.title : direct ? `和 ${space.title} 私聊` : titleOf(space)
   $('space-subtitle').textContent = view ? view.subtitle : direct ? (only ? memberState(only) : '') : [space?.summary, ui.members.length ? `${ui.members.length} 位成员` : ui.loaded ? '还没有成员' : ''].filter(Boolean).join(' · ')
   const back = $('back-inbox')
-  const showBack = !view && ui.fromInbox
+  const showBack = !view && (ui.fromInbox || ui.fromWorkbench)
   back.classList.toggle('hidden', !showBack)
   if (showBack) {
-    back.textContent = ui.inbox.length ? `← 待我处理 · 剩 ${ui.inbox.length} 项` : '← 待我处理（已清完）'
+    back.textContent = ui.fromWorkbench
+      ? '← 返回工作台'
+      : ui.inbox.length ? `← 待我处理 · 剩 ${ui.inbox.length} 项` : '← 待我处理（已清完）'
     back.setAttribute('aria-label', back.textContent)
   }
   const toggle = $('panel-toggle')
@@ -1360,7 +1365,7 @@ function closePanel() {
 
 $('btn-send').addEventListener('click', send)
 $('jump').addEventListener('click', leap)
-$('back-inbox').addEventListener('click', () => openView('inbox'))
+$('back-inbox').addEventListener('click', () => openView(ui.fromWorkbench ? 'workbench' : 'inbox'))
 document.addEventListener('visibilitychange', () => { if (document.hidden) away = true; else load() })
 // follow stays true while the reader is at the newest message; notices and the input growing must not break it.
 $('stream').addEventListener('scroll', () => {

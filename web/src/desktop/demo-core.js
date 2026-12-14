@@ -78,6 +78,86 @@ let memories = [
   memory('c7', 'mem_claude', '礼物还没定，先别让其他人知道', { scope: 'social', private_reason: 'said_private', from_direct: true, updated_at: ago(87) }),
 ]
 let memorySettings = { share_direct: true, revision: 1 }
+const workbench = () => ({
+  since: ago(10 * 60),
+  generated_at: ago(0),
+  digest: [
+    { event_id: 'ev1', kind: 'blocked', title: '周末出游三处备选已排完，等你拍板去哪一处', detail: '溪口镇最近但周六人多，云上村风景最好；周日下午有雨，户外已挪到周六', member_id: 'mem_claude', space_id: 'room_trip', message_id: messages[3].message_id, created_at: ago(30), window: 'overnight' },
+    { event_id: 'ev2', kind: 'claimed', title: '读书笔记重复项已并成四组，等待你过目并核验', detail: '原文都留着，另有一项新建文件操作正在等你批准', member_id: 'mem_gpt', space_id: 'room_notes', message_id: messages[5].message_id, created_at: ago(22), window: 'overnight' },
+    { event_id: 'ev3', kind: 'member_problem', title: 'DeepSeek 连接断开，暂未接收新消息', detail: '其余成员照常运行，可点击下方「再连一次」恢复', member_id: 'mem_deepseek', space_id: 'lobby', message_id: null, created_at: ago(12), window: 'overnight' },
+    { event_id: 'ev4', kind: 'verified', title: '稿子校对分工已核对边界', detail: 'GPT 负责前半份，Gemini 负责后半份，已完成交叉核对', member_id: 'mem_gemini', space_id: 'room_inner', message_id: messages[6].message_id, created_at: ago(50), window: 'day' },
+    { event_id: 'ev5', kind: 'room_opened', title: '从大厅讨论新开了房间「周末去哪玩」', detail: '把路线与花费单独放在房间里比，大厅保持清爽', member_id: 'mem_claude', space_id: 'room_trip', message_id: messages[0].message_id, created_at: ago(36), window: 'day' },
+  ],
+  works: [
+    {
+      work_id: 'w_trip',
+      title: '周末两天短途出游路线与预算',
+      goal: '挑一处两小时车程以内的地方，把两天路线、住一晚花费和适合拍照的点列清楚',
+      criteria: '单程 ≤ 2 小时、避开周日下午下雨、费用透明',
+      state: 'active',
+      updated_at: ago(4),
+      source: { space_id: 'room_trip', message_id: messages[3].message_id },
+      owner_id: 'mem_claude',
+      participants: [
+        { member_id: 'mem_gemini', role: 'assist', note: '正在补充每处适合拍照的机位与雨天备选' },
+      ],
+      progress: '三处路线与花费对比已完成，等你挑定一处',
+      next_step: '等 Gemini 补完拍照点位，并由你拍板目的地',
+      blocker: null,
+      version: 'v2',
+      verification: { state: 'claimed', by_member_id: null, summary: 'Claude 已列出三处路线和预算，待拍照点位补齐后由 Gemini 交叉核对总花费' },
+      artifacts: [
+        { id: 'a1', name: '三处备选对比表', kind: 'table', version: 'v2', availability: 'ready', space_id: 'room_trip', message_id: messages[3].message_id },
+      ],
+    },
+    {
+      work_id: 'w_notes',
+      title: '读书笔记去重与按主题归档',
+      goal: '把散在各处的十一条重复笔记按主题并成四组，保留原有记录不删除',
+      criteria: '不丢任何原句、归类清晰、写入文件前须你批准',
+      state: 'blocked',
+      updated_at: ago(3),
+      source: { space_id: 'room_notes', message_id: messages[5].message_id },
+      owner_id: 'mem_gpt',
+      participants: [
+        { member_id: 'mem_claude', role: 'reviewer', note: '待你通过分组后核对是否漏掉原文' },
+      ],
+      progress: '已完成四组分类草稿',
+      next_step: '等你确认分组方案并批准新建「读书笔记.md」',
+      blocker: { reason: '写入「读书笔记.md」需要你的权限批准，且四组划分等你过目', checked_at: ago(3), actionable_by: 'mem_claude', actionable_step: '可先在不改文件前提下复核十一条原文是否全覆盖' },
+      version: 'v1',
+      verification: { state: 'claimed', by_member_id: null, summary: 'GPT 已提交四组划分草稿，尚未独立核验' },
+      artifacts: [
+        { id: 'a2', name: '四组主题分组草稿', kind: 'doc', version: 'v1', availability: 'ready', space_id: 'room_notes', message_id: messages[5].message_id },
+        { id: 'a3', name: '读书笔记.md（待批准新建）', kind: 'file', version: '待生成', availability: 'pending', space_id: 'room_notes', message_id: messages[5].message_id },
+      ],
+    },
+    {
+      work_id: 'w_proof',
+      title: '长稿前后两半交叉校对分工',
+      goal: '把稿子拆成前半与后半分别校对错别字与出处',
+      criteria: '两半衔接处不重复不遗漏',
+      state: 'verified',
+      updated_at: ago(50),
+      source: { space_id: 'room_inner', message_id: messages[6].message_id },
+      owner_id: 'mem_gpt',
+      participants: [
+        { member_id: 'mem_gemini', role: 'reviewer', note: '已核对切分章节边界' },
+      ],
+      progress: '分工边界已定并完成初校',
+      next_step: '无阻塞',
+      blocker: null,
+      version: 'v1',
+      verification: { state: 'verified', by_member_id: 'mem_gemini', summary: '核对了章节起止页码与交接点，无遗漏', checked_at: ago(48) },
+      artifacts: [
+        { id: 'a4', name: '校对分工边界说明', kind: 'note', version: 'v1', availability: 'ready', space_id: 'room_inner', message_id: messages[6].message_id },
+      ],
+    },
+  ],
+  member_activity: {
+    mem_gemini: { space_id: 'room_trip', title: '正在补标三处适合拍照的点位', since: ago(4) },
+  },
+})
 const defaults = { autonomy: { unattended_proactive_enabled: false, quiet_hours: null, hard_cap_percent: 90, budget_mode: 'pace', budget_floor_percent: 5, stale_minutes: 15, idle_first_minutes: 10, idle_max_minutes: 240 }, notify: { desktop: true, rooms: 'dot', member_rooms: false }, names: { human: '我', members: {} }, app: { open_at_login: false, close_to_tray: true } }
 const settings = copy(defaults)
 
@@ -207,6 +287,7 @@ const core = {
   },
   memorySettings: async () => ok(memorySettings),
   setMemorySharing: async (share_direct) => { memorySettings = { share_direct, revision: memorySettings.revision + 1 }; return ok(memorySettings) },
+  getWorkbench: async () => ok(workbench()),
   markRead: async ({ space_id, message_id }) => {
     const here = find(spaces, 'space_id', space_id)
     const at = (id) => messages.findIndex((message) => message.message_id === id)
