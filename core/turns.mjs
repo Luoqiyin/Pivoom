@@ -37,7 +37,7 @@ export class Turns {
       WHERE state IN ('submitted','running') AND space_id=? AND member_id=?`).run(this.binding.space_id,this.binding.member_id)
   }
 
-  install(save) {
+  install(save, switching=false) {
     const b = this.binding
     validateBinding(b)
     const db = this.db
@@ -46,7 +46,8 @@ export class Turns {
       const prior = db.prepare(`SELECT * FROM native_bindings WHERE space_id=? AND member_id=?
         ORDER BY binding_rev DESC LIMIT 1`).get(b.space_id, b.member_id)
       if (db.prepare(`SELECT 1 FROM native_bindings WHERE session_hash=? AND platform=?
-        AND (space_id<>? OR member_id<>?)`).get(sameSession(b), b.platform, b.space_id, b.member_id)) {
+        AND (space_id<>? OR member_id<>?)`).get(sameSession(b), b.platform, b.space_id, b.member_id) &&
+          (!b[managed] || !this.ledger.book?.current(b) || !this.ledger.book.allowed(this.ledger.book.current(b),b.space_id))) {
         throw new CoreError('binding_conflict')
       }
       const replacing = prior && b.binding_rev > prior.binding_rev
@@ -66,11 +67,13 @@ export class Turns {
           if (this.pending()) {
             throw new CoreError('binding_conflict')
           }
-          db.prepare("UPDATE native_bindings SET tier='limited' WHERE space_id=? AND member_id=? AND binding_rev=?")
-            .run(b.space_id, b.member_id, prior.binding_rev)
-          record(db, b.space_id, 'permission.invalidated', b.member_id, {
-            binding_rev: prior.binding_rev, policy_rev: prior.policy_rev, previous_tier: prior.tier,
+          if (!switching || policyChanged) {
+            db.prepare("UPDATE native_bindings SET tier='limited' WHERE space_id=? AND member_id=? AND binding_rev=?")
+              .run(b.space_id, b.member_id, prior.binding_rev)
+            record(db, b.space_id, 'permission.invalidated', b.member_id, {
+              binding_rev: prior.binding_rev, policy_rev: prior.policy_rev, previous_tier: prior.tier,
           })
+          }
         }
         if (!replacing) db.prepare(`UPDATE native_bindings SET policy_rev=?,expires_at=?,runtime_hash=?
           WHERE space_id=? AND member_id=? AND binding_rev=?`).run(b.policy_rev, b.expires_at,
@@ -89,6 +92,12 @@ export class Turns {
           prior?.paused_by ?? null, runtimeHash(b), b.platform)
         record(db, b.space_id, 'binding.selected', b.member_id,
           { binding_rev: b.binding_rev, policy_rev: b.policy_rev, purpose: b.purpose })
+      }
+      if (switching && prior && prior.policy_rev===b.policy_rev) {
+        db.prepare('UPDATE native_bindings SET tier=? WHERE space_id=? AND member_id=? AND binding_rev=?')
+          .run(prior.tier,b.space_id,b.member_id,b.binding_rev)
+        db.prepare("UPDATE deliveries SET binding_rev=? WHERE space_id=? AND member_id=? AND binding_rev=? AND policy_rev=? AND state='queued'")
+          .run(b.binding_rev,b.space_id,b.member_id,prior.binding_rev,b.policy_rev)
       }
       if (!prior && b.space_id!=='lobby') {
         const parent=db.prepare("SELECT tier FROM native_bindings WHERE space_id='lobby' AND member_id=? AND platform=? ORDER BY binding_rev DESC LIMIT 1")
@@ -119,7 +128,8 @@ export class Turns {
     atomic(this.db,()=>{
       this.check()
       const hash=sameSession(binding)
-      if (this.db.prepare('SELECT 1 FROM native_bindings WHERE session_hash=? AND platform=?').get(hash,binding.platform)) {
+      if (this.db.prepare('SELECT 1 FROM native_bindings WHERE session_hash=? AND platform=?').get(hash,binding.platform) &&
+          (!this.ledger.book.current(binding)||!this.ledger.book.allowed(this.ledger.book.current(binding),binding.space_id))) {
         throw new CoreError('binding_conflict',409)
       }
       this.db.prepare('UPDATE native_bindings SET session_hash=?,runtime_hash=? WHERE space_id=? AND member_id=? AND binding_rev=?')
@@ -188,6 +198,7 @@ export class Turns {
     const inputs = rows.map(r => r.message_id)
     const asked = this.ledger.questions.open(b.space_id,b.member_id).map(q => q.question)
     const prompt = project(this.ledger.preferences?.decorate(this.binding)??this.binding, key, {
+      ...this.ledger.book?.project(this.binding),
       members: this.ledger.dispatch.roster(b.space_id),
       ...(b.space_id==='lobby'?{room_options:this.ledger.optionsFor(b.member_id)}:{}),
       ...(asked.length?{waiting_for_user:asked}:{}),
@@ -285,7 +296,7 @@ export class Turns {
     })
   }
 
-  finish(id, result, source) {
+  finish(id, result, source, pure=false) {
     const b = this.binding
     let mayAct=false
     atomic(this.db, () => {
@@ -310,6 +321,13 @@ export class Turns {
       const last = JSON.parse(turn.amendments).at(-1)
       if (last && result.change === last.tag) {
         this.db.prepare("UPDATE native_turns SET amendment_state='acknowledged' WHERE attempt_id=?").run(id)
+      }
+      if (!stop && !turn.control && !turn.mixed && !result.redacted && source==='session.prompt' &&
+          this.ledger.book?.finish(b,turn,result,pure)) { this.bump();return }
+      if (result.kind==='select') {
+        this.db.prepare("UPDATE native_turns SET state='ended_without_reply',reason='selection_deferred' WHERE attempt_id=?").run(id)
+        this.bump()
+        return
       }
       let reply = null
       if (result.kind === 'reply') {
@@ -337,7 +355,9 @@ export class Turns {
     })
     if (mayAct) {
       try {
-        const room=this.ledger.act(b,id,result.room_action)
+        const {session_action,...action}=result.room_action
+        const room=this.ledger.act(b,id,action)
+        if (['create','join'].includes(action.action)) this.ledger.book?.room(b,room,session_action)
         record(this.db,b.space_id,'room.action_applied',id)
         this.ledger.dispatch.changed(this.ledger.space(room),'membership')
       } catch {

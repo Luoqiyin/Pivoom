@@ -86,6 +86,7 @@ export class NativeSession {
     if (this.deferred) return
     this.#problemAt=undefined
     this.#reloadPending = false
+    this.catalogHash=this.checked=null
     const connection = this.#connection = Symbol()
     const current = () => !this.#closed && connection === this.#connection
     const pending = this.turns.pending()
@@ -106,6 +107,7 @@ export class NativeSession {
         this.lifecycle.allocate=null
       }
       const tier = this.turns.check().tier
+      if (this.binding.user_session && this.turns.ledger.book.current(this.binding)?.access!=='granted') throw Error('access_revoked')
       const callbacks = {
         canLoad: () => current() && !this.#reloadPending && this.turns.check().tier === tier,
         modeChanged: () => { if (current() && !this.#replay) this.changed() },
@@ -168,6 +170,8 @@ export class NativeSession {
       if (this.binding.platform === 'codex' && (actual?.status !== 'verified' || actual.applied_tier !== tier)) {
         throw Error('native_permission_mismatch')
       }
+      if (this.binding.choice_reason && this.binding.platform==='agy' &&
+          (actual?.status!=='reported' || actual.asks!=='always')) throw Error('native_permission_mismatch')
       const recovered = this.#replay.final()
       if (pending && recovered && pending.control !== 'stop_now') {
         this.turns.finish(pending.attempt_id, recovered, 'session.load')
@@ -226,6 +230,18 @@ export class NativeSession {
     }
   }
 
+  async retarget(target) {
+    if (this.#closed || this.running || this.status!=='ready' || this.turns.pending()) throw conflict()
+    const binding=Object.freeze({...this.binding,...target,binding_rev:this.binding.binding_rev+1})
+    const turns=new Turns(this.turns.ledger,binding)
+    turns.install(db=>this.lifecycle.persist(db,binding),true)
+    this.turns=turns
+    this.binding=binding
+    this.catalogHash=null
+    this.#watchExpiry()
+    await this.#reopen(true)
+  }
+
   activate() {
     if (!this.deferred) return
     this.deferred=false
@@ -263,6 +279,7 @@ export class NativeSession {
     const result = {
       binding:{title:this.binding.verified?this.binding.title:display_name,purpose,exclusive:this.binding.exclusive,
         expires_at:this.binding.expires_at,binding_rev,verified:!!this.binding.verified},
+      ...(this.waitReason?{session_wait:this.waitReason}:{}),
       platform: this.binding.platform, permission_scope: 'platform_requests_only',
       native_permissions: this.#connection ? this.#client?.nativePermissions ?? null : null,
       tier_pending: this.binding.platform === 'codex' && (this.#reloadPending || this.#phase === 'loading'),
@@ -299,6 +316,7 @@ export class NativeSession {
     const stream = this.#active
     if (!stream) return
     const id = stream.turn.attempt_id
+    if (update.sessionUpdate==='tool_call') stream.usedTool=true
     stream.accept(update)
     if (update.sessionUpdate === 'usage_update') {
       const usage = {}
@@ -331,6 +349,8 @@ export class NativeSession {
     const id = stream.turn.attempt_id
     try {
       this.turns.check()
+      if (this.binding.user_session && this.turns.ledger.book.current(this.binding)?.access!=='granted') throw Error('access_revoked')
+      this.checked=false
       let result = await this.#client.prompt(prompt,id,images)
       // agy can end the first RPC as soon as it accepts a second prompt.
       // Keep the original attempt and stream until every in-flight control settles.
@@ -351,8 +371,8 @@ export class NativeSession {
       } else if (turn.control === 'stop_now') {
         this.turns.state(id, 'withheld', { reason: 'completed_before_cancel' })
       } else {
-        const answer = stream.final(true)
-        if (answer) this.turns.finish(id, answer, 'session.prompt')
+        const answer = stream.final(!this.binding.user_session)
+        if (answer) this.turns.finish(id, answer, 'session.prompt',result.noEffects===true&&!stream.usedTool)
         // Some platforms end the turn at a refusal, without another word.
         else if (stream.refused && stream.reason === 'no_outward_answer') {
           this.turns.state(id, 'ended_without_reply', { reason:'approval_declined' })

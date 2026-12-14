@@ -109,7 +109,7 @@ export class Dispatch {
         items.push({...row,item_id:'decision-'+row.attempt_id,kind:'decision'})
       }
     }
-    items.push(...this.ledger.questions.attention())
+    items.push(...this.ledger.questions.attention(),...this.ledger.book.attention())
     return {items:items.sort((a,b)=>b.created_at.localeCompare(a.created_at))}
   }
 
@@ -317,7 +317,7 @@ export class Dispatch {
       const b = s.binding
       const row = this.db.prepare("SELECT min(due_ms) due FROM deliveries WHERE space_id=? AND member_id=? AND state='queued'")
         .get(b.space_id,b.member_id)
-      if (row.due != null) next = Math.min(next,row.due)
+      if (row.due != null && !s.preparing) next = Math.min(next,Math.max(row.due,s.retryAt??0))
     }
     if (Number.isFinite(next)) this.timer = setTimeout(() => this.flush(), Math.max(0,Math.max(this.#resumeAt,next) - Date.now()))
   }
@@ -332,7 +332,7 @@ export class Dispatch {
         "JOIN messages m USING(space_id,message_id) WHERE d.space_id=? AND d.member_id=? AND d.state='queued' " +
         "ORDER BY d.rowid").all(b.space_id,b.member_id)
       const first = rows.find(r => r.batch)
-      if (!first || first.due_ms > Date.now()) continue
+      if (!first || first.due_ms > Date.now() || s.retryAt>Date.now() || !this.ledger.book.gate(s)) continue
       const job = atomic(this.db, () => {
         const last = rows.find(r => r.batch && r.batch !== first.batch)?.pos ?? Infinity
         const selected = rows.filter(r => r.batch === first.batch || (!r.batch && r.pos < last))

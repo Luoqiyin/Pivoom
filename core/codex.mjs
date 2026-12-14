@@ -248,6 +248,7 @@ export class CodexClient extends LocalRpc {
       }
       return
     }
+    if (p.item && !['userMessage','agentMessage','reasoning'].includes(p.item.type)) a.effectPossible=true
     if (method === 'item/started' && p.item?.type === 'fileChange') a.changes.set(p.item.id,p.item.changes)
     if (method === 'item/completed') {
       if (p.item.type === 'userMessage') this.user(p.item)
@@ -264,6 +265,10 @@ export class CodexClient extends LocalRpc {
     }
     this.callbacks.evidence?.(a.attempt,'terminal',turn.id,
       ['completed','interrupted','failed'].includes(turn.status) ? turn.status : 'unknown')
-    a.done.resolve({stopReason:({completed:'end_turn',interrupted:'cancelled',failed:'platform_failed'})[turn.status]})
+    const noEffects=!a.effectPossible && Array.isArray(turn.items) &&
+      turn.items.filter(i=>i.type==='userMessage').length===1 &&
+      turn.items.some(i=>i.type==='userMessage' && i.clientId===a.attempt) &&
+      turn.items.some(final) && turn.items.every(i=>['userMessage','agentMessage','reasoning'].includes(i.type))
+    a.done.resolve({...(noEffects?{noEffects:true}:{}),stopReason:({completed:'end_turn',interrupted:'cancelled',failed:'platform_failed'})[turn.status]})
   }
 }

@@ -57,14 +57,26 @@ export class Platforms {
       const sessions=await this.rpc(platform,config,async rpc=>{
         if (platform==='codex') {
           const {data}=await rpc.request('thread/list',{limit:100,archived:false})
-          return data.filter(t=>!['active','systemError'].includes(t.status?.type))
-            .map(t=>({session_ref:t.id,cwd:t.cwd,title:t.name??t.title,last_used:t.updatedAt*1000}))
+          return data
+            .map(t=>({session_ref:t.id,cwd:t.cwd,title:t.name??t.title,last_used:t.updatedAt*1000,created_at:t.createdAt*1000,busy:t.status?.type==='active',unavailable:t.status?.type==='systemError'}))
         }
         const result=await rpc.request('session/list',{})
         return result.sessions.map(t=>({session_ref:t.sessionId,cwd:t.cwd,title:t.title,last_used:t.updatedAt}))
       })
       return {installed:true,executable,sessions}
     } catch { return {installed:true,executable,sessions:[],problem:'discovery_failed'} }
+  }
+
+  async inspect({platform,session_ref:threadId,cwd}) {
+    if (platform!=='codex') return 'unknown'
+    const executable=this.executable(platform)
+    if (!executable) return 'unknown'
+    return this.rpc(platform,{executable,cwd:this.root},async rpc=>{
+      const {thread}=await rpc.request('thread/read',{threadId,includeTurns:false})
+      if (thread?.id!==threadId || thread.cwd!==cwd) return 'unknown'
+      if (!['idle','notLoaded'].includes(thread.status?.type)) return 'busy'
+      return (await rpc.request('thread/queue/list',{threadId})).data.length?'busy':'idle'
+    })
   }
 
   async create(platform,executable) {

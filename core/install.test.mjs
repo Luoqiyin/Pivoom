@@ -22,10 +22,11 @@ async function until(check) {
   assert.fail('condition not met')
 }
 
-async function fixture(t) {
+async function fixture(t,sessionPolicy) {
   const dir=mkdtempSync(join(tmpdir(),'pivoom-install-'))
   const f={dir,bin:join(dir,'private-binary'),loads:[],created:[],calls:[],probes:[],installed:true}
   const platforms={
+    inspect:async()=>f.external??'idle',
     executable:()=>f.installed?f.bin:null,
     list:async()=>({installed:f.installed,sessions:[{session_ref:'private-id',cwd:dir,title:f.title??'private-command'}]}),
     async create(platform) {
@@ -44,8 +45,8 @@ async function fixture(t) {
     async close(){},
     async prompt(text,attempt) {
       const input=JSON.parse(text.split('\n').at(-1).slice('用户正文 '.length))
-      const emit=(reply,room_action)=>cb.update({sessionUpdate:'agent_message_chunk',
-        content:{type:'text',text:JSON.stringify({attempt,kind:'reply',reply,room_action})}})
+      const emit=(reply,room_action,extra)=>cb.update({sessionUpdate:'agent_message_chunk',
+        content:{type:'text',text:JSON.stringify({attempt,kind:'reply',reply,room_action,...extra})}})
       if (typeof input==='string') {
         f.probes.push(b)
         if (f.gate) await f.gate.promise
@@ -53,9 +54,9 @@ async function fixture(t) {
         emit(f.fail?'invalid':input.split(' ').at(-1))
         return {stopReason:'end_turn'}
       }
-      return new Promise(resolve=>f.calls.push({b,input,text,cb,attempt,finish(reply,action){
-        emit(reply,action)
-        resolve({stopReason:'end_turn'})
+      return new Promise(resolve=>f.calls.push({b,input,text,cb,attempt,finish(reply,action,extra,noEffects=false){
+        emit(reply,action,extra)
+        resolve({stopReason:'end_turn',noEffects})
       }}))
     },
   })
@@ -65,7 +66,7 @@ async function fixture(t) {
     return platform==='agy'?[{platform:'antigravity',window:null,used_percent:null,observed_at:null,resets_at:null,reason:'no_reading'}]:
       [{window:'week',used_percent:33,observed_at:new Date().toISOString(),reason:'private-id'}]
   }
-  f.start=async()=>{f.host=await openHost({data_dir:dir},{platforms,factory,quota,timing:{quiet:5,limit:20}})}
+  f.start=async()=>{f.host=await openHost({data_dir:dir},{platforms,factory,quota,sessionPolicy,timing:{quiet:5,limit:20}})}
   await f.start()
   t.after(async()=>{await f.host.close();rmSync(dir,{recursive:true,force:true,maxRetries:3})})
   f.cmd=msg=>f.host.command({instance_id:f.host.keys.instance_id,command_id:randomUUID(),...msg})
@@ -98,7 +99,7 @@ test('connection is private, single-use, verified, fenced on failure, replaceabl
   await f.req('/member.connect',{},404)
   const {ref}=discovery.platforms[0].sessions[0]
   f.lost=true
-  await assert.rejects(f.connect({ref,exclusive:true}),/connection_lost/)
+  await assert.rejects(f.connect(),/connection_lost/)
   await assert.rejects(f.connect({ref,exclusive:true}),/invalid_ref/)
   assert.equal((await f.native()).members.length,0)
   f.lost=false
@@ -123,7 +124,8 @@ test('connection is private, single-use, verified, fenced on failure, replaceabl
   f.calls[0].finish('done')
   await until(async()=> (await f.native()).binding.state==='ready')
   const chosen=(await f.req('/platforms')).platforms[0].sessions[0].ref
-  assert.equal((await f.connect({member_id,binding_rev,ref:chosen,exclusive:true})).binding_rev,2)
+  await assert.rejects(f.connect({member_id,binding_rev,ref:chosen,exclusive:true}),/invalid_ref/)
+  assert.equal((await f.connect({member_id,binding_rev})).binding_rev,2)
   await f.host.close()
   await f.start()
   assert.equal((await f.native()).binding.binding_rev,2)
@@ -489,7 +491,7 @@ test('trusted renewal extends expired lobby and room grants together even after 
   assert.equal(new Set(f.loads.map(b=>b.session_ref)).size,2)
 })
 
-test('session labels stay private even after a trusted selection',async t=>{
+test('legacy discovery and member connections do not reveal user titles or accept direct refs',async t=>{
   const f=await fixture(t)
   f.title='  读书\n笔记\u202e\u200b'+ '甲'.repeat(100)
   const {sessions}=await f.cmd({type:'platform.sessions',platform:'codex'})
@@ -498,7 +500,7 @@ test('session labels stay private even after a trusted selection',async t=>{
   assert.doesNotMatch(sessions[0].title,/[\p{Cc}\p{Cf}]/u)
   assert.deepEqual(Object.keys(sessions[0]).sort(),['last_used','ref','title'])
   await f.req('/platform.sessions',{platform:'codex'},404)
-  const chosen=await f.connect({ref:sessions[0].ref,exclusive:true})
+  const chosen=await f.connect()
   for(const out of [chosen,await f.req('/platforms'),await f.native()]) assert.doesNotMatch(JSON.stringify(out),/读书|private-id/)
   await assert.rejects(f.connect({ref:sessions[0].ref,exclusive:true}),/invalid_ref/)
 })
@@ -599,4 +601,118 @@ test('reconnect is private, exclusive and retains the original session, tier and
   await assert.rejects(f.cmd(input),/not_reconnectable/)
   assert.equal((await f.native()).attempts[0].state,'unknown_outcome')
   assert.equal(f.calls.length,1)
+})
+
+test('member chooses a new session then returns, keeps tier and queued message, no repeated execution',async t=>{
+  const f=await fixture(t)
+  const {member_id:m}=await f.connect()
+  const path='/members/'+m+'/sessions'
+  const first=(await f.req(path)).current
+  await f.cmd({type:'permission.mode',member_id:m,space_id:'lobby',binding_rev:1,policy_rev:1,tier:'trusted'})
+  await until(async()=> (await f.native()).binding.state==='ready')
+  await f.send('lobby','choose',m)
+  await until(()=>f.calls.length===1)
+  assert.equal(f.calls[0].input.session.current,first)
+  assert.equal(f.calls[0].input.session.sessions.length,2)
+  await f.send('lobby','waiting',m)
+  f.calls[0].finish('',null,{kind:'select',session_action:{action:'new',purpose:'testing',reason:'new topic'}},true)
+  await until(()=>f.calls.length===2)
+  assert.notEqual(f.calls[1].b.session_ref,f.calls[0].b.session_ref)
+  assert.equal(f.loads.at(-1).tier,'trusted')
+  assert.deepEqual(f.calls[1].input.messages.map(m=>m.text),['choose'])
+  f.calls[1].finish('one',null,{session_purpose:'testing',progress:'done',next:'check'})
+  await until(()=>f.calls.length===3)
+  assert.equal(f.calls[2].input.messages[0].text,'waiting')
+  const second=(await f.req(path)).current
+  assert.equal((await f.req(path)).sessions.find(s=>s.key===second).next,'check')
+  f.calls[2].finish('two',null,{session_action:{action:'use',key:first,reason:'old topic'}})
+  await until(async()=> (await f.snapshot('lobby')).length===4)
+  await f.host.close()
+  await f.start()
+  await f.send('lobby','return',m)
+  await until(()=>f.calls.length===4)
+  assert.equal(f.calls[3].b.session_ref,f.calls[0].b.session_ref)
+  assert.equal(f.loads.at(-1).tier,'trusted')
+  assert.equal((await f.req(path)).current,first)
+  assert.equal((await f.native()).attempts.filter(t=>t.state==='selected').length,1)
+  f.calls[3].finish('three')
+})
+
+test('user session requires private allow, checks busy every time and respects revocation',async t=>{
+  const f=await fixture(t)
+  const {member_id:m}=await f.connect()
+  const path='/members/'+m+'/sessions'
+  const user=(await f.req(path)).sessions.find(s=>s.origin==='user')
+  const pick={action:'use',key:user.key,reason:'old topic'}
+  await f.send('lobby','one',m)
+  await until(()=>f.calls.length===1)
+  f.calls[0].finish('a',null,{session_action:pick})
+  const card=async()=> (await f.req('/attention')).items.find(i=>i.kind==='session_access')
+  await until(card)
+  const denied=await card()
+  await f.req('/session-access/'+denied.request_id+'/allow',{},404)
+  await f.req('/session-access/'+denied.request_id+'/deny',{})
+  assert.equal(await card(),undefined)
+  await f.send('lobby','two',m)
+  await until(()=>f.calls.length===2)
+  f.calls[1].finish('b',null,{session_action:pick})
+  await until(card)
+  const c=await card()
+  await f.send('lobby','three',m)
+  await sleep(40)
+  assert.equal(f.calls.length,2)
+  assert.ok(!f.loads.some(r=>r.session_ref==='private-id'))
+  f.external='busy'
+  await f.cmd({type:'session.allow',request_id:c.request_id,member_id:m,revision:c.revision})
+  await sleep(80)
+  assert.equal(f.calls.length,2)
+  f.external='idle'
+  await until(()=>f.calls.length===3)
+  assert.equal(f.calls[2].b.session_ref,'private-id')
+  f.calls[2].finish('c')
+  await until(async()=> (await f.native()).binding.state==='ready')
+  await f.send('lobby','four',m)
+  await until(()=>f.calls.length===4)
+  assert.equal(await card(),undefined)
+  f.calls[3].finish('d')
+  await f.cmd({type:'session.revoke',key:user.key,member_id:m,revision:2})
+  await f.send('lobby','blocked',m)
+  await until(()=>f.calls.length===5)
+  assert.notEqual(f.calls[4].b.session_ref,'private-id')
+  f.calls[4].finish('done')
+})
+
+test('only approved single-human policy carries the creating session across rooms',async t=>{
+  for (const policy of [{},{approved:true,otherHumans:true},{approved:true}]) {
+    const f=await fixture(t,policy)
+    const {member_id:m}=await f.connect()
+    await f.send('lobby','make room',m)
+    await until(()=>f.calls.length===1)
+    f.calls[0].finish('ok',{action:'create',title:'quiet',visibility:'members'})
+    const room=async()=> (await f.req('/spaces')).spaces.find(s=>s.kind==='room')
+    await until(room)
+    await f.send((await room()).space_id,'hello',m)
+    await until(()=>f.calls.length===2)
+    assert.equal(f.calls[0].b.session_ref===f.calls[1].b.session_ref,!!policy.approved&&!policy.otherHumans)
+    f.calls[1].finish('done')
+  }
+})
+
+test('ordinary turns omit the unchanged catalog; an unproven selection does not run twice',async t=>{
+  const f=await fixture(t)
+  const {member_id:m}=await f.connect()
+  await f.send('lobby','first',m)
+  await until(()=>f.calls.length===1)
+  f.calls[0].finish('ok')
+  await until(async()=> (await f.snapshot('lobby')).length===2)
+  await f.send('lobby','second',m)
+  await until(()=>f.calls.length===2)
+  assert.equal(f.calls[1].input.session.sessions,undefined)
+  f.calls[1].finish('',null,{kind:'select',session_action:{action:'new',reason:'different',purpose:'second'}})
+  await until(async()=> (await f.native()).attempts[0].reason==='selection_deferred')
+  await f.send('lobby','third',m)
+  await until(()=>f.calls.length===3)
+  assert.equal(f.calls[2].input.messages[0].text,'third')
+  assert.notEqual(f.calls[2].b.session_ref,f.calls[1].b.session_ref)
+  f.calls[2].finish('done')
 })

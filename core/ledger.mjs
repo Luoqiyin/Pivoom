@@ -77,6 +77,7 @@ export class Ledger extends Rooms {
       if (message.author_id!==operator || message.status!=='posted') throw missing()
       // Claim reserves every input, even a summary folded into another turn.
       if (message.deliveries.some(d=>d.attempt_id) ||
+          this.query("SELECT 1 FROM native_turns t,json_each(t.inputs) i WHERE t.space_id=? AND t.state='selected' AND i.value=?").get(id,key) ||
           this.query('SELECT 1 FROM native_turns WHERE space_id=? AND message_id=?').get(id,key)) {
         throw new CoreError('already_started',409)
       }
