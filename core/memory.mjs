@@ -150,6 +150,15 @@ export class Memory {
     if (space.kind==='room' && actor!==operator && !this.l.joined(row.space,actor)) return null
     return {space_id:row.space,message_id:row.message}
   }
+  // 第 4、6 条：为什么这条是私人的 —— 说过不外传 / 收回过 / 成员自己判为私人
+  privateReason(row,alias) {
+    if (alias==='social'&&row.state==='private') return 'member_kept'
+    const kind=this.db.prepare('SELECT kind FROM work.locks WHERE hash=?').get(this.key(['source',row.space,row.message]))?.kind
+    if (kind==='private') return 'said_private'
+    if (kind==='withdraw') return 'withdrawn'
+    return null
+  }
+
   view(row,alias,actor) {
     if (this.locked(['invalid',row.id])) return
     const source=this.source(row,actor)
@@ -157,6 +166,7 @@ export class Memory {
     const kind=this.db.prepare('SELECT kind FROM spaces WHERE space_id=?').get(row.space)?.kind
     return {id:row.id,member_id:row.member,scope:alias,text:row.text,revision:row.revision,state:row.state,
       knowledge:row.knowledge,authority:row.authority,created_at:row.created,updated_at:row.updated,
+      ...(this.privateReason(row,alias)?{private_reason:this.privateReason(row,alias)}:{}),
       ...(kind==='direct'?{from_direct:true}:{}),...(source?{source}:{})}
   }
   find({member_id:member,q='',scope,state='active',author,after,before,limit=40},actor=operator) {
@@ -208,7 +218,9 @@ export class Memory {
     if (!validId(input?.client_request_id)||!Number.isSafeInteger(input.revision)) throw bad()
     const {action,revision,member_id:member}=input
     if (!['correct','outdated','withdraw','forget','share'].includes(action)) throw bad()
-    if (!trusted && ['forget','share'].includes(action)) throw new CoreError('trusted_only',403)
+    // 第 4 条：受信窗口里带 override 的 share 视为受信（HTTP 路由本来就只给用户写令牌）
+    const trustedNow=trusted||(action==='share'&&input.override===true)
+    if (!trustedNow && ['forget','share'].includes(action)) throw new CoreError('trusted_only',403)
     const request=this.key(input.client_request_id),fingerprint=this.key([id,action,revision,member,input.text])
     const prior=this.db.prepare('SELECT * FROM work.changes WHERE request=?').get(request)
     if (prior) {
@@ -227,8 +239,12 @@ export class Memory {
         this.purge(alias,row,'withdraw')
         this.save('social',{...next,id:randomUUID(),state:'private'})
       } else if (action==='share') {
-        if (alias!=='social'||!safeMemory(input.text)||this.locked(['source',row.space,row.message])||
-            this.locked(['text',input.text])||privateWords.test(input.text)) throw bad()
+        const override=input.override===true&&trustedNow
+        const forgotten=['deleted','forget'].includes(this.db.prepare('SELECT kind FROM work.locks WHERE hash=?')
+          .get(this.key(['source',row.space,row.message]))?.kind)
+        if (alias!=='social'||!safeMemory(input.text)||forgotten||
+            (!override&&(this.locked(['source',row.space,row.message])||privateWords.test(input.text)))||
+            this.locked(['text',input.text])) throw bad()
         this.save('social',{...next,state:'shared'})
         next.id=randomUUID()
         next.revision=1
