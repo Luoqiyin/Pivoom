@@ -13,6 +13,7 @@ export function createQuickJump({
   spaceOf,
   titleOf,
   getDraftIds,
+  getSavedCount = () => 0,
   onOpenSpace,
   onOpenView,
   onOpenMessage,
@@ -70,9 +71,11 @@ export function createQuickJump({
     const { text, authorId: activeAuthor } = effectiveQuery()
     const filteringMessagesOnly = !text && Boolean(activeAuthor || timeWindow !== 'all')
 
+    const savedCount = getSavedCount()
     const views = [
       { id: 'inbox', title: '待我处理', keywords: 'inbox 审批 批准 问题', meta: '页面', badge: ui.inbox.length },
       ...(has('listMemories') ? [{ id: 'memory', title: '记忆', keywords: 'memory 记住了 共享', meta: '页面' }] : []),
+      ...(savedCount > 0 ? [{ id: 'saved', title: '收藏', keywords: 'saved 稍后看 书签 星标', meta: '页面', badge: savedCount }] : []),
     ]
     const actions = [
       { id: 'newRoom', title: '新建房间', keywords: '开房 创建 房间', meta: '操作' },
@@ -307,7 +310,7 @@ export function createQuickJump({
         : space?.kind === 'direct'
           ? avatar({ member_id: space.member_ids?.[0] || space.space_id, display_name: space.title })
           : el('span', { className: 'desk-qj__mark', 'aria-hidden': 'true' },
-            entry.kind === 'space' ? '#' : entry.kind === 'view' ? (entry.viewId === 'memory' ? '※' : '!') : '›')
+            entry.kind === 'space' ? '#' : entry.kind === 'view' ? (entry.viewId === 'memory' ? '※' : entry.viewId === 'saved' ? '★' : '!') : '›')
       nodes.push(el('button', {
         type: 'button',
         id: `qj-opt-${idx}`,
