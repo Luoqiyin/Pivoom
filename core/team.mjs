@@ -6,6 +6,7 @@ import { now, record } from './storage.mjs'
 // holds a runaway exchange; to be set by what real members need.
 export const ROUNDS = 6
 const PLATFORM = { codex:'Codex', agy:'Antigravity' }
+const MAY = { observe:'只能读取和搜索', limited:'改文件和联网要先问用户', trusted:'工作文件夹里可以直接改，其余要先问用户', full:'不用先问用户' }
 
 // What members need to know of each other to work together, and how far they may go before the user is told.
 // Who does what is theirs to settle: nothing here picks a member or starts work.
@@ -40,12 +41,15 @@ export class Team {
     return this.ledger.dispatch.members(space).filter(m=>m.tier).map(m=>{
       const card={member_id:m.member_id,display_name:m.display_name}
       if (m.member_id===self) return card
-      const own=sessions.filter(s=>s.binding.member_id===m.member_id)
+      // Busy only where the reader may look: being at work in a private chat is not for others to know.
+      const own=sessions.filter(s=>s.binding.member_id===m.member_id && this.ledger.allowed(s.binding.space_id,self))
+      const sight=this.ledger.dispatch.get(space,m.member_id)?.imageSupport
       const left=this.left(m.platform)
       const about=this.about(m.member_id)
       return {...card,platform:PLATFORM[m.platform]??m.platform,
         state:m.state==='unavailable'?'unavailable':own.some(s=>s.status==='busy')?'busy':m.state==='paused'?'paused':'free',
-        ...(left===null?{}:{quota_left_percent:left}),...(about?{about}:{})}
+        may:MAY[m.tier],...(typeof sight==='boolean'?{sees_images:sight}:{}),
+        ...(left===null?{}:{quota_left_percent:left}),...(about?{says_of_itself:about}:{})}
     })
   }
 

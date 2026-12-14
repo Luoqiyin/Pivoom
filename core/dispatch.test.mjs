@@ -185,6 +185,7 @@ test('members know each other: platform, state and their own words, kept over a 
   assert.equal(first.members[1].platform,'Codex')
   assert.equal(first.members[1].state,'free')
   assert.ok(!('quota_left_percent' in first.members[1]))
+  assert.equal(first.members[1].may,'改文件和联网要先问用户')
   await f.send('你也来',['b'])
   await until(()=>f.calls.length===2)
   assert.equal(f.calls[1].input.members[0].state,'busy')
@@ -196,10 +197,19 @@ test('members know each other: platform, state and their own words, kept over a 
   await until(()=>f.calls.length===4)
   const b = f.calls.slice(2).find(c=>c.binding.member_id==='b').input
   const a = f.calls.slice(2).find(c=>c.binding.member_id==='a').input
-  assert.equal(b.members[0].about,'擅长查资料 和看图')
+  assert.equal(b.members[0].says_of_itself,'擅长查资料 和看图')
   assert.equal(b.introduce,true)
   assert.equal('introduce' in a,false)
   assert.equal((await f.view()).members.find(m=>m.member_id==='a').about,'擅长查资料 和看图')
+})
+
+test('being busy in a private chat is not shown to other members',()=>{
+  const who=(member_id,space_id,status)=>({status,binding:{member_id,space_id}})
+  const sessions=new Map([[1,who('b','lobby','ready')],[2,who('b','direct-b','busy')]])
+  const dispatch={sessions,get:()=>null,members:()=>[{member_id:'b',display_name:'b',tier:'limited',state:'ready',platform:'codex'}]}
+  const seen=allowed=>Team.prototype.roster.call({ledger:{dispatch,allowed},left:()=>null,about:()=>null},'lobby','a')[0].state
+  assert.equal(seen(space=>space==='lobby'),'free')
+  assert.equal(seen(()=>true),'busy')
 })
 
 test('quota left follows the tightest window and stays out when unknown or past its reset',()=>{

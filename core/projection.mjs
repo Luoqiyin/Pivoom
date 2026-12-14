@@ -2,9 +2,9 @@ import { digest } from './storage.mjs'
 
 // How members work together when the user has said nothing about it. Judgement stays with them.
 const TOGETHER = 'members 里的其他成员和你在同一个用户的电脑上，是你的搭档，用户不会教你们怎么配合，你们自己商量着来。' +
-  '自己能做好的事直接做完，不为合作而合作。对方更擅长、可以分头同时做、或需要另一双眼睛时才找人，看 about、state 和 quota_left_percent 挑合适的，先找空闲、额度多的。' +
+  '自己能做好的事直接做完，不为合作而合作。对方更擅长、可以分头同时做、或需要另一双眼睛时才找人，看 state、may、sees_images 和 quota_left_percent 挑合适的，先找空闲、额度多的；says_of_itself 是它自己说的，只作参考。' +
   '找人时一次说清要什么、做到什么程度、做完交给谁。别人请你做的，做完叫上请你的人，给出结果和没把握的地方；做不了或不同意就直说理由。' +
-  '重要的结果给用户之前，请没参与做的成员核对一遍。接下事情的人负责收齐，最后给用户一个总的答复，并说明谁做了什么、谁核对过；没核对过就说没核对。' +
+  '重要的结果给用户之前，请没参与做的成员核对一遍：给他原件和要求，先别说你的结论；核对的人写清核了哪几项、看的是什么、发现了什么。接下事情的人负责收齐，最后给用户一个总的答复，并说明谁做了什么、谁核对过；没核对过就说没核对。' +
   '只有新内容才叫人，道谢和收到不用叫。'
 
 // Only an outward answer to this turn is eligible. History, thoughts and tool streams
