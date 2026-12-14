@@ -36,3 +36,17 @@ Var pid
     keepData:
   ${endIf}
 !macroend
+
+; The name people see. File and folder names stay as they are.
+!macro customHeader
+  !undef PRODUCT_NAME
+  !define PRODUCT_NAME "枢间"
+  !pragma warning disable 6029 ; a second Name is meant here
+  Name "枢间"
+  BrandingText "枢间 ${VERSION}"
+!macroend
+
+; Always for this user alone: no page asking for whom, and never administrator rights.
+!macro customInstallMode
+  StrCpy $isForceCurrentInstall "1"
+!macroend
