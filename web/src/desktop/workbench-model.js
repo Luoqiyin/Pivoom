@@ -115,3 +115,47 @@ export function inboxSummary(items) {
   if (problems) parts.push(`${problems} 项异常提醒`)
   return { total: list.length, approvals, decisions, problems, text: parts.join(' · ') }
 }
+
+// One-line progress strip shown directly beneath an origin message in chat.
+export function workProgressLine(work, nameOf) {
+  if (!work || work.state === 'verified') return null
+  const owner = work.owner_id ? `${nameOf(work.owner_id)} 主责` : '暂无主责（待认领）'
+  if (work.blocker) {
+    return {
+      warn: true,
+      text: `${owner} · 卡在：${work.blocker.reason}`,
+      roomId: work.room_id || work.source?.space_id || null,
+    }
+  }
+  const helpers = (work.participants || []).map((p) => `${nameOf(p.member_id)}${p.role === 'reviewer' ? '待核对' : '协助中'}`)
+  const tail = helpers.length ? helpers.join('、') : (work.progress || '进行中')
+  return {
+    warn: false,
+    text: `${owner} · ${tail}`,
+    roomId: work.room_id || work.source?.space_id || null,
+  }
+}
+
+// One-line collaboration & verification credit shown under a delivery bubble.
+// Solo work is honestly labelled solo, never dressed up as team collaboration.
+export function deliveryCreditLine(credit, nameOf) {
+  if (!credit || !credit.author_id) return null
+  const author = nameOf(credit.author_id)
+  const ver = credit.verification || { state: 'none' }
+  const others = (credit.contributors || []).filter((c) => c.member_id && c.member_id !== credit.author_id)
+  const verifiedByOther = ver.state === 'verified' && ver.by_member_id && ver.by_member_id !== credit.author_id
+  if (credit.solo || (!others.length && !verifiedByOther)) {
+    const suffix = ver.state === 'claimed' ? ' · 声称完成（仅自查）' : ''
+    return { kind: 'solo', text: `${author} 独立完成${suffix}` }
+  }
+  if (verifiedByOther) {
+    const checker = nameOf(ver.by_member_id)
+    const detail = [
+      ver.checked_count ? `核对 ${ver.checked_count} 项` : '独立核对',
+      ver.fixed_count ? `（补正 ${ver.fixed_count} 处）` : '',
+    ].join('')
+    return { kind: 'verified', text: `${author} 起草 · ${checker} ${detail} · 已核验` }
+  }
+  const helperText = others.length ? ` · ${others.map((c) => nameOf(c.member_id)).join('、')} 协助` : ''
+  return { kind: 'claimed', text: `${author} 起草${helperText} · 声称完成（待他人核验）` }
+}

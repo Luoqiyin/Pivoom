@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { filterDigest, filterWorks, inboxSummary, quotaLevel, summarizeMemberActivity, verificationText, workCounts } from './workbench-model.js'
+import { deliveryCreditLine, filterDigest, filterWorks, inboxSummary, quotaLevel, summarizeMemberActivity, verificationText, workCounts, workProgressLine } from './workbench-model.js'
 
 const nameOf = (id) => ({ a: 'Claude', b: 'Gemini' })[id] || '成员'
 
@@ -46,4 +46,24 @@ test('quotaLevel, summarizeMemberActivity, and inboxSummary report honest states
   const summary = inboxSummary([{ kind: 'approval' }, { kind: 'question' }, { kind: 'problem' }])
   assert.equal(summary.total, 3)
   assert.match(summary.text, /1 项等你批准或点头.*1 项等你决定.*1 项异常提醒/)
+})
+
+test('workProgressLine and deliveryCreditLine keep solo, claimed, and verified distinct', () => {
+  const line = workProgressLine({ owner_id: 'a', state: 'active', participants: [{ member_id: 'b', role: 'assist' }] }, nameOf)
+  assert.equal(line.warn, false)
+  assert.equal(line.text, 'Claude 主责 · Gemini协助中')
+  const blocked = workProgressLine({ owner_id: 'a', state: 'blocked', blocker: { reason: '等批准' } }, nameOf)
+  assert.equal(blocked.warn, true)
+  assert.match(blocked.text, /卡在：等批准/)
+  assert.equal(workProgressLine({ owner_id: 'a', state: 'verified' }, nameOf), null)
+
+  assert.deepEqual(deliveryCreditLine({ author_id: 'a', solo: true }, nameOf), { kind: 'solo', text: 'Claude 独立完成' })
+  assert.deepEqual(
+    deliveryCreditLine({ author_id: 'a', verification: { state: 'verified', by_member_id: 'b', checked_count: 3, fixed_count: 1 } }, nameOf),
+    { kind: 'verified', text: 'Claude 起草 · Gemini 核对 3 项（补正 1 处） · 已核验' },
+  )
+  assert.deepEqual(
+    deliveryCreditLine({ author_id: 'a', contributors: [{ member_id: 'b', role: 'assist' }], verification: { state: 'claimed' } }, nameOf),
+    { kind: 'claimed', text: 'Claude 起草 · Gemini 协助 · 声称完成（待他人核验）' },
+  )
 })

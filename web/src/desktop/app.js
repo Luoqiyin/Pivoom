@@ -16,6 +16,7 @@ import { closeLightbox, createAttachments } from './attach.js'
 import { closeMenu, openMenu, shouldSkipContextMenu } from './menu.js'
 import { buildSnippet, hasDraft, NavStack, ScrollMemory } from './nav-state.js'
 import { createVoice } from './voice.js'
+import { deliveryCreditLine, workProgressLine } from './workbench-model.js'
 import { UNSURE, besideText, canReconnect, canWithdrawMessage, coreText, deliveryRows, errorText, inboxItems, memberProblem, memberState, pausedAttempt, routeText, timeText } from './view.js'
 
 const core = window.desktop.core
@@ -31,7 +32,7 @@ export const ui = {
   // older: where the next page further up starts; null when the first message is here.
   spaces: [], roster: [], members: [], messages: [], older: null, attempts: [], inbox: [],
   space: 'lobby', view: 'space', panel: null, loaded: false,
-  waiting: [], hint: '', replyTo: null, amends: {}, answers: {}, follow: true, filter: '', open: unfolded(), source: null, rejoin: null, fromInbox: false, fromWorkbench: false,
+  waiting: [], hint: '', replyTo: null, amends: {}, answers: {}, follow: true, filter: '', open: unfolded(), source: null, rejoin: null, fromInbox: false, fromWorkbench: false, works: [],
 }
 const outbox = new Outbox(window.localStorage)
 const order = new Order(window.localStorage)
@@ -118,8 +119,9 @@ function captureScroll() {
 export async function load() {
   const mine = ++generation
   const space = ui.space
-  const [list, snapshot, native, lobby, waiting, inbox] = await Promise.all([
+  const [list, snapshot, native, lobby, waiting, inbox, wb] = await Promise.all([
     core.listSpaces(), core.snapshot({ space_id: space }), core.native({ space_id: space }), space === 'lobby' ? null : core.native({ space_id: 'lobby' }), core.getWaiting(), core.listInbox(),
+    has('getWorkbench') ? core.getWorkbench() : null,
   ])
   // A newer load or a switch of space has already taken over.
   if (mine !== generation) return
@@ -161,6 +163,7 @@ export async function load() {
   attachments.recall(space, () => new Set(outbox.items.flatMap((item) => item.attachment_ids || [])))
   ui.waiting = waiting
   if (inbox.ok) ui.inbox = inboxItems(inbox.data.items, nameOf, ui.waiting)
+  if (wb?.ok) ui.works = wb.data.works || []
   render()
   views[ui.view]?.refresh?.()
   quiet = false
@@ -1076,6 +1079,9 @@ function messageRow(message) {
   const quoted = message.reply_to_message_id && ui.messages.slice(0, mine ? at : at - 1).find((entry) => entry.message_id === message.reply_to_message_id)
   const further = message.reply_to_message_id && ui.older && !loaded(message.reply_to_message_id)
   const opened = (message.room_ids || []).map((id) => spaceOf(id)).filter(Boolean)
+  const linkedWork = ui.works.find((work) => work.origin?.space_id === ui.space && work.origin?.message_id === message.message_id)
+  const progressStrip = linkedWork ? workProgressLine(linkedWork, nameOf) : null
+  const credit = message.collaboration ? deliveryCreditLine(message.collaboration, nameOf) : null
   const author = memberOf(message.author_id) || { member_id: message.author_id, display_name: message.author_name || '成员' }
   const since = flash?.id === message.message_id ? performance.now() - flash.at : Infinity
   const lit = since < MOTION.duration.highlight
@@ -1098,6 +1104,11 @@ function messageRow(message) {
       attachments?.renderMessageAttachments(ui.space, message.attachments),
       message.ask ? questionCard(message, { jump, sending: outbox.items.some((entry) => !entry.error && entry.reply_to_message_id === message.message_id) }) : null),
     statusNodes,
+    progressStrip ? el('div', { className: 'desk-attempt desk-coop-line' + (progressStrip.warn ? ' desk-attempt--warn' : '') },
+      el('span', {}, progressStrip.text),
+      progressStrip.roomId && progressStrip.roomId !== ui.space ? button('进房间看过程', () => openSpace(progressStrip.roomId), 'desk-link', { data: { key: 'cr:' + message.message_id } }) : null,
+      has('getWorkbench') ? button('看工作台', () => openView('workbench'), 'desk-link', { data: { key: 'cw:' + message.message_id } }) : null) : null,
+    credit ? el('div', { className: 'desk-attempt desk-credit desk-credit--' + credit.kind }, el('span', {}, credit.text)) : null,
     opened.length ? el('div', { className: 'desk-attempt' }, el('span', {}, '从这里开了房间'), opened.map((room) => button(titleOf(room), () => openSpace(room.space_id), 'desk-link', { data: { key: `o:${message.message_id}:${room.space_id}` } }))) : null,
     el('div', { className: 'desk-tools' },
       String(message.body || '').trim() ? button('复制', () => copyMessage(message.body), 'desk-link', { data: { key: 'c:' + message.message_id } }) : null,

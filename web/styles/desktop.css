@@ -225,6 +225,11 @@ li.is-lifted .desk-item::before, .desk-group.is-lifted::before { background: var
 .desk-bar--critical span { background: var(--status-guard); }
 .desk-wb-qat { font-size: 11px; color: var(--ink-muted); }
 .desk-wb-member__acts { padding-top: 6px; border-top: 1px solid var(--border-hairline); gap: 10px; }
+.desk-coop-line { font-size: 12px; color: var(--ink-secondary); }
+.desk-credit { font-size: 12px; color: var(--ink-muted); }
+.desk-credit--verified { color: var(--status-ok); }
+.desk-panel-works { display: flex; flex-direction: column; gap: 8px; }
+.desk-panel-work { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border: 1px solid var(--border-hairline); border-radius: var(--radius-sm); background: var(--bg-elevated); font-size: 12.5px; }
 .desk-kind { padding: 1px 8px; border-radius: var(--radius-pill); background: var(--status-neutral-bg); color: var(--status-neutral); font-size: 12px; }
 .desk-kind--approval, .desk-kind--session_access, .desk-kind--question, .desk-kind--decision { background: var(--status-warn-bg); color: var(--status-warn); }
 .desk-kind--problem { background: var(--status-guard-bg); color: var(--status-guard); }

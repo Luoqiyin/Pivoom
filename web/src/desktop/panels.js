@@ -7,6 +7,7 @@ import * as motion from './motion.js'
 import { suggestRoomTitle } from './nav-state.js'
 import { memoryView } from './memory.js'
 import { workbenchView } from './workbench.js'
+import { WORK_STATE, verificationText } from './workbench-model.js'
 import { INBOX, TIERS, sessionGroups, sessionText, deliveryDetail, errorText, madeBy, platformName, memberProblem, dayText, memberState, nativeText, platformState, quotaText, timeText } from './view.js'
 
 const core = window.desktop.core
@@ -155,10 +156,21 @@ function space(id) {
   const change = (label, fields) => button(label, () => act('updateSpace', { space_id: id, ...fields }))
   const move = (label, action, entry) => button(label, () => act('updateSpace', { space_id: id, action, member_id: entry.member_id }), 'desk-link', { 'aria-label': `${label}：${entry.display_name}`, data: { key: `${action}:${entry.member_id}` } })
   const person = (entry, state, action) => el('li', { className: 'desk-person' }, el('button', { type: 'button', className: 'desk-item', data: { key: 'p:' + entry.member_id }, onclick: () => openPanel('member', entry.member_id) }, avatar(entry), el('span', { className: 'desk-item__name' }, entry.display_name), state ? el('span', { className: 'desk-item__state' }, state) : null), action)
+  const spaceWorks = (ui.works || []).filter((item) => item.room_id === id || item.source?.space_id === id || item.origin?.space_id === id)
   return {
     title: titleOf(here),
     nodes: [
       here.summary ? block('', el('p', {}, here.summary)) : null,
+      spaceWorks.length ? block('正在做的事',
+        el('ul', { className: 'desk-list desk-panel-works' }, spaceWorks.map((item) => {
+          const st = WORK_STATE[item.state] || { label: '进行中', kind: 'active' }
+          const ver = verificationText(item.verification, nameOf)
+          return el('li', { className: 'desk-panel-work' },
+            row(el('span', { className: 'desk-mem-tag desk-mem-tag--' + st.kind }, st.label), el('strong', {}, item.title)),
+            note([item.owner_id ? `${nameOf(item.owner_id)} 主责` : '待认领', item.blocker ? `卡在：${item.blocker.reason}` : item.progress].filter(Boolean).join(' · ')),
+            el('p', { className: 'desk-wb-ver desk-wb-ver--' + ver.kind }, ver.text))
+        })),
+        has('getWorkbench') ? button('去工作台看完整五问', () => openView('workbench'), 'desk-link') : null) : null,
       block('成员', ui.members.length ? el('ul', { className: 'desk-list' }, ui.members.map((entry) => person(entry, memberState(entry), room && !closed ? move('请出去', 'leave', entry) : null))) : note('还没有成员')),
       outside.length ? block('不在这里', el('ul', { className: 'desk-list' }, outside.map((entry) => person(entry, '', move('请进来', 'invite', entry)))), note('请进来以后，能看到这里说过的话。')) : null,
       room ? block('房间', facts([['谁能看', here.visibility === 'members' ? '房间里的成员和你' : '所有成员'], ['来历', [madeBy(here, ui.human.member_id, nameOf), here.source ? button('看原话', () => openMessage(here.source.space_id, here.source.message_id), 'desk-link') : null]]]),
