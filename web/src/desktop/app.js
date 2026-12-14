@@ -15,6 +15,9 @@ import { copyText, renderMarkdown, restoreMarkdownScroll, stripMarkdown } from '
 import { closeLightbox, createAttachments } from './attach.js'
 import { closeMenu, openMenu, shouldSkipContextMenu } from './menu.js'
 import { buildSnippet, hasDraft, NavStack, ScrollMemory } from './nav-state.js'
+import { createQuickJump } from './quick-jump.js'
+import { SavedStore } from './saved-store.js'
+import { createSavedView } from './saved-view.js'
 import { createVoice } from './voice.js'
 import { UNSURE, besideText, canReconnect, canWithdrawMessage, coreText, deliveryRows, directMemorySyncText, errorText, inboxItems, memberProblem, memberState, pausedAttempt, routeText, starterPrompts, timeText, turnedTo } from './view.js'
 import { focusMemory } from './memory.js'
@@ -37,6 +40,7 @@ export const ui = {
 }
 const outbox = new Outbox(window.localStorage)
 const order = new Order(window.localStorage)
+const saved = new SavedStore(window.localStorage)
 const scrollMemory = new ScrollMemory()
 const navStack = new NavStack(20)
 let restoreSpot = null
@@ -108,6 +112,7 @@ const drafts = () => draftsOf(ui.space)
 let dragHint = ''
 let attachments = null
 let voice = null
+let quickJump = null
 const spaceHasDraft = (id) => !(ui.view === 'space' && id === ui.space) && hasDraft(draftsOf(id).load(), attachments?.count(id) || 0)
 
 function captureScroll() {
@@ -290,7 +295,7 @@ function tally() {
 }
 
 // Pages one comes back to after following something on them.
-const PAGES_BACK = new Set(['inbox', 'memory', 'workbench'])
+const PAGES_BACK = new Set(['inbox', 'memory', 'workbench', 'saved'])
 function currentLocation() {
   if (PAGES_BACK.has(ui.view)) return { kind: ui.view }
   if (ui.view === 'space') return { kind: 'space', spaceId: ui.space }
@@ -319,6 +324,7 @@ export function openSpace(id, { fromHistory = false, fromInbox = false, fromMemo
   if (sameSaved && loaded(sameSaved.id)) restoreSpot = sameSaved
   const returnTo = cameFrom({ fromInbox, fromMemory, fromWorkbench })
   Object.assign(ui, { view: 'space', space: id, follow: !sameSaved, hint: '', returnTo })
+  quickJump?.recordVisit(id)
   closeNav()
   readDraft()
   render()
@@ -731,6 +737,25 @@ function openMemberMenu(member, event) {
   ] })
 }
 
+function toggleSaved(message) {
+  const space = spaceOf(message.space_id || ui.space)
+  const added = saved.toggle({
+    message_id: message.message_id,
+    space_id: message.space_id || ui.space,
+    space_title: space ? titleOf(space) : '',
+    author_id: message.author_id,
+    author_name: nameOf(message.author_id),
+    body: message.body || '',
+    created_at: message.created_at,
+  })
+  render()
+  say(added ? '已加入收藏' : '已取消收藏', {
+    action: added
+      ? { label: '去收藏看', run: () => openView('saved') }
+      : { label: '撤销', run: () => { saved.add({ message_id: message.message_id, space_id: message.space_id || ui.space, space_title: space ? titleOf(space) : '', author_id: message.author_id, author_name: nameOf(message.author_id), body: message.body || '', created_at: message.created_at }); render() } },
+  })
+}
+
 function openMessageMenu(message, event) {
   if (shouldSkipContextMenu(event)) return
   event.preventDefault()
@@ -738,8 +763,10 @@ function openMessageMenu(message, event) {
   const closed = spaceOf()?.state === 'archived'
   const peer = !mine && memberOf(message.author_id)
   const withdrawable = !closed && has('withdrawMessage') && canWithdrawMessage(message, ui.human.member_id)
+  const isSaved = saved.has(message.message_id)
   openMenu({ x: event.clientX, y: event.clientY, opener: event.currentTarget, label: '消息操作', items: [
     String(message.body || '').trim() ? { label: '复制全文', action: () => copyMessage(message.body) } : null,
+    { label: isSaved ? '取消收藏' : '收藏这条', action: () => toggleSaved(message) },
     closed ? null : { label: '引用', action: () => { ui.replyTo = message.message_id; saveDraft(); renderComposer(); $('input').focus() } },
     { label: '从这条开房间', action: () => { ui.source = message; openView('newRoom') } },
     '---',
@@ -921,7 +948,8 @@ function renderNav() {
       item({ main: true, label: '待我处理', lead: mark('!'), badge: ui.inbox.length, current: ui.view === 'inbox', key: 'inbox', onclick: () => openView('inbox') }),
       ui.spaces.filter((space) => space.kind === 'lobby').map((space) => spaceItem(space, mark('#'))),
       has('getWorkbench') ? item({ main: true, label: '工作台', lead: mark('⊞'), current: ui.view === 'workbench', key: 'workbench', onclick: () => openView('workbench') }) : null,
-      has('listMemories') ? item({ main: true, label: '记忆', lead: mark('※'), current: ui.view === 'memory', key: 'memory', onclick: () => openView('memory') }) : null),
+      has('listMemories') ? item({ main: true, label: '记忆', lead: mark('※'), current: ui.view === 'memory', key: 'memory', onclick: () => openView('memory') }) : null,
+      saved.count() > 0 || ui.view === 'saved' ? item({ main: true, label: '收藏', lead: mark('★'), badge: saved.count(), current: ui.view === 'saved', key: 'saved', onclick: () => openView('saved') }) : null),
     ...placed.map(([name, nodes, entries]) => group(name, nodes, entries)),
     !known && ui.link !== 'ready' ? el('p', { className: 'desk-note' }, '连上后会列出房间和成员。') : null,
     said && el('div', { className: 'desk-group' }, section('found', '说过的话', said, { action: button('退出搜索', clearFilter, 'desk-link'), empty: el('p', { className: 'desk-note' }, '没有找到') })),
@@ -932,7 +960,8 @@ function renderNav() {
   badges = new Set(marked.keys())
   const strip = item({ label: rail ? '展开目录' : '收起目录', lead: mark(el('span', { className: 'desk-side' })), key: 'rail', onclick: () => setRail(!rail) })
   strip.classList.add('desk-fold-nav')
-  swap($('nav-foot'), [el('ul', { className: 'desk-list' }, has('getSettings') ? item({ label: '设置', lead: mark('⚙'), key: 'settings', onclick: () => setDialog(true) }) : null, strip)])
+  const qjBtn = item({ label: '快跳', state: 'Ctrl+K', lead: mark('⌘'), key: 'quickjump', onclick: () => quickJump?.open(document.activeElement) })
+  swap($('nav-foot'), [el('ul', { className: 'desk-list' }, qjBtn, has('getSettings') ? item({ label: '设置', lead: mark('⚙'), key: 'settings', onclick: () => setDialog(true) }) : null, strip)])
   const words = ui.loaded && ui.core.status === 'connecting' ? '正在重新连上本机核心…' : coreText(ui.core)
   if ($('core-text').textContent !== words) $('core-text').textContent = words
   $('core-status').dataset.state = ui.core.status
@@ -1144,11 +1173,12 @@ function messageRow(message) {
     if (statusNodes.length) statusNodes[statusNodes.length - 1].append(withdrawBtn)
     else statusNodes.push(el('div', { className: 'desk-attempt' }, el('span', {}, '正在排队，还没开始处理'), withdrawBtn))
   }
+  const isSaved = saved.has(message.message_id)
   return el('article', { className: 'msg-row ' + (mine ? 'msg-row--human' : 'msg-row--agent'), data: { message: message.message_id, motion: rowKey(message) } },
     el('div', { className: 'msg-card ' + (mine ? 'msg-card--human' : 'msg-card--agent') + (lit ? ' desk-flash' : ''), style: lit ? `--since: ${-Math.round(since)}ms` : null, oncontextmenu: (event) => openMessageMenu(message, event) },
       el('div', { className: 'msg-header' },
         el('span', { className: 'msg-author' }, mine ? null : avatar(author), el('span', { className: 'author-name' }, mine ? ui.human.display_name : author.display_name), to ? el('span', { className: 'desk-to' }, to) : null),
-        el('span', { className: 'msg-meta-right' }, message.private_memory ? el('span', { className: 'desk-msg-private' }, '只告诉对方') : null, timeText(message.created_at))),
+        el('span', { className: 'msg-meta-right' }, isSaved ? el('span', { className: 'desk-saved-tag' }, '★ 已收藏') : null, message.private_memory ? el('span', { className: 'desk-msg-private' }, '只告诉对方') : null, timeText(message.created_at))),
       quoted ? el('button', { type: 'button', className: 'msg-quote', data: { key: 'q:' + message.message_id }, onclick: () => jump(quoted.message_id) }, el('span', { className: 'msg-quote__author' }, nameOf(quoted.author_id)), el('span', { className: 'msg-quote__text' }, stripMarkdown(quoted.body))) : null,
       further ? el('button', { type: 'button', className: 'msg-quote', data: { key: 'q:' + message.message_id }, onclick: () => jump(message.reply_to_message_id) }, el('span', { className: 'msg-quote__text' }, '引用了更早的一条，点这里去看')) : null,
       String(message.body || '').trim() ? renderMarkdown(message.body, { id: message.message_id, mentions: mentionNames(message), el, onCopy: (ok) => say(ok ? '已复制' : '没复制上，请选中文字后再复制'), onRedraw: renderStream }) : null,
@@ -1167,6 +1197,7 @@ function messageRow(message) {
     opened.length ? el('div', { className: 'desk-attempt' }, el('span', {}, '从这里开了房间'), opened.map((room) => button(titleOf(room), () => openSpace(room.space_id), 'desk-link', { data: { key: `o:${message.message_id}:${room.space_id}` } }))) : null,
     el('div', { className: 'desk-tools' },
       String(message.body || '').trim() ? button('复制', () => copyMessage(message.body), 'desk-link', { data: { key: 'c:' + message.message_id } }) : null,
+      button(isSaved ? '已收藏' : '收藏', () => toggleSaved(message), 'desk-link', { data: { key: 'bm:' + message.message_id } }),
       spaceOf()?.state === 'archived' ? null : button('引用', () => { ui.replyTo = message.message_id; saveDraft(); renderComposer(); $('input').focus() }, 'desk-link', { data: { key: 'r:' + message.message_id } }),
       button('开房间', () => { ui.source = message; openView('newRoom') }, 'desk-link', { data: { key: 'n:' + message.message_id } }),
       button('依据', () => openPanel('message', message.message_id), 'desk-link', { data: { key: 'e:' + message.message_id } })))
@@ -1528,11 +1559,46 @@ voice = createVoice({
   onChange: () => renderComposer(),
   getVoice: () => window.desktop?.voice,
 })
+views.saved = createSavedView({
+  store: saved,
+  spaceOf,
+  titleOf,
+  openMessage,
+  copyMessage,
+  onRemove: (item) => {
+    saved.remove(item.message_id)
+    render()
+    say('已取消收藏', { action: { label: '撤销', run: () => { saved.add(item); render() } } })
+  },
+  onChange: () => render(),
+})
+quickJump = createQuickJump({
+  core,
+  has,
+  getUi: () => ui,
+  nameOf,
+  spaceOf,
+  titleOf,
+  getDraftIds: () => new Set(ui.spaces.filter((s) => spaceHasDraft(s.space_id)).map((s) => s.space_id)),
+  getSavedCount: () => saved.count(),
+  onOpenSpace: (id) => openSpace(id),
+  onOpenView: (view) => {
+    if (view === 'newRoom') ui.source = null
+    if (view === 'connect') ui.rejoin = null
+    openView(view)
+  },
+  onOpenMessage: (spaceId, messageId) => openMessage(spaceId, messageId),
+  onOpenDirect: (memberId) => openDirect(memberId),
+  onOpenSettings: () => setDialog(true),
+  onToggleRail: () => setRail(!rail),
+  isRail: () => rail,
+})
+quickJump.recordVisit(ui.space)
 $('btn-plus').addEventListener('click', openPlusMenu)
 $('btn-voice').addEventListener('click', () => voice.start())
 $('input').addEventListener('paste', (event) => attachments.handlePaste(event))
 attachments.bindDrop($('stage'), document.querySelector('.composer-box'))
-registerPopupCloser(() => closeLightbox() || closeMenu(true) || voice.cancel())
+registerPopupCloser(() => quickJump.close(true) || closeLightbox() || closeMenu(true) || voice.cancel())
 function focusSearch() {
   if (dialog || $('filter').classList.contains('hidden')) return
   if (rail && !phone.matches) setRail(false)
@@ -1553,7 +1619,14 @@ document.addEventListener('keydown', (event) => {
   const ctrl = event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey
   const key = event.key.toLowerCase()
   if (ctrl && key === 'b') { event.preventDefault(); return dialog ? undefined : setRail(!rail) }
-  if (ctrl && (key === 'k' || key === 'f')) { event.preventDefault(); return focusSearch() }
+  if (ctrl && key === 'k') {
+    event.preventDefault()
+    if (dialog) return
+    if (quickJump.isOpen()) quickJump.close(true)
+    else quickJump.open(document.activeElement)
+    return
+  }
+  if (ctrl && key === 'f') { event.preventDefault(); return focusSearch() }
   if (ctrl && event.key === ',') { if (has('getSettings')) { event.preventDefault(); setDialog(!dialog) } return }
   if (event.altKey && !event.ctrlKey && !event.shiftKey && !event.metaKey && event.key === 'ArrowLeft') {
     if (dialog) return
