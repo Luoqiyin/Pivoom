@@ -89,7 +89,7 @@ function events(instance_id) {
   }
 }
 
-export async function openHost({ data_dir, legacy_path, agy, bindings, routing, platform_paths }, { factory, timing, platforms, quota, notify = () => {} } = {}) {
+export async function openHost({ data_dir, legacy_path, agy, bindings, routing, platform_paths }, { factory, timing, platforms, quota, sessionPolicy, notify = () => {} } = {}) {
   const storage = openStorage(data_dir, legacy_path)
   const ledger = new Ledger(storage.db)
   const keys = { instance_id: randomUUID(), read_token: token(), write_token: token() }
@@ -103,7 +103,7 @@ export async function openHost({ data_dir, legacy_path, agy, bindings, routing, 
     list:async()=>({installed:false}),executable:()=>null,
     create:async()=>({session_ref:randomUUID(),cwd:data_dir}),
   }:new Platforms(data_dir,platform_paths))
-  const connections=new Connections(native,provider)
+  const connections=new Connections(native,provider,sessionPolicy)
   const refresh=()=>{
     const bins=new Map()
     for (const {binding:b,lifecycle} of native.sessions.values()) {
@@ -136,6 +136,19 @@ export async function openHost({ data_dir, legacy_path, agy, bindings, routing, 
       if (url === prefix + '/events') return stream.subscribe(res, currentHealth())
       if (url===prefix+'/settings') return json(res,200,preferences.get())
       if (url===prefix+'/storage') return json(res,200,preferences.storage())
+      const sessions=/^\/api\/v2\/members\/([\w-]{1,100})\/sessions(?:\?(.*))?$/.exec(url)
+      if (sessions) {
+        const params=new URLSearchParams(sessions[2])
+        const id=params.get('space_id')??'lobby'
+        const s=native.get(id,sessions[1])??native.root(sessions[1])
+        if (!s) throw new CoreError('not_found',404)
+        const binding={...s.binding,space_id:id}
+        ledger.book.scope(binding)
+        if (params.get('refresh')==='1') await ledger.book.refresh(binding)
+        const view=ledger.book.list(binding)
+        if (s.binding.space_id!==id) view.current=view.reason=null
+        return json(res,200,view)
+      }
       if (url===prefix+'/platforms') return json(res,200,await connections.discover())
       if (url===prefix+'/quota') {
         await refresh()
@@ -168,6 +181,8 @@ export async function openHost({ data_dir, legacy_path, agy, bindings, routing, 
       }
       const input = await readJSON(req)
       if (health.status !== 'running') throw new CoreError('draining', 503)
+      const deny=/^\/api\/v2\/session-access\/([\w-]{1,100})\/deny$/.exec(url)
+      if (deny) return json(res,200,ledger.book.decide('deny',{request_id:deny[1]}))
       if (url===prefix+'/settings') return json(res,200,preferences.save(input))
       const turn = /^\/api\/v2\/spaces\/([\w-]{1,100})\/turns$/.exec(url)
       if (turn) {
@@ -254,7 +269,7 @@ export async function openHost({ data_dir, legacy_path, agy, bindings, routing, 
   let closing
   return { keys, async command(msg) {
     if (health.status !== 'running' || msg.instance_id !== keys.instance_id) throw new CoreError('forbidden', 403)
-    if (['member.connect','member.disconnect','member.renew','platform.sessions'].includes(msg.type)) return connections.command(msg)
+    if (['member.connect','member.disconnect','member.renew','platform.sessions','session.allow','session.revoke'].includes(msg.type)) return connections.command(msg)
     return native.command(msg)
   }, close() {
     if (!closing) {

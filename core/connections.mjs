@@ -1,3 +1,4 @@
+import { SessionBook } from './sessions.mjs'
 import { awakeTimeout } from './awake.mjs'
 import { randomUUID } from 'node:crypto'
 import { isAbsolute } from 'node:path'
@@ -28,12 +29,13 @@ export class Connections {
   commands=new Set()
   inFlight=new Set()
   liveRefs=new Set()
-  constructor(dispatch,provider) {
+  constructor(dispatch,provider,policy) {
     this.dispatch=dispatch
     this.provider=provider
     this.ledger=dispatch.ledger
     this.db=dispatch.db
     this.ledger.connections=this
+    this.book=new SessionBook(this,policy)
   }
 
   async discover() {
@@ -51,7 +53,7 @@ export class Connections {
     const sessions=[]
     if (supported(platform)&&installed) {
       for (const item of source.sessions??[]) {
-        if (!validId(item.session_ref)||!isAbsolute(item.cwd??'')) continue
+        if (item.busy||item.unavailable||!validId(item.session_ref)||!isAbsolute(item.cwd??'')) continue
         const ref=randomUUID()
         const title=name+' · '+(sessions.length+1)
         const time=new Date(item.last_used??NaN)
@@ -90,6 +92,7 @@ export class Connections {
         delete b.executable
       }
       if (b.space_id!=='lobby' && (!this.dispatch.root(b.member_id)||!this.ledger.allowed(b.space_id,b.member_id))) continue
+      this.book.remember(b,'legacy')
       this.dispatch.add(b,this.lifecycle(b.lazy))
     }
     this.ledger.preferences.updateNames()
@@ -103,12 +106,12 @@ export class Connections {
   }
 
   lifecycle(lazy=false) {
-    const lifecycle={resolve:b=>this.resolve(b),persist}
+    const lifecycle={resolve:b=>this.resolve(b),persist:(db,b)=>{persist(db,b);this.book.save(b)}}
     if (lazy) lifecycle.allocate=async b=>{
       const root=this.dispatch.root(b.member_id)
       if (!root || root.status==='unavailable' || this.closed) throw fail('not_ready')
-      const actual=await this.provider.create(b.platform,b.executable)
-      return {...b,cwd:actual.cwd,session_ref:actual.session_ref,lazy:false}
+      const actual=await this.book.allocate(b)
+      return {...b,cwd:actual.cwd,session_ref:actual.session_ref,choice_reason:actual.choice_reason,lazy:false}
     }
     return lifecycle
   }
@@ -144,6 +147,7 @@ export class Connections {
   async run(msg) {
     if (!validId(msg.command_id)||this.commands.has(msg.command_id)) throw fail('duplicate_command')
     this.commands.add(msg.command_id)
+    if (['session.allow','session.revoke'].includes(msg.type)) return this.book.decide(msg.type.split('.')[1],msg)
     if (msg.type==='platform.sessions') {
       if (!supported(msg.platform)) throw fail('unsupported_platform')
       const {sessions,problem}=await this.catalog(msg.platform,true)
@@ -182,7 +186,7 @@ export class Connections {
         return previous.member('lobby')
       } finally { this.locks.delete(lock) }
     }
-    if (old.some(s=>s.running||(!s.deferred&&(['busy','loading','unknown'].includes(s.status)||s.turns.pending())))) throw fail('member_busy')
+    if (old.some(s=>s.preparing||s.running||(!s.deferred&&(['busy','loading','unknown'].includes(s.status)||s.turns.pending())))) throw fail('member_busy')
     if (previous && msg.binding_rev!==previous.binding.binding_rev) throw fail('binding_conflict')
     this.locks.add(lock)
     for (const s of old) s.held=true
@@ -218,12 +222,7 @@ export class Connections {
   }
 
   async connect(msg,platform,member,old) {
-    const entry=this.refs.get(msg.ref)
-    if (msg.ref!=null) {
-      this.refs.delete(msg.ref)
-      if (!entry || entry.platform!==platform || entry.expiry<Date.now()) throw fail('invalid_ref')
-      if (msg.exclusive!==true) throw fail('exclusive_required')
-    }
+    if (msg.ref!=null) throw fail('invalid_ref')
     const executable=this.provider.executable(platform)
     if (!executable) throw fail('platform_unavailable')
     const previous=this.db.prepare("SELECT * FROM native_bindings WHERE space_id='lobby' AND member_id=? ORDER BY binding_rev DESC LIMIT 1").get(member)
@@ -233,10 +232,10 @@ export class Connections {
     if (!['chat','work','existing'].includes(purpose)) throw fail('invalid_binding')
     let client,reference
     try {
-      const target=entry??await this.provider.create(platform,executable)
+      const target=await this.provider.create(platform,executable)
       if (this.closed) throw fail('draining')
       const b={member_id:member,display_name:platformNames.get(platform),platform,space_id:'lobby',
-        domain:'cli',cwd:target.cwd,executable,session_ref:target.session_ref,title:entry?.title??platformNames.get(platform),
+        domain:'cli',cwd:target.cwd,executable,session_ref:target.session_ref,title:platformNames.get(platform),
         purpose,exclusive:true,policy_rev:previous?.policy_rev??1,binding_rev:(previous?.binding_rev??0)+1,expires_at}
       validateBinding(b)
       const hash=digest(JSON.stringify([b.domain,b.session_ref]))
@@ -280,11 +279,13 @@ export class Connections {
         this.blockQueued(member)
         db.prepare("UPDATE connections SET enabled=0 WHERE member_id=?").run(member)
         persist(db,b)
+        this.book.save(b)
         this.ledger.preferences.updateNames()
         record(db,b.space_id,'binding.verified',member,{binding_rev:b.binding_rev,attempt_id:attempt})
       }})
       client=null
       await session.start()
+      await this.book.refresh(b)
       await Promise.all(old.map(s=>s.binding.space_id==='lobby'?s.close():this.dispatch.remove(s)))
       if (this.closed) throw fail('draining')
       return session.member('lobby')
