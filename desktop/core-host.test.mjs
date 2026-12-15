@@ -59,6 +59,8 @@ test('files go and come as they are, a message may be files alone, and what is o
   const post = (fields) => host.call('postMessage', { space_id: 'lobby', client_request_id: 'files-1', ...fields })
   const alone = await post({ body: ' ', attachment_ids: ['a1'] })
   assert.deepEqual([alone.data.message.body, alone.data.message.attachment_ids], ['', ['a1']])
+  assert.equal((await post({ body: '悄悄话', private_memory: true })).data.message.private_memory, true)
+  assert.equal('private_memory' in (await post({ body: '平常话', private_memory: 'yes' })).data.message, false)
   assert.equal((await post({ body: ' ', attachment_ids: [] })).error, 'invalid_input')
   assert.equal((await post({ body: 'x', attachment_ids: Array.from({ length: 9 }, (_, i) => 'a' + i) })).error, 'invalid_input')
   assert.deepEqual((await host.call('withdrawMessage', { space_id: 'room', message_id: 'm1', force: true })).data, { asked: '/spaces/room/messages/m1/withdraw', body: {} })

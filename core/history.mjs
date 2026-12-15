@@ -76,6 +76,7 @@ export class History {
       ...(attachments?.length?{attachments}:{}),
       client_request_id:actor===operator?row.client_request_id:null,mentioned_member_ids:JSON.parse(mentions),
       reply_to_message_id:reply && this.canRead(id,actor,reply)?reply:null,
+      ...(actor===operator&&author_id===operator&&this.memory?.locked(['source',id,key],'private')?{private_memory:true}:{}),
       ...(rooms.length?{room_ids:rooms}:{}),...(ask?{ask}:{}),
       deliveries:actor===operator?this.dispatch?.deliveries(id,key)??[]:[]}
   }

@@ -23,7 +23,8 @@ test('SavedStore toggles, deduplicates, persists across reloads, and filters', (
 
   const reloaded = new SavedStore(storage)
   assert.equal(reloaded.count(), 2)
-  assert.equal(reloaded.filter({ query: '路线' }).length, 1)
+  assert.equal(reloaded.filter({ query: '路线' }, (item) => ({ m1: '周末路线与花费' })[item.message_id]).length, 1)
+  assert.ok(!storage.getItem('pivoom_desktop_saved_v1').includes('路线'), 'the words are not kept')
   assert.equal(reloaded.filter({ spaceId: 'room_notes' }).length, 1)
 
   assert.equal(reloaded.toggle({ message_id: 'm1', space_id: 'lobby' }), false)

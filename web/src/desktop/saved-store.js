@@ -1,8 +1,8 @@
-// Local bookmark store for Saved Messages ("稍后看 / 收藏"). Pure storage wrapper, zero DOM.
+// Which messages the user put aside: places only, zero DOM. The words stay with the core, so a message that is
+// withdrawn is gone here too.
 
 const DEFAULT_KEY = 'pivoom_desktop_saved_v1'
 const MAX_ITEMS = 200
-const MAX_BODY = 1200
 
 function safeRead(storage, key) {
   try {
@@ -10,7 +10,7 @@ function safeRead(storage, key) {
     if (!raw) return []
     const parsed = JSON.parse(raw)
     if (!Array.isArray(parsed)) return []
-    return parsed.filter((item) => item && typeof item.message_id === 'string' && typeof item.space_id === 'string')
+    return parsed.filter((item) => item && typeof item.message_id === 'string' && typeof item.space_id === 'string').map(({ body, ...item }) => item)
   } catch {
     return []
   }
@@ -51,7 +51,6 @@ export class SavedStore {
       space_title: String(entry.space_title || ''),
       author_id: String(entry.author_id || ''),
       author_name: String(entry.author_name || ''),
-      body: String(entry.body || '').slice(0, MAX_BODY),
       created_at: entry.created_at || new Date().toISOString(),
       saved_at: entry.saved_at || new Date().toISOString(),
     }
@@ -78,12 +77,12 @@ export class SavedStore {
     return true
   }
 
-  filter({ query = '', spaceId = '' } = {}) {
+  filter({ query = '', spaceId = '' } = {}, wordsOf = () => '') {
     const needle = String(query || '').trim().toLowerCase()
     return this.items.filter((item) => {
       if (spaceId && item.space_id !== spaceId) return false
       if (!needle) return true
-      const hay = `${item.body} ${item.author_name} ${item.space_title}`.toLowerCase()
+      const hay = `${wordsOf(item)} ${item.author_name} ${item.space_title}`.toLowerCase()
       return hay.includes(needle)
     })
   }

@@ -407,6 +407,7 @@ const core = {
     find(members, 'member_id', member_id).state = paused ? 'paused' : 'ready'
     return ok()
   },
+  readMessage: async ({ message_id }) => { const message = messages.find((entry) => entry.message_id === message_id); return message ? ok({ message }) : fail('not_found') },
   search: async ({ q }) => ok({ messages: messages.filter((message) => message.body.toLowerCase().includes(q.toLowerCase())).reverse().slice(0, 30) }),
   getSettings: async () => ok({ settings, defaults }),
   updateSettings: async (change) => {

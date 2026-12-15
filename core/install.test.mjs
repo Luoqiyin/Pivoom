@@ -747,6 +747,22 @@ async function recallFixture(t) {
   return {f,a,b,direct,post,find}
 }
 
+test('one message can be read by itself, says when it stays with the member, and is gone once withdrawn',async t=>{
+  const {f,a,direct,post}=await recallFixture(t)
+  await (await post(direct,a,'生日那天想安静过',true)).finish()
+  await (await post(direct,a,'周五交稿')).finish()
+  const own=(await f.snapshot(direct)).filter(m=>m.body!=='ack')
+  assert.deepEqual(own.map(m=>!!m.private_memory),[true,false])
+  const path='/spaces/'+direct+'/messages/'+own[0].message_id
+  assert.equal((await f.req(path)).message.body,'生日那天想安静过')
+  await f.req('/spaces/lobby/messages/'+own[0].message_id,undefined,404)
+  const busy=await post('lobby',a,'慢慢看')
+  const {message}=await f.req('/spaces/lobby/messages',{body:'说错了',client_request_id:randomUUID(),mentioned_member_ids:[a]})
+  await f.req('/spaces/lobby/messages/'+message.message_id+'/withdraw',{})
+  await f.req('/spaces/lobby/messages/'+message.message_id,undefined,404)
+  await busy.finish()
+})
+
 test('memory: same identity across a new thread, member-only work without private source, social isolation and restart',async t=>{
   const {f,a,b,direct,post,find}=await recallFixture(t)
   const room=(await f.req('/rooms',{title:'hidden-lake',visibility:'members',member_ids:[a],client_request_id:'quiet-room'})).space.space_id

@@ -74,6 +74,7 @@ export function createQuickJump({
     const savedCount = getSavedCount()
     const views = [
       { id: 'inbox', title: '待我处理', keywords: 'inbox 审批 批准 问题', meta: '页面', badge: ui.inbox.length },
+      ...(has('getWorkbench') ? [{ id: 'workbench', title: '工作台', keywords: 'workbench 进度 额度 谁在做', meta: '页面' }] : []),
       ...(has('listMemories') ? [{ id: 'memory', title: '记忆', keywords: 'memory 记住了 共享', meta: '页面' }] : []),
       ...(savedCount > 0 ? [{ id: 'saved', title: '收藏', keywords: 'saved 稍后看 书签 星标', meta: '页面', badge: savedCount }] : []),
     ]
@@ -310,7 +311,7 @@ export function createQuickJump({
         : space?.kind === 'direct'
           ? avatar({ member_id: space.member_ids?.[0] || space.space_id, display_name: space.title })
           : el('span', { className: 'desk-qj__mark', 'aria-hidden': 'true' },
-            entry.kind === 'space' ? '#' : entry.kind === 'view' ? (entry.viewId === 'memory' ? '※' : entry.viewId === 'saved' ? '★' : '!') : '›')
+            entry.kind === 'space' ? '#' : entry.kind === 'view' ? (entry.viewId === 'memory' ? '※' : entry.viewId === 'saved' ? '★' : entry.viewId === 'workbench' ? '⊞' : '!') : '›')
       nodes.push(el('button', {
         type: 'button',
         id: `qj-opt-${idx}`,

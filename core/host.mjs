@@ -181,6 +181,8 @@ export async function openHost({ data_dir, legacy_path, agy, bindings, routing, 
         ledger.space(nativeRead[1])
         return json(res, 200, native.view(nativeRead[1]))
       }
+      const one=/^\/api\/v2\/spaces\/([\w-]{1,100})\/messages\/([\w-]{1,100})$/.exec(url)
+      if (one) return json(res,200,{message:ledger.message(one[1],one[2])})
       const match = /^\/api\/v2\/spaces\/([\w-]{1,100})\/snapshot(?:\?([^#]*))?$/.exec(url)
       if (match) return json(res, 200, ledger.snapshot(match[1],Object.fromEntries(new URLSearchParams(match[2]))))
     } else {

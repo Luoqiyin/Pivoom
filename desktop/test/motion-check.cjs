@@ -31,7 +31,7 @@ async function record(read, ms, work) {
   on = false
   const steps = seen.slice(1).map(([, value], i) => value - seen[i][1])
   const gaps = seen.slice(1).map(([at], i) => at - seen[i][0]).sort((a, b) => a - b)
-  return { frames: gaps.length, gapMedian: +gaps[gaps.length >> 1].toFixed(1), gap95: +gaps[Math.floor(gaps.length * 0.95)].toFixed(1), biggestStep: +Math.max(...steps.map(Math.abs)).toFixed(1), up: steps.filter((step) => step > 0.5).length, down: steps.filter((step) => step < -0.5).length, first: +seen[0][1].toFixed(1), last: +seen.at(-1)[1].toFixed(1) }
+  return { frames: gaps.length, gapMedian: +gaps[gaps.length >> 1].toFixed(1), gap95: +gaps[Math.floor(gaps.length * 0.95)].toFixed(1), biggestStep: +Math.max(...steps.map(Math.abs)).toFixed(1), upMost: +Math.max(...steps).toFixed(2), up: steps.filter((step) => step > 0.5).length, down: steps.filter((step) => step < -0.5).length, first: +seen[0][1].toFixed(1), last: +seen.at(-1)[1].toFixed(1) }
 }
 const noise = (fn) => async () => { const timer = setInterval(() => demo.redraw(), 80); try { await fn() } finally { setTimeout(() => clearInterval(timer), 500) } }
 // Follows everything with words in it through one change: how far anything jumps between two frames, and whether
@@ -377,7 +377,7 @@ app.whenReady().then(async () => {
   must('a room leads back to the words it came from', seen['to the words a room came from']?.there === '大厅' && seen['to the words a room came from'].seen && seen['to the words a room came from'].link)
   must('a room can be made, changed, paused, closed and opened', Object.values(seen['a room from a message'] || { none: false }).every(Boolean))
   const answered = seen['answered in place']
-  must('a request can be turned down where it stands, with a word on what to do instead', answered?.kept === '另存一份' && answered.focus && answered.label === '不允许，让 GPT 改' && answered.said && answered.gone && answered.review && answered.idle === 0)
+  must('a request can be turned down where it stands, with a word on what to do instead', answered?.kept === '另存一份' && answered.focus && /^不允许，让 \S+ 改$/.test(answered.label) && answered.said && answered.gone && answered.review && answered.idle === 0)
   const asked = seen['a member asks']
   must('a request for permission stands in its conversation, and is pointed at from elsewhere', asked?.seen && /想新建文件，等你批准/.test(asked.words) && /别的地方有 \d+ 个操作等你批准/.test(asked.elsewhere) && asked.idle === 0)
   const hit = seen['found by its words']

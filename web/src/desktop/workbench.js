@@ -146,7 +146,7 @@ function workCard(item) {
       ver.text),
     details,
     el('div', { className: 'desk-row desk-wb-work__acts' },
-      button(isOpen ? '收起五问详情' : '展开五问详情', () => {
+      button(isOpen ? '收起详情' : '展开详情', () => {
         if (isOpen) expanded.delete(item.work_id)
         else expanded.add(item.work_id)
         render()

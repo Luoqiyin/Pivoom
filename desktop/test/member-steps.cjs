@@ -52,6 +52,7 @@ module.exports = async function memberSteps({ win, approval, connecting, dialog,
   await last('改好了，两个人都看过')
   report.together = await run(win, `[...document.querySelectorAll('.msg-row--agent')].slice(-3).map((n) => n.textContent.includes('请你核对') ? 'asked' : n.textContent.includes('第七条要改') ? 'handed back' : n.textContent.includes('两个人都看过') ? 'summed up' : '?').join(', ')`)
   await shot(win, 'member-together.png')
+  report.saved = await run(win, `(async () => { const c = window.desktop.core; const m = (await c.snapshot({ space_id: 'lobby' })).data.messages.at(-1); const one = await c.readMessage({ space_id: 'lobby', message_id: m.message_id }); return one.ok && one.data.message.body === m.body })()`)
 
   await free()
   await type('@青竹 慢慢做这件事')
@@ -332,11 +333,11 @@ module.exports = async function memberSteps({ win, approval, connecting, dialog,
   await run(win, key('memory') + '.click()')
   await until(page, `document.querySelector('#view .desk-memory')?.textContent.includes('交稿定在周五')`, 'kept')
   report.memory = { from: await run(win, `document.querySelector('#view .desk-memory__from').textContent`) }
-  await click('改正')
+  await click('改正 / 标过时')
   await run(win, `(() => { const f = document.querySelector('[data-key="mem-text"]'); f.value = '交稿定在周六'; f.dispatchEvent(new Event('input')) })()`)
-  await click('就这么改')
+  await click('保存修改')
   await until(page, `document.querySelector('#view .desk-memory__text')?.textContent === '交稿定在周六'`, 'put right')
-  await click('以前怎么记的')
+  await click('改过 1 次')
   await until(page, `document.querySelector('.desk-memory__past')?.textContent.includes('交稿定在周五')`, 'its earlier wording')
   await shot(win, 'member-memory.png')
   await click('忘掉')

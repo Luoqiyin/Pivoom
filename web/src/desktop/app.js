@@ -229,7 +229,7 @@ async function reach(id, draw, pages = PAGES) {
 
 export function openMessage(spaceId, id, options = {}) {
   if (ui.space === spaceId && ui.view === 'space') {
-    if (options.fromInbox || options.fromMemory || options.fromWorkbench) { ui.returnTo = cameFrom(options); renderTop() }
+    if (cameFrom(options)) { ui.returnTo = cameFrom(options); renderTop() }
     return jump(id)
   }
   target = id
@@ -302,8 +302,8 @@ function currentLocation() {
   return null
 }
 
-const cameFrom = ({ fromInbox, fromMemory, fromWorkbench }) => (fromMemory ? 'memory' : fromWorkbench ? 'workbench' : fromInbox ? 'inbox' : null)
-export function openSpace(id, { fromHistory = false, fromInbox = false, fromMemory = false, fromWorkbench = false } = {}) {
+const cameFrom = ({ fromInbox, fromMemory, fromWorkbench, fromSaved }) => (fromSaved ? 'saved' : fromMemory ? 'memory' : fromWorkbench ? 'workbench' : fromInbox ? 'inbox' : null)
+export function openSpace(id, { fromHistory = false, fromInbox = false, fromMemory = false, fromWorkbench = false, fromSaved = false } = {}) {
   if (voice?.active()) voice.cancel()
   captureScroll()
   saveDraft()
@@ -322,7 +322,7 @@ export function openSpace(id, { fromHistory = false, fromInbox = false, fromMemo
   if (switching || ui.view !== 'space') { away = true; landing = line = null }
   const sameSaved = !switching && ui.view !== 'space' && ui.loaded && !spaceOf(id)?.unread && !unread().length ? scrollMemory.get(id) : null
   if (sameSaved && loaded(sameSaved.id)) restoreSpot = sameSaved
-  const returnTo = cameFrom({ fromInbox, fromMemory, fromWorkbench })
+  const returnTo = cameFrom({ fromInbox, fromMemory, fromWorkbench, fromSaved })
   Object.assign(ui, { view: 'space', space: id, follow: !sameSaved, hint: '', returnTo })
   quickJump?.recordVisit(id)
   closeNav()
@@ -745,14 +745,13 @@ function toggleSaved(message) {
     space_title: space ? titleOf(space) : '',
     author_id: message.author_id,
     author_name: nameOf(message.author_id),
-    body: message.body || '',
     created_at: message.created_at,
   })
   render()
   say(added ? '已加入收藏' : '已取消收藏', {
     action: added
       ? { label: '去收藏看', run: () => openView('saved') }
-      : { label: '撤销', run: () => { saved.add({ message_id: message.message_id, space_id: message.space_id || ui.space, space_title: space ? titleOf(space) : '', author_id: message.author_id, author_name: nameOf(message.author_id), body: message.body || '', created_at: message.created_at }); render() } },
+      : { label: '撤销', run: () => { saved.add({ message_id: message.message_id, space_id: message.space_id || ui.space, space_title: space ? titleOf(space) : '', author_id: message.author_id, author_name: nameOf(message.author_id), created_at: message.created_at }); render() } },
   })
 }
 
@@ -960,7 +959,7 @@ function renderNav() {
   badges = new Set(marked.keys())
   const strip = item({ label: rail ? '展开目录' : '收起目录', lead: mark(el('span', { className: 'desk-side' })), key: 'rail', onclick: () => setRail(!rail) })
   strip.classList.add('desk-fold-nav')
-  const qjBtn = item({ label: '快跳', state: 'Ctrl+K', lead: mark('⌘'), key: 'quickjump', onclick: () => quickJump?.open(document.activeElement) })
+  const qjBtn = item({ label: '快跳', state: 'Ctrl+K', lead: mark('⌕'), key: 'quickjump', onclick: () => quickJump?.open(document.activeElement) })
   swap($('nav-foot'), [el('ul', { className: 'desk-list' }, qjBtn, has('getSettings') ? item({ label: '设置', lead: mark('⚙'), key: 'settings', onclick: () => setDialog(true) }) : null, strip)])
   const words = ui.loaded && ui.core.status === 'connecting' ? '正在重新连上本机核心…' : coreText(ui.core)
   if ($('core-text').textContent !== words) $('core-text').textContent = words
@@ -1056,6 +1055,7 @@ function renderTop() {
     back.textContent = ui.returnTo === 'memory'
       ? '← 返回记忆'
       : ui.returnTo === 'workbench' ? '← 返回工作台'
+      : ui.returnTo === 'saved' ? '← 返回收藏'
       : ui.inbox.length ? `← 待我处理 · 剩 ${ui.inbox.length} 项` : '← 待我处理（已清完）'
     back.setAttribute('aria-label', back.textContent)
   }
@@ -1561,6 +1561,7 @@ voice = createVoice({
 })
 views.saved = createSavedView({
   store: saved,
+  read: (input) => core.readMessage(input),
   spaceOf,
   titleOf,
   openMessage,

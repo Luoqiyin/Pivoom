@@ -76,7 +76,10 @@ export class Memory {
     this.member=member
   }
   key(value) { return digest(this.salt+JSON.stringify(value)) }
-  locked(value) { return !!this.db.prepare('SELECT 1 FROM work.locks WHERE hash=?').get(this.key(value)) }
+  locked(value,kind) {
+    const row=this.db.prepare('SELECT kind FROM work.locks WHERE hash=?').get(this.key(value))
+    return !!row && (!kind || row.kind===kind)
+  }
   lock(value,kind) { this.db.prepare('INSERT OR IGNORE INTO work.locks VALUES(?,?)').run(this.key(value),kind) }
   settings(input) {
     if (input) {

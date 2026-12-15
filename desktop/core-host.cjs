@@ -113,6 +113,7 @@ const CALLS = {
     }
     return { method: 'POST', path: inSpace(input, 'edit'), body }
   },
+  readMessage: (input) => ({ method: 'GET', path: inSpace(input, 'messages') + '/' + encodeURIComponent(opaque(input.message_id, 'message_id')) }),
   listInbox: () => ({ method: 'GET', path: '/attention' }),
   listPlatforms: () => ({ method: 'GET', path: '/platforms', wait: SLOW }),
   search: (input) => ({ method: 'GET', path: `/search?limit=30&q=${encodeURIComponent(text(input.q, 200, 'q'))}` }),
@@ -141,6 +142,7 @@ const CALLS = {
     const files = input.attachment_ids == null ? [] : names(input.attachment_ids, 'attachment_ids', MAX_FILES)
     const body = { client_request_id: requestId(input.client_request_id), body: files.length && !String(input.body ?? '').trim() ? '' : text(input.body, 4000, 'body'), mentioned_member_ids: [] }
     if (files.length) body.attachment_ids = files
+    if (input.private_memory === true) body.private_memory = true
     if (input.reply_to_message_id != null) body.reply_to_message_id = opaque(input.reply_to_message_id, 'reply_to_message_id')
     if (input.mentioned_member_ids != null) body.mentioned_member_ids = names(input.mentioned_member_ids, 'mentioned_member_ids')
     return { method: 'POST', path: inSpace(input, 'messages'), body }

@@ -14,6 +14,8 @@ contextBridge.exposeInMainWorld('desktop', Object.freeze({
   shell: 'electron',
   // true only when the shell was started in developer mode (SHELL_DEV=1); the UI hides engineering switches otherwise.
   devMode: process.argv.includes('--desktop-dev-mode'),
+  // The core can keep one message between the user and the member it was said to.
+  privateMemory: true,
   // Where a file the user dropped on the page lies. Only files handed over by the user have one; '' otherwise.
   pathOf: (file) => { try { return webUtils.getPathForFile(file) } catch { return '' } },
   // Calls resolve to { ok, status, data } or { ok: false, status, error }.
@@ -24,6 +26,7 @@ contextBridge.exposeInMainWorld('desktop', Object.freeze({
     health: call('health'),
     listSpaces: call('listSpaces'),
     snapshot: call('snapshot'),
+    readMessage: call('readMessage'),
     markRead: call('markRead'),
     createRoom: call('createRoom'),
     updateSpace: call('updateSpace'),

@@ -171,7 +171,7 @@ function space(id) {
             note([item.owner_id ? `${nameOf(item.owner_id)} 主责` : '待认领', item.blocker ? `卡在：${item.blocker.reason}` : item.progress].filter(Boolean).join(' · ')),
             el('p', { className: 'desk-wb-ver desk-wb-ver--' + ver.kind }, ver.text))
         })),
-        has('getWorkbench') ? button('去工作台看完整五问', () => openView('workbench'), 'desk-link') : null) : null,
+        has('getWorkbench') ? button('去工作台看详情', () => openView('workbench'), 'desk-link') : null) : null,
       block('成员', ui.members.length ? el('ul', { className: 'desk-list' }, ui.members.map((entry) => person(entry, memberState(entry), room && !closed ? move('请出去', 'leave', entry) : null))) : note('还没有成员')),
       outside.length ? block('不在这里', el('ul', { className: 'desk-list' }, outside.map((entry) => person(entry, '', move('请进来', 'invite', entry)))), note('请进来以后，能看到这里说过的话。')) : null,
       room ? block('房间', facts([['谁能看', here.visibility === 'members' ? '房间里的成员和你' : '所有成员'], ['来历', [madeBy(here, ui.human.member_id, nameOf), here.source ? button('看原话', () => openMessage(here.source.space_id, here.source.message_id), 'desk-link') : null]]]),
