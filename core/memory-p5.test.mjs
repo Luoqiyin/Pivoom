@@ -202,3 +202,23 @@ test('M10 HTTP 不能靠 override 绕开「说过不外传」，只能走 IPC �
   await assert.rejects(()=>f.req('/memories/'+one.id+'/change',{client_request_id:randomUUID(),revision:one.revision,
     action:'share',text:'保密协议的要点：先放在内网',override:true,member_id:a}),/trusted_only/)
 })
+test('M11 a user-corrected card still comes back when the search matches it, even with the pinned budget full',async t=>{
+  const {f,a,post,find}=await recallFixture(t)
+  const keep=async(body,text)=>{const p=await post('lobby',a,body);await p.finish([{text}])}
+  const pairs=[
+    ['会议地点在三楼小会议室','会议地点改到一楼大会议室'],
+    ['交稿定在周五','交稿改到下周一'],
+    ['上线窗口是周四晚上','上线窗口改到周六上午'],
+  ]
+  for (const [oldText] of pairs) await keep(oldText,oldText)
+  // 三条都经老大改正 → authority=user，保底额度只够装一张
+  for (const [oldText,newText] of pairs) {
+    const one=(await find('',a)).find(item=>item.text===oldText)
+    assert.ok(one,'没有记下来：'+oldText)
+    await f.req('/memories/'+one.id+'/change',{client_request_id:randomUUID(),revision:one.revision,action:'correct',text:newText,member_id:a})
+  }
+  // 问最早改过的那一条：它被改过、又在搜索命中里，不能因为保底额度满了就丢掉
+  const p=await post('lobby',a,'会议地点改到哪里了')
+  const texts=cardsOf(p).map(c=>c.text)
+  assert.ok(texts.some(text=>text.includes('一楼大会议室')),'被搜索命中的老大改过卡被保底额度挤掉了：'+JSON.stringify(texts))
+})

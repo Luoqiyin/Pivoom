@@ -313,6 +313,8 @@ export class Memory {
     // 第 10 条：老大那一类单独留额度，别把查询命中的和最近的挤没
     let pinnedBudget=Math.min(first?800:400,budget)
     const pinnedIds=new Set(pinned.map(item=>item.id))
+    // 被查询命中的（含老大改过的）走正常额度；只有「没命中的老大定稿」才吃保底额度
+    const hitIds=new Set(hits.keys())
     for (const item of matches) {
       if (refs[item.id]) continue
       const {id,revision,member_id,authority,scope,text}=item
@@ -327,7 +329,8 @@ export class Memory {
         if (safeMemory(original,180) && !this.locked(['source',b.space_id,item.source.message_id])) card.original=original
       }
       const cost=Buffer.byteLength(JSON.stringify(card))
-      if (pinnedIds.has(id)) {
+      const keptByReserve=pinnedIds.has(id)&&!hitIds.has(id)
+      if (keptByReserve) {
         if (cost>pinnedBudget) continue
         pinnedBudget-=cost
       } else {
