@@ -52,6 +52,11 @@ module.exports = async function memberSteps({ win, approval, connecting, dialog,
   await last('改好了，两个人都看过')
   report.together = await run(win, `[...document.querySelectorAll('.msg-row--agent')].slice(-3).map((n) => n.textContent.includes('请你核对') ? 'asked' : n.textContent.includes('第七条要改') ? 'handed back' : n.textContent.includes('两个人都看过') ? 'summed up' : '?').join(', ')`)
   await shot(win, 'member-together.png')
+  // The workbench reads what the core keeps; nothing is claimed yet, so it lists no matter and the shell asks nothing.
+  report.workbench = await run(win, `(async () => { const r = await window.desktop.core.getWorkbench(); const w = await window.desktop.core.listWork({ space_id: 'lobby' }); return [r.ok && Array.isArray(r.data.works), w.ok && Array.isArray(w.data.items), typeof window.desktop.core.controlWork] })()`)
+  await until(page, "(() => { const b = document.querySelector('#nav [data-key=\"workbench\"]'); b && b.click(); return Boolean(b) })()", 'workbench entry')
+  await until(page, "Boolean(document.querySelector('.desk-wb-sec'))", 'workbench open')
+  await until(page, "(() => { const b = document.querySelector('#nav [data-key=\"s:lobby\"]'); b && b.click(); return Boolean(b) && Boolean(document.getElementById('input')) })()", 'back to the lobby')
   report.saved = await run(win, `(async () => { const c = window.desktop.core; const m = (await c.snapshot({ space_id: 'lobby' })).data.messages.at(-1); const one = await c.readMessage({ space_id: 'lobby', message_id: m.message_id }); return one.ok && one.data.message.body === m.body })()`)
 
   await free()

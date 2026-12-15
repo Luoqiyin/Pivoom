@@ -19,10 +19,9 @@ import { createQuickJump } from './quick-jump.js'
 import { SavedStore } from './saved-store.js'
 import { createSavedView } from './saved-view.js'
 import { createVoice } from './voice.js'
-import { UNSURE, besideText, canReconnect, canWithdrawMessage, coreText, deliveryRows, directMemorySyncText, errorText, inboxItems, memberProblem, memberState, pausedAttempt, routeText, starterPrompts, timeText, turnedTo } from './view.js'
+import { UNSURE, besideText, canReconnect, canWithdrawMessage, coreText, deliveryRows, directMemoryQuery, directMemorySyncText, errorText, inboxItems, indexDirectSharedMemories, memberProblem, memberState, pausedAttempt, routeText, starterPrompts, timeText, turnedTo } from './view.js'
 import { focusMemory } from './memory.js'
 import { deliveryCreditLine, workProgressLine } from './workbench-model.js'
-import { UNSURE, besideText, canReconnect, canWithdrawMessage, coreText, deliveryRows, directMemoryQuery, directMemorySyncText, errorText, inboxItems, indexDirectSharedMemories, memberProblem, memberState, pausedAttempt, routeText, timeText } from './view.js'
 
 const core = window.desktop.core
 const ALL = { member_id: '*', display_name: '所有人' }
