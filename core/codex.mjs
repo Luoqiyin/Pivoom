@@ -97,7 +97,7 @@ export class CodexClient extends LocalRpc {
 
   user(item) {
     const [first,...rest]=item.content??[]
-    if (first?.type!=='text' || (rest.length && this.active && item.clientId!==this.active.attempt)) {
+    if (first?.type!=='text' || (rest.length && this.active && item.clientId!==this.active.wire)) {
       return this.callbacks.update({sessionUpdate:'user_message_chunk'})
     }
     this.text('user_message_chunk',first.text)
@@ -108,20 +108,20 @@ export class CodexClient extends LocalRpc {
     }
   }
 
-  async prompt(text, attempt = randomUUID(), images=[]) {
+  async prompt(text, attempt = randomUUID(), images=[], wire=attempt) {
     if (images.length && !this.imageSupport) throw Error('image_unsupported')
     const blocks=[...input(text),...images.map(({mimeType,data})=>({type:'image',url:'data:'+mimeType+';base64,'+data}))]
     if (this.nativePermissions?.status !== 'verified') throw Error('native_permission_mismatch')
     if (this.active) throw Error('already_active')
     const threadId = this.threadId
-    const a = this.active = { attempt, text, changes:new Map(), hooks:new Set(), endedHooks:new Set(), early:[], done:Promise.withResolvers(),
+    const a = this.active = { attempt, wire, text, changes:new Map(), hooks:new Set(), endedHooks:new Set(), early:[], done:Promise.withResolvers(),
       started:Promise.withResolvers(), observed:Promise.withResolvers() }
     // The start RPC and notifications can arrive in either order.
     try {
       const {queuedSubmission:q} = await this.request('thread/queue/add',{
-        threadId, input:blocks,clientUserMessageId:attempt,
+        threadId, input:blocks,clientUserMessageId:wire,
       })
-      if (!q?.id || q.clientUserMessageId !== attempt || q.input?.[0]?.text !== text || q.input.length!==blocks.length ||
+      if (!q?.id || q.clientUserMessageId !== wire || q.input?.[0]?.text !== text || q.input.length!==blocks.length ||
           blocks.slice(1).some((image,i)=>q.input[i+1]?.type!=='image' || q.input[i+1].url!==image.url)) throw Error('wrong_queue_item')
       this.callbacks.evidence?.(attempt,'queued',q.id)
       // The owning server can consume the queue immediately on add. Match
@@ -146,7 +146,7 @@ export class CodexClient extends LocalRpc {
     const threadId = this.threadId
     const match = async () => {
       const {thread} = await this.request('thread/read',{threadId,includeTurns:true})
-      return thread.turns.findLast(t => t.items.some(i=>i.type === 'userMessage' && i.clientId === a.attempt))
+      return thread.turns.findLast(t => t.items.some(i=>i.type === 'userMessage' && i.clientId === a.wire))
     }
     let timer
     try {
@@ -155,7 +155,7 @@ export class CodexClient extends LocalRpc {
       const existing = await match()
       if (existing) return existing
       const {data} = await this.request('thread/queue/list',{threadId})
-      if (data.some(q=>q.id === queueId && q.clientUserMessageId === a.attempt)) {
+      if (data.some(q=>q.id === queueId && q.clientUserMessageId === a.wire)) {
         try { return (await this.request('thread/queue/start',{threadId,queuedSubmissionId:queueId})).turn }
         catch { /* concurrent native dequeue, look up the original only */ }
       }
@@ -203,7 +203,7 @@ export class CodexClient extends LocalRpc {
     if (!a || p?.threadId !== this.threadId) return
     if (!['item/started','item/completed','turn/completed','thread/tokenUsage/updated','hook/started','hook/completed'].includes(method)) return
     if (p.item?.type === 'userMessage' && p.turnId &&
-        (p.item.clientId === a.attempt || (!p.item.clientId && p.item.content?.length === 1 &&
+        (p.item.clientId === a.wire || (!p.item.clientId && p.item.content?.length === 1 &&
           p.item.content[0].text === a.text))) {
       a.observed.resolve({id:p.turnId})
     }
@@ -267,7 +267,7 @@ export class CodexClient extends LocalRpc {
       ['completed','interrupted','failed'].includes(turn.status) ? turn.status : 'unknown')
     const noEffects=!a.effectPossible && Array.isArray(turn.items) &&
       turn.items.filter(i=>i.type==='userMessage').length===1 &&
-      turn.items.some(i=>i.type==='userMessage' && i.clientId===a.attempt) &&
+      turn.items.some(i=>i.type==='userMessage' && i.clientId===a.wire) &&
       turn.items.some(final) && turn.items.every(i=>['userMessage','agentMessage','reasoning'].includes(i.type))
     a.done.resolve({...(noEffects?{noEffects:true}:{}),stopReason:({completed:'end_turn',interrupted:'cancelled',failed:'platform_failed'})[turn.status]})
   }

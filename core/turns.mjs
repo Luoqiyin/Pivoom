@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { isAbsolute } from 'node:path'
 import { operator } from '../group/state.mjs'
 import { atomic, CoreError, digest, now, record, validId } from './storage.mjs'
+import {seenNotes,truncated,visible} from './recall.mjs'
 import { project } from './projection.mjs'
 
 const deny = () => new CoreError('not_found', 404)
@@ -198,8 +199,9 @@ export class Turns {
     const inputs = rows.map(r => r.message_id)
     const asked = this.ledger.questions.open(b.space_id,b.member_id).map(q => q.question)
     const prompt = project(this.ledger.preferences?.decorate(this.binding)??this.binding, key, {
-      ...this.ledger.book?.project(this.binding),
-      ...this.ledger.memory?.project(this.binding,key,rows),
+      ...this.ledger.book?.project(this.binding,focus.message_id),
+      ...this.ledger.memory?.project(this.binding,key,rows.map(r=>({...r,body:visible(r)}))),
+      ...this.ledger.claims?.project(b,key,rows),
       members: this.ledger.team.roster(b.space_id,b.member_id),
       ...(this.ledger.team.about(b.member_id)?{}:{introduce:true}),
       ...(b.space_id==='lobby'?{room_options:this.ledger.optionsFor(b.member_id)}:{}),
@@ -207,7 +209,7 @@ export class Turns {
       messages: rows.map(r => ({
         message_id: r.message_id, author: r.author_name, mode: r.mode, wake: r.wake,
         ...files.project(r),
-        text: r.mode === 'full' ? r.body : r.body.replace(/\s+/gu, ' ').slice(0, 100),
+        text:visible(r),...(truncated(r)?{truncated:true}:{}),
       })),
     })
     this.db.prepare(`INSERT INTO native_turns(attempt_id,action_id,client_request_id,space_id,member_id,
@@ -320,6 +322,18 @@ export class Turns {
         }
       }
       this.ledger.team.note(b.member_id,result.about)
+      if (result.kind==='claim') {
+        this.db.prepare("UPDATE native_turns SET state='ended_without_reply',reason='claim_declined' WHERE attempt_id=?").run(id)
+        record(this.db,b.space_id,'work.declined',id)
+        this.bump()
+        return
+      }
+      if (result.kind==='recall') {
+        this.db.prepare("UPDATE native_turns SET state='ended_without_reply',reason='lookup_unavailable' WHERE attempt_id=?").run(id)
+        record(this.db,b.space_id,'turn.ended_without_reply',id,{reason:'lookup_unavailable'})
+        this.bump()
+        return
+      }
       const stop = turn.control === 'stop_checkpoint'
       if (turn.control === 'stop_now' || (turn.mixed && source !== 'group_tool')) throw deny()
       const last = JSON.parse(turn.amendments).at(-1)
@@ -333,6 +347,10 @@ export class Turns {
         this.bump()
         return
       }
+      if (result.kind==='silence' && result.work?.action==='open' && !turn.control && !turn.mixed &&
+          !b.paused_by && source==='session.prompt' && inputs.length && this.ledger.space(b.space_id).state==='active') {
+        this.ledger.claims.request(turn,result.work)
+      }
       let reply = null
       if (result.kind === 'reply') {
         reply = randomUUID()
@@ -342,11 +360,14 @@ export class Turns {
           for (const input of inputs) this.db.prepare('INSERT OR IGNORE INTO sources VALUES(?,?,?)')
             .run(b.space_id, reply, input)
           this.ledger.share(b.space_id,reply)
+          if (!turn.mixed&&!turn.control&&!result.redacted&&!b.paused_by&&source==='session.prompt') {
+            this.ledger.claims?.finish(turn,result,reply)
+          }
           this.ledger.dispatch.reply(b.space_id, reply, b.member_id, result, inputs, id)
         }
       }
       if (source==='session.prompt' && !turn.mixed && !turn.control && !result.redacted) {
-        this.ledger.memory?.finish(b,turn,result)
+        this.ledger.memory?.finish(b,turn,{...result,memories:seenNotes(this.db,turn,result.memories)})
       }
       const checkpoint = result.checkpoint
       if (checkpoint) this.db.prepare('INSERT INTO candidates VALUES(?,?,?,?,?)')
@@ -355,6 +376,7 @@ export class Turns {
       const reason = state === 'withheld' ? 'checkpoint_missing' : result.redacted ? 'redacted' : null
       this.db.prepare('UPDATE native_turns SET state=?,reason=?,reply_message_id=?,checkpoint=? WHERE attempt_id=?')
         .run(state, reason, reply, checkpoint && JSON.stringify(checkpoint), id)
+      if (state==='legitimate_silence' && !turn.control && !turn.mixed && source==='session.prompt') this.ledger.claims.silent(turn)
       record(this.db, b.space_id, 'turn.' + state, id, { source, reply, kind: result.kind, reason })
       mayAct=!!result.room_action && source==='session.prompt' && !turn.mixed && !turn.control &&
         !b.paused_by && !result.redacted && this.ledger.space(b.space_id).state==='active'

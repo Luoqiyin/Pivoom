@@ -74,15 +74,29 @@ export class SessionBook {
     this.l.space(b.space_id,true)
     if (!this.q('SELECT 1 FROM grants WHERE space_id=? AND member_id=? AND can_read=1').get(b.space_id,b.member_id)) throw new CoreError('not_found',404)
   }
+  // Only live readers can be stale. Restored routes always load from the platform.
+  writing(writer) {
+    const b=writer.binding
+    for (const s of this.d.sessions.values()) {
+      if (s!==writer && s.binding.platform===b.platform && idOf(s.binding)===idOf(b)) {
+        s.stale=true
+        s.checkedBatch=null
+      }
+    }
+  }
+  canInspect(r) {
+    return !!r && !!this.c.provider.inspect && (r.platform==='codex'||this.c.provider.canInspectAgy===true)
+  }
   occupied(row,b) {
     return [...this.d.sessions.values()].some(s=>s.binding.space_id!==b.space_id &&
       s.binding.platform===row.platform && idOf(s.binding)===row.session_hash &&
-      (s.running || s.preparing || s.status==='loading' || s.turns.pending()))
+      (s.running || s.preparing || (!s.deferred && s.status==='loading') || s.turns.pending()))
   }
   reason(row,b) {
     if (row.member_id!==b.member_id || row.platform!==b.platform || !this.allowed(row,b.space_id)) return 'scope'
     if (this.q('SELECT 1 FROM native_bindings WHERE platform=? AND session_hash=? AND member_id<>?')
       .get(row.platform,row.session_hash,b.member_id)) return 'occupied'
+    if (row.origin==='user' && !this.canInspect(row)) return 'busy_check_unavailable'
     if (['changed','unavailable'].includes(row.external_state)) return 'unavailable'
     if (this.occupied(row,b)||row.external_state==='busy') return 'busy'
     if (row.origin==='user' && row.access!=='granted') return 'approval_required'
@@ -96,11 +110,30 @@ export class SessionBook {
     }
     return text
   }
-  list(b) {
+  list(b,{q='',page=1,limit=12}={}) {
     this.scope(b)
+    if (typeof q!=='string' || q.length>120 || !Number.isSafeInteger(+page) || +page<1 ||
+        !Number.isSafeInteger(+limit) || +limit<1 || +limit>50) throw new CoreError('invalid_input',400)
+    page=+page
+    limit=+limit
     const current=this.current(b), choice=this.choice(b)
-    const sessions=this.q('SELECT * FROM session_pool WHERE member_id=? AND platform=? ORDER BY last_used DESC,session_key')
-      .all(b.member_id,b.platform).map(r=>{
+    const needle=q.trim().toLowerCase()
+    const rows=this.q('SELECT * FROM session_pool WHERE member_id=? AND platform=? ORDER BY last_used DESC,session_key')
+      .all(b.member_id,b.platform).filter(r=>!needle || [r.title,r.cwd,r.purpose,r.progress,r.next]
+        .some(text=>this.redactRooms(b,text)?.toLowerCase().includes(needle)))
+    // Pin the current session and interleave recent hub and user sessions.
+    // Only materialize usage and source permissions for this page.
+    const ordered=[],hub=[],user=[]
+    for (const row of rows) {
+      if (row.session_key===current?.session_key) ordered.push(row)
+      else if (row.origin==='user') user.push(row)
+      else hub.push(row)
+    }
+    for (let i=0;i<Math.max(hub.length,user.length);i++) {
+      if (hub[i]) ordered.push(hub[i])
+      if (user[i]) ordered.push(user[i])
+    }
+    const sessions=ordered.slice((page-1)*limit,page*limit).map(r=>{
         const usage=this.q(`SELECT usage,t.created_at FROM native_turns t JOIN native_bindings n USING(space_id,member_id,binding_rev)
           WHERE n.member_id=? AND n.platform=? AND n.session_hash=? AND t.usage IS NOT NULL ORDER BY t.rowid DESC LIMIT 1`)
           .get(b.member_id,b.platform,r.session_hash)
@@ -108,37 +141,44 @@ export class SessionBook {
           (this.l.space(id).kind!=='room'||this.l.joined(id,b.member_id))).map(id=>({space_id:id,title:this.l.space(id).title}))
         const reason=this.reason(r,b)
         const live=[...this.d.sessions.values()].find(s=>s.binding.member_id===b.member_id && idOf(s.binding)===r.session_hash)
-        const state=reason==='busy'||live?.running?'busy':live?.status==='unavailable'||reason==='unavailable'?'unavailable':
-          r.origin==='user'&&r.platform==='agy'?'unknown':'idle'
+        const state=['busy_check_unavailable','unavailable'].includes(reason)||live?.status==='unavailable'
+          ? 'unavailable' : reason==='busy'||live?.running?'busy':'idle'
         return {key:r.session_key,title:r.title,cwd:r.cwd,origin:r.origin,created_at:r.created_at,last_used:r.last_used,
           purpose:this.redactRooms(b,r.purpose),progress:this.redactRooms(b,r.progress),next:this.redactRooms(b,r.next),usage:usage?JSON.parse(usage.usage):null,usage_at:usage?.created_at??null,
           spaces,state,reason:reason??(state==='idle'?null:state),access:r.access,revision:r.revision}
       })
-    return {current:current?.session_key??null,reason:this.redactRooms(b,b.choice_reason)??null,requested:choice?.target??null,sessions}
+    return {current:current?.session_key??null,reason:this.redactRooms(b,b.choice_reason)??null,requested:choice?.target??null,
+      total:rows.length,page,limit,next_page:page*limit<rows.length?page+1:null,sessions}
   }
-  project(b) {
+  project(b,message) {
     if (!this.current(b)) return {}
-    const second=this.q("SELECT 1 FROM native_turns t JOIN deliveries d USING(space_id,member_id,message_id) WHERE t.space_id=? AND t.member_id=? AND t.state='selected' AND d.state='queued'").get(b.space_id,b.member_id)
-    const view=this.list(b)
-    // Clock changes and the current turn's own usage must not trigger a full resend.
-    const key=digest(JSON.stringify(view.sessions.map(({last_used,usage,usage_at,...item})=>item)
-      .sort((a,b)=>a.key.localeCompare(b.key))))
+    const second=this.q("SELECT 1 FROM native_turns WHERE space_id=? AND member_id=? AND state='selected' AND message_id=?")
+      .get(b.space_id,b.member_id,message)
     const route=this.d.get(b.space_id,b.member_id)
-    if (route.catalogHash===key) return {session:{current:view.current,execute_only:!!second}}
-    route.catalogHash=key
-    return {session:{...view,execute_only:!!second}}
+    const view=this.list(b,route.listRequest??{})
+    const flags={execute_only:!!second || b.platform!=='codex' || this.waiting(b).length>0,choice_error:route.choiceError??null}
+    route.choiceError=null
+    // Clock and usage updates alone need not resend the catalog.
+    const stable=view.sessions.map(({last_used,usage,usage_at,...item})=>item).sort((a,b)=>a.key.localeCompare(b.key))
+    const key=digest(JSON.stringify([view.total,stable]))
+    if (!route.listRequest && !flags.choice_error && route.catalogHash===key) {
+      return {session:{current:view.current,...flags}}
+    }
+    if (!route.listRequest) route.catalogHash=key
+    route.listRequest=null
+    return {session:{...view,...flags}}
   }
   attention() {
     const items=[]
     for (const c of this.q("SELECT * FROM session_choices WHERE state='ask'").all()) {
       const r=this.get(c.target)
-      if (!r || !this.d.root(c.member_id) || !this.l.allowed(c.space_id,operator) ||
+      if (!r || !this.canInspect(r) || !this.d.root(c.member_id) || !this.l.allowed(c.space_id,operator) ||
           !this.l.allowed(c.space_id,c.member_id) || (c.message_id&&!this.l.canRead(c.space_id,operator,c.message_id))) continue
       items.push({kind:'session_access',item_id:c.request_id,request_id:c.request_id,created_at:c.created_at,
         member_id:c.member_id,space_id:c.space_id,message_id:c.message_id,reason:c.reason,key:r.session_key,
         platform:r.platform,title:r.title,cwd:r.cwd,revision:r.revision,
         limits:r.platform==='agy'?['busy_check_unavailable','folder_writes_may_bypass_approval']:['platform_requests_only'],
-        can_allow:!!this.c.provider.inspect && (r.platform==='codex'||this.c.provider.canInspectAgy===true)})
+        can_allow:true})
     }
     return items
   }
@@ -174,7 +214,7 @@ export class SessionBook {
     const dest={...b,space_id:space}
     this.scope(dest)
     const problem=target&&this.reason(target,dest)
-    if (problem && !['busy','approval_required'].includes(problem)) throw conflict()
+    if (problem && !['busy','approval_required'].includes(problem)) throw new CoreError(problem,409)
     const ask=target?.origin==='user' && target.access!=='granted'
     this.q('INSERT OR REPLACE INTO session_choices VALUES(?,?,?,?,?,?,?,?,?)').run(space,b.member_id,target?.session_key??null,
       purpose,reason,randomUUID(),ask?'ask':'ready',now(),message??null)
@@ -192,13 +232,22 @@ export class SessionBook {
     const {checkpoint,session_action:a}=result
     this.q(`UPDATE session_pool SET last_used=?,purpose=coalesce(?,purpose),progress=coalesce(?,progress),next=coalesce(?,next)
       WHERE session_key=?`).run(now(),safe(result.session_purpose),checkpoint?.progress??null,checkpoint?.next??null,r.session_key)
-    if (a?.action==='list') this.d.get(b.space_id,b.member_id).catalogHash=null
+    const route=this.d.get(b.space_id,b.member_id)
+    if (a?.action==='list') {
+      route.listRequest={q:safe(a.q??a.keyword,120)??'',page:Number.isSafeInteger(a.page)&&a.page>0?a.page:1}
+    }
+    if (result.kind==='select' && b.platform!=='codex') return false
     if (!['use','new'].includes(a?.action)) return false
     const prior=this.q(`SELECT 1 FROM native_turns WHERE member_id=? AND space_id=? AND state='selected' AND message_id=?`)
       .get(b.member_id,b.space_id,turn.message_id)
     if (prior || turn.amendment_state || (a.action==='use' && a.key===r.session_key)) return false
-    try { this.choose(b,a,b.space_id,turn.message_id) }
-    catch { record(this.db,b.space_id,'session.selection_denied',turn.attempt_id);return false }
+    try {
+      if (this.waiting(b).length) throw new CoreError('pending_choice',409)
+      this.choose(b,a,b.space_id,turn.message_id)
+    } catch (err) {
+      route.choiceError=err instanceof CoreError?err.message:'session_conflict'
+      record(this.db,b.space_id,'session.selection_denied',turn.attempt_id,{reason:route.choiceError})
+    }
     if (!pure || result.kind!=='select' || !JSON.parse(turn.inputs).length) return false
     // Retain the selection attempt intact. Only its exact inputs move to execution.
     this.q("UPDATE native_turns SET state='selected',reason='session_choice' WHERE attempt_id=?").run(turn.attempt_id)
@@ -218,8 +267,8 @@ export class SessionBook {
   async allocate(b) {
     const r=this.reuse(b),pick=this.choice(b)
     if (r) {
-      if (this.reason(r,b) || r.origin==='user') throw conflict()
-      return {session_ref:r.session_ref,cwd:r.cwd,choice_reason:pick?.reason??'最近用过的空闲会话'}
+      await this.checkTarget(r,b)
+      return {session_ref:r.session_ref,cwd:r.cwd,user_session:r.origin==='user',choice_reason:pick?.reason??'最近用过的空闲会话'}
     }
     const created=await this.c.provider.create(b.platform,b.executable)
     return {...created,choice_reason:pick?.reason??'没有可用会话'}
@@ -232,10 +281,20 @@ export class SessionBook {
       this.q('DELETE FROM session_choices WHERE space_id=? AND member_id=?').run(b.space_id,b.member_id)
     }
   }
-  gate(s) {
+  // An optional suggestion never blocks the queue. A pure choice suspends
+  // just its original inputs (including summaries), not later batches.
+  waiting(b) {
+    const pick=this.choice(b)
+    if (pick?.state!=='ask' || !this.canInspect(this.get(pick.target))) return []
+    const turn=this.q(`SELECT inputs FROM native_turns WHERE space_id=? AND member_id=? AND message_id=? AND state='selected'`)
+      .get(b.space_id,b.member_id,pick.message_id)
+    return turn?JSON.parse(turn.inputs):[]
+  }
+  gate(s,batch) {
     const b=s.binding, row=this.current(b)
     if (!row) return true
-    const pick=this.choice(b)
+    const choice=this.choice(b)
+    const pick=choice?.state==='ready'?choice:null
     const exhausted=this.l.preferences?.quotas.get(b.platform)?.rows?.find(r=>r.used_percent>=100 &&
       !r.reason && Date.parse(r.resets_at)>Date.now())
     if (exhausted) {
@@ -244,7 +303,6 @@ export class SessionBook {
       return false
     }
     if (s.waitReason==='quota_exhausted') s.waitReason=null
-    if (pick?.state==='ask') { s.retryAt=Infinity;return false }
     if (s.preparing) return false
     if (!pick && row.access==='revoked') {
       const fallback=this.q(`SELECT * FROM session_pool WHERE platform=? AND member_id=? AND origin='hub' ORDER BY last_used DESC`)
@@ -253,9 +311,9 @@ export class SessionBook {
       this.choose(b,{...action,reason:'用户已收回原会话授权'},b.space_id)
       return false
     }
-    if (pick || (row.origin==='user'&&!s.checked)) {
+    if (pick || s.stale || (row.origin==='user' && s.checkedBatch!==batch)) {
       s.preparing=true
-      const task=this.prepare(s,pick,row).catch(e=>{
+      const task=this.prepare(s,pick,row,batch).catch(e=>{
         s.waitReason=e.message==='busy'?'busy':'session_unavailable'
         s.retryAt=Date.now()+(s.waitReason==='busy'?1500:15000)
       }).finally(()=>{
@@ -266,23 +324,25 @@ export class SessionBook {
       this.c.inFlight.add(task)
       return false
     }
-    s.checked=false
+    s.checkedBatch=null
     if (this.reason(row,b)) { s.retryAt=Date.now()+1000;return false }
     return true
   }
-  async prepare(s,pick,current) {
+  async checkTarget(target,b) {
+    if (target.origin==='user') {
+      if (target.access!=='granted' || !this.canInspect(target)) throw conflict()
+      const state=await this.c.provider.inspect(target)
+      if (state!=='idle') throw Error(state==='busy'?'busy':'unavailable')
+      this.q("UPDATE session_pool SET external_state='idle' WHERE session_key=?").run(target.session_key)
+    }
+    const live=this.get(target.session_key)
+    const reason=this.reason(live,b)
+    if (reason) throw Error(reason)
+  }
+  async prepare(s,pick,current,batch) {
     const b=s.binding
     const target=pick?(pick.target?this.get(pick.target):null):current
-    if (target) {
-      if (target.origin==='user') {
-        if (target.access!=='granted') throw conflict()
-        const state=await this.c.provider.inspect?.(target)
-        if (state!=='idle') throw Error(state==='busy'?'busy':'unavailable')
-        this.q("UPDATE session_pool SET external_state='idle' WHERE session_key=?").run(target.session_key)
-      }
-      const reason=this.reason(this.get(target.session_key),b)
-      if (reason!==null) throw Error(reason)
-    }
+    if (target) await this.checkTarget(target,b)
     if (this.c.closed || !this.q("SELECT 1 FROM deliveries WHERE space_id=? AND member_id=? AND state='queued' AND batch IS NOT NULL")
       .get(b.space_id,b.member_id)) return
     if (pick) {
@@ -291,7 +351,9 @@ export class SessionBook {
       this.scope(b)
       if (target && this.reason(this.get(target.session_key),b)) throw conflict()
       await s.retarget({session_ref:dest.session_ref,cwd:dest.cwd,choice_reason:pick.reason,user_session:target?.origin==='user'})
-    } else s.checked=true
+    } else await s.reload()
+    if (s.deferred) return
+    if (s.status==='ready') s.checkedBatch=batch
     s.waitReason=null
     s.retryAt=0
   }

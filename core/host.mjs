@@ -1,3 +1,4 @@
+import {Claims} from './claims.mjs'
 import { Memory } from './memory.mjs'
 import { Team } from './team.mjs'
 import { upload } from './attachments.mjs'
@@ -97,6 +98,7 @@ export async function openHost({ data_dir, legacy_path, agy, bindings, routing, 
   let memory
   try { memory=new Memory(ledger,data_dir) } catch (err) { storage.close();throw err }
   new Team(ledger)
+  new Claims(ledger)
   const keys = { instance_id: randomUUID(), read_token: token(), write_token: token() }
   const stream = events(keys.instance_id)
   const health = { instance_id: keys.instance_id, status: 'running', last_error: null,
@@ -141,8 +143,8 @@ export async function openHost({ data_dir, legacy_path, agy, bindings, routing, 
       const query=/^\/api\/v2\/memories(?:\/([\w-]{1,100}))?(?:\?(.*))?$/.exec(url)
       if (query) {
         const params=Object.fromEntries(new URLSearchParams(query[2]))
-        if (Object.keys(params).some(k=>!['member_id','scope','state','author','q','after','before','limit'].includes(k))) throw new CoreError('invalid_input',400)
-        return json(res,200,query[1]?memory.detail(query[1],params.member_id):memory.find(params))
+        if (Object.keys(params).some(k=>!['member_id','scope','state','author','q','after','before','limit','space_id'].includes(k))) throw new CoreError('invalid_input',400)
+        return json(res,200,query[1]?memory.detail(query[1],params.member_id):memory.find({...params,space:params.space_id}))
       }
       if (url === prefix + '/health') return json(res, 200, currentHealth())
       if (url === prefix + '/events') return stream.subscribe(res, currentHealth())
@@ -157,7 +159,7 @@ export async function openHost({ data_dir, legacy_path, agy, bindings, routing, 
         const binding={...s.binding,space_id:id}
         ledger.book.scope(binding)
         if (params.get('refresh')==='1') await ledger.book.refresh(binding)
-        const view=ledger.book.list(binding)
+        const view=ledger.book.list(binding,{q:params.get('q')??'',page:params.get('page')??1,limit:params.get('limit')??12})
         if (s.binding.space_id!==id) view.current=view.reason=null
         return json(res,200,view)
       }
@@ -176,6 +178,9 @@ export async function openHost({ data_dir, legacy_path, agy, bindings, routing, 
         void refresh()
         return json(res, 200, ledger.list())
       }
+      if (url===prefix+'/workbench') return json(res,200,ledger.claims.workbench())
+      const work=/^\/api\/v2\/spaces\/([\w-]{1,100})\/work$/.exec(url)
+      if (work) return json(res,200,ledger.claims.list(work[1]))
       const nativeRead = /^\/api\/v2\/spaces\/([\w-]{1,100})\/native$/.exec(url)
       if (nativeRead) {
         ledger.space(nativeRead[1])
@@ -197,6 +202,7 @@ export async function openHost({ data_dir, legacy_path, agy, bindings, routing, 
       if (health.status !== 'running') throw new CoreError('draining', 503)
       const memoryChange=/^\/api\/v2\/memories\/([\w-]{1,100})\/change$/.exec(url)
       if (memoryChange) {
+        if (['share','forget'].includes(input?.action)) throw new CoreError('trusted_only',403)
         const result=memory.change(memoryChange[1],input)
         if (!result.deduplicated) changed(ledger.space('lobby'),'memory')
         return json(res,200,result)
@@ -289,6 +295,11 @@ export async function openHost({ data_dir, legacy_path, agy, bindings, routing, 
   let closing
   return { keys, async command(msg) {
     if (health.status !== 'running' || msg.instance_id !== keys.instance_id) throw new CoreError('forbidden', 403)
+    if (msg.type==='work.control') {
+      const result=ledger.claims.control(msg)
+      changed(ledger.space(result.space_id),'native')
+      return result
+    }
     if (['memory.change','memory.settings'].includes(msg.type)) {
       const result=msg.type==='memory.change'?memory.change(msg.id,msg,true):memory.settings(msg)
       changed(ledger.space('lobby'),'memory')

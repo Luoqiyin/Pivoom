@@ -19,7 +19,7 @@ async function until(check) {
   assert.fail('dispatch did not converge')
 }
 
-async function fixture(t, routing = [], ids = ['a','b'], tweak = b => b, load) {
+async function fixture(t, routing = [], ids = ['a','b'], tweak = b => b, load, timing={}) {
   const root = mkdtempSync(join(tmpdir(),'pivoom-dispatch-'))
   const bindings = ids.map(member_id => tweak({
     platform:member_id==='a'?'agy':'codex',member_id, space_id:'lobby', display_name:member_id, domain:'cli', purpose:'chat', exclusive:true,
@@ -49,7 +49,7 @@ async function fixture(t, routing = [], ids = ['a','b'], tweak = b => b, load) {
   })
   let host
   const start = async () => {
-    host = await openHost({data_dir:root,bindings,routing},{factory,timing:{quiet:80,limit:200},notify:n=>notices.push(n)})
+    host = await openHost({data_dir:root,bindings,routing},{factory,timing:{quiet:80,limit:200,...timing},notify:n=>notices.push(n)})
   }
   await start()
   t.after(async()=>{ await host.close(); rmSync(root,{recursive:true,force:true,maxRetries:3}) })
@@ -370,6 +370,7 @@ test('exclude unavailable members from busy duty and leave deliveries empty when
   f.calls[1].cb.lost()
   const offline = await f.send('先留一条')
   assert.deepEqual(offline.message.deliveries,[])
+  assert.ok((await f.req('/../attention')).items.some(i=>i.reason==='no_live_member'&&i.message_id===offline.message.message_id))
   assert.equal((await f.snapshot()).at(-1).body,'先留一条')
 })
 test('conversation follows a single busy recipient and the active source before an idle bystander',async t=>{
@@ -621,4 +622,129 @@ test('withdraw loses once even one recipient claims, including after completion'
   await until(async()=> (await f.snapshot()).length===2)
   await f.req(path,{},'already_started')
   await f.req('/lobby/messages/'+(await f.snapshot())[1].message_id+'/withdraw',{},'not_found')
+})
+
+const works=async f=>(await f.req('/lobby/work')).items
+test('claims: only the first contender continues, handoff needs acceptance, former owner cannot verify',async t=>{
+  const f=await fixture(t,[],['a','b','c'])
+  const {message}=await f.send('一起核对合同',['a','b'])
+  await until(()=>f.calls.length===2)
+  const a=f.calls.find(c=>c.binding.member_id==='a')
+  const b=f.calls.find(c=>c.binding.member_id==='b')
+  const request={kind:'claim',work:{message_id:message.message_id,title:'核对合同',progress:'核对原件'}}
+  a.finish('',[],request)
+  await until(()=>f.calls.length===3)
+  b.finish('',[],request)
+  await until(async()=> (await f.view()).attempts.some(r=>r.reason==='claim_declined'))
+  const claim=f.calls[2].input.claimed
+  assert.equal(claim.owner_id,'a')
+  assert.equal((await works(f)).length,1)
+  assert.equal((await f.snapshot()).length,1)
+  const work={work_id:claim.work_id}
+  f.calls[2].finish('请接手',[],{work:{...work,action:'transfer',to:'b'}})
+  await until(()=>f.calls.length===4)
+  assert.equal(f.calls[3].binding.member_id,'b')
+  assert.equal(f.calls[3].input.work[0].offered_to,'b')
+  assert.equal((await works(f))[0].owner_id,'a')
+  f.calls[3].finish('我接',[],{work:{...work,action:'accept'}})
+  await until(async()=> (await works(f))[0]?.generation===2)
+  await f.send('结果呢',['b'])
+  await until(()=>f.calls.length===5)
+  f.calls[4].finish('交付结果',['a','c'],{work:{...work,action:'done'}})
+  await until(()=>f.calls.length===7)
+  const review={...work,action:'verify',checks:'金额和日期',evidence:'两份原件',findings:'日期一致，金额相同'}
+  f.calls.slice(5).find(c=>c.binding.member_id==='a').finish('我参加过',[],{work:review})
+  await until(async()=> (await f.snapshot()).some(m=>m.body==='我参加过'))
+  assert.equal((await works(f))[0].state,'done')
+  f.calls.slice(5).find(c=>c.binding.member_id==='c').finish('已对照',[],{work:review})
+  await until(async()=> (await works(f))[0].state==='verified')
+  await f.restart()
+  const [done]=await works(f)
+  assert.equal(done.review.reviewer,'c')
+  assert.equal(done.owner_id,'b')
+  const wb=(await f.req('/../workbench')).works[0]
+  assert.equal(wb.origin.message_id,message.message_id)
+  assert.equal(wb.verification.by_member_id,'c')
+  assert.equal(wb.state,'verified')
+  assert.equal(f.calls.length,7)
+})
+
+test('claims: distinct lines, operator takeover fences late completion and scope survives restart',async t=>{
+  const f=await fixture(t)
+  const {message}=await f.send('甲项目\n乙项目',['a','b'])
+  await until(()=>f.calls.length===2)
+  for (const [i,c] of f.calls.slice().entries()) c.finish('',[],{kind:'claim',work:{message_id:message.message_id,part:i+1}})
+  await until(()=>f.calls.length===4)
+  assert.equal((await works(f)).length,2)
+  const a=f.calls.slice(2).find(c=>c.binding.member_id==='a')
+  const {work_id,generation}=a.input.claimed
+  const cmd={type:'work.control',space_id:'lobby',work_id,generation,action:'assign',owner_id:'b'}
+  await f.command(cmd)
+  await assert.rejects(f.command(cmd),/work_conflict/)
+  a.finish('迟到结果',[],{work:{work_id,action:'done'}})
+  await until(async()=> (await f.snapshot()).some(m=>m.body==='迟到结果'))
+  const target=(await works(f)).find(w=>w.work_id===work_id)
+  assert.equal(target.state,'working')
+  assert.equal(target.owner_id,'b')
+  assert.equal(target.generation,2)
+})
+
+test('claims: ask one idle member once, remind after ten minutes, never redeliver after restart',async t=>{
+  let at=Date.now()
+  const f=await fixture(t,[],['a','b'],undefined,undefined,{workInterval:35,workClock:()=>at})
+  const {message}=await f.send('需要人帮忙')
+  await until(()=>f.calls.length===2)
+  f.calls[0].finish()
+  f.calls[1].finish()
+  await until(()=>f.calls.length===3)
+  assert.equal(f.calls[2].input.messages.at(-1).author,'枢间')
+  f.calls[2].finish()
+  await until(async()=> (await f.view()).members.every(m=>m.state==='ready'))
+  const attention=async()=> (await f.req('/../attention')).items.filter(i=>i.reason==='work_unclaimed')
+  assert.equal((await attention()).length,0)
+  at+=610000
+  assert.equal((await attention()).length,1)
+  await f.restart()
+  await sleep(170)
+  assert.equal(f.calls.length,3)
+  assert.equal((await attention()).length,1)
+})
+
+test('claims: one nudge for a stalled owner, no bare approval and no access across spaces',async t=>{
+  let at=Date.now()
+  const f=await fixture(t,[],['a','b'],undefined,undefined,{workInterval:40,workClock:()=>at})
+  await f.send('先准备一下',['a'])
+  await until(()=>f.calls.length===1)
+  f.calls[0].finish('在做',[],{work:{action:'progress',title:'整理',progress:'检查中'}})
+  await until(async()=> (await works(f)).length===1)
+  at+=610000
+  await until(()=>f.calls.length===2)
+  assert.equal(f.calls[1].binding.member_id,'a')
+  const {work_id}=f.calls[1].input.work[0]
+  f.calls[1].finish('准备好了',['b'],{work:{work_id,action:'done'}})
+  await until(()=>f.calls.length===3)
+  f.calls[2].finish('没问题',[],{work:{work_id,action:'verify',checks:'OK',evidence:'OK',findings:'没问题'}})
+  await until(async()=> (await f.view()).members.every(m=>m.state==='ready'))
+  at+=610000
+  await sleep(110)
+  assert.equal(f.calls.length,3)
+  assert.equal((await works(f))[0].state,'done')
+  await f.req('/not-here/work',null,'not_found')
+})
+
+test('claims: an owned matter stops after six wakes per member even across handoffs',async t=>{
+  const f=await fixture(t)
+  await f.send('逐个核对',['a'])
+  let id
+  for (let n=0;n<2*ROUNDS;n++) {
+    await until(()=>f.calls.length===n+1)
+    const c=f.calls[n],actor=c.binding.member_id
+    const other=actor==='a'?'b':'a'
+    if (n) id=c.input.work[0].work_id
+    const work={work_id:id,action:['transfer','accept','help'][n%3],to:other}
+    c.finish('步骤'+n,[other],{work})
+  }
+  await until(async()=> (await f.req('/../attention')).items.some(i=>i.reason==='teamwork_limit'))
+  assert.equal(f.calls.length,2*ROUNDS)
+  assert.equal((await works(f))[0].generation,5)
 })

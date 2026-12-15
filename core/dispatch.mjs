@@ -34,7 +34,7 @@ function textMentions(text, roster) {
 export class Dispatch {
   sessions = new Map()
   #resumeAt=0
-  constructor(ledger, changed, notify, factory, { quiet = 2000, limit = 8000 } = {}, routing = []) {
+  constructor(ledger, changed, notify, factory, { quiet = 2000, limit = 8000, workInterval=15000, workClock=Date.now } = {}, routing = []) {
     this.routing = Array.isArray(routing) ? routing : []
     this.ledger = ledger
     this.db = ledger.db
@@ -43,6 +43,8 @@ export class Dispatch {
     this.factory = factory
     this.quiet = quiet
     this.limit = limit
+    this.workClock=workClock
+    this.workInterval=workInterval
     ledger.dispatch = this
   }
 
@@ -69,10 +71,17 @@ export class Dispatch {
   start() {
     for (const session of this.sessions.values()) void session.start()
     this.schedule()
+    this.workTimer=setInterval(()=>{
+      if (this.closed) return
+      try { this.ledger.claims.tick(this.workClock()); this.workError=null }
+      catch (error) { this.workError=error.name }
+    },this.workInterval)
+    this.workTimer.unref()
   }
 
   async close() {
     this.closed = true
+    clearInterval(this.workTimer)
     clearTimeout(this.timer)
     await Promise.all([...this.sessions.values()].map(s => s.close()))
   }
@@ -109,6 +118,8 @@ export class Dispatch {
         items.push({...row,item_id:'decision-'+row.attempt_id,kind:'decision'})
       }
     }
+    items.push(...this.ledger.claims.attention(this.workClock()))
+    if (this.workError) items.push({item_id:'work-timer',kind:'problem',space_id:'lobby',reason:'work_check_failed',created_at:new Date().toISOString()})
     items.push(...this.ledger.questions.attention(),...this.ledger.team.attention(),...this.ledger.book.attention())
     return {items:items.sort((a,b)=>b.created_at.localeCompare(a.created_at))}
   }
@@ -176,7 +187,7 @@ export class Dispatch {
 
   reply(space, id, author, answer, inputs, attempt) {
     const audience = this.roster(space).filter(m => m.member_id !== author && inputs.every(source =>
-      this.db.prepare('SELECT 1 FROM readers WHERE space_id=? AND message_id=? AND member_id=?')
+      this.ledger.canRead(space,m.member_id,source) && this.db.prepare('SELECT 1 FROM readers WHERE space_id=? AND message_id=? AND member_id=?')
         .get(space,source,m.member_id)))
     const named = Array.isArray(answer.mentions) && answer.mentions.length>0
     const requested = named ? answer.mentions : textMentions(answer.reply,this.members(space))
@@ -184,7 +195,7 @@ export class Dispatch {
     this.db.prepare('UPDATE messages SET mentions=? WHERE space_id=? AND message_id=?')
       .run(JSON.stringify(mentions), space, id)
     const targets = this.ledger.team.targets(space,author,attempt,id,answer.reply,mentions,named)
-    this.route(space,id,targets,audience.map(m => m.member_id))
+    this.route(space,id,this.ledger.claims.targets(space,id,author,targets),audience.map(m => m.member_id))
   }
 
   route(space, id, mentions, replyAudience = null) {
@@ -282,6 +293,13 @@ export class Dispatch {
       db.prepare('INSERT INTO deliveries(space_id,member_id,binding_rev,policy_rev,message_id,mode,created_ms,due_ms,batch,wake) ' +
         'VALUES(?,?,?,?,?,?,?,?,?,?)').run(...args,id,mode,at,due,batch,reason)
     }
+    if (openWork && undirected) {
+      const w=this.ledger.claims.open(space,id)
+      if (w) {
+        w.nudged=true // already sent to duty; never ask a second time
+        this.ledger.claims.save(w,'duty',null)
+      }
+    }
   }
 
   schedule() {
@@ -291,11 +309,15 @@ export class Dispatch {
     for (const s of this.sessions.values()) {
       if (s.deferred && !s.held && this.ledger.space(s.binding.space_id).state!=='archived' &&
           this.db.prepare("SELECT 1 FROM deliveries WHERE space_id=? AND member_id=? AND state='queued' AND batch IS NOT NULL")
-            .get(s.binding.space_id,s.binding.member_id)) s.activate()
+            .get(s.binding.space_id,s.binding.member_id)) {
+        if (s.retryAt>Date.now()) next=Math.min(next,s.retryAt)
+        else s.activate()
+      }
       if (s.status !== 'ready' || this.ledger.space(s.binding.space_id).state==='archived') continue
       const b = s.binding
-      const row = this.db.prepare("SELECT min(due_ms) due FROM deliveries WHERE space_id=? AND member_id=? AND state='queued'")
-        .get(b.space_id,b.member_id)
+      const row = this.ledger.query(`SELECT min(due_ms) due FROM deliveries WHERE space_id=? AND member_id=?
+        AND state='queued' AND message_id NOT IN (SELECT value FROM json_each(?))`)
+        .get(b.space_id,b.member_id,JSON.stringify(this.ledger.book.waiting(b)))
       if (row.due != null && !s.preparing) next = Math.min(next,Math.max(row.due,s.retryAt??0))
     }
     if (Number.isFinite(next)) this.timer = setTimeout(() => this.flush(), Math.max(0,Math.max(this.#resumeAt,next) - Date.now()))
@@ -307,11 +329,12 @@ export class Dispatch {
     for (const s of this.sessions.values()) {
       if (s.status !== 'ready' || this.ledger.space(s.binding.space_id).state==='archived') continue
       const b = s.binding
+      const waiting=new Set(this.ledger.book.waiting(b))
       const rows = this.db.prepare("SELECT d.rowid AS pos,d.*,m.author_name,m.body,m.client_request_id FROM deliveries d " +
         "JOIN messages m USING(space_id,message_id) WHERE d.space_id=? AND d.member_id=? AND d.state='queued' " +
-        "ORDER BY d.rowid").all(b.space_id,b.member_id)
+        "ORDER BY d.rowid").all(b.space_id,b.member_id).filter(r=>!waiting.has(r.message_id))
       const first = rows.find(r => r.batch)
-      if (!first || first.due_ms > Date.now() || s.retryAt>Date.now() || !this.ledger.book.gate(s)) continue
+      if (!first || first.due_ms > Date.now() || s.retryAt>Date.now() || !this.ledger.book.gate(s,first.batch)) continue
       this.ledger.memory?.mount(b.member_id)
       const job = atomic(this.db, () => {
         const last = rows.find(r => r.batch && r.batch !== first.batch)?.pos ?? Infinity

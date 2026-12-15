@@ -28,7 +28,7 @@ async function fixture(t,sessionPolicy) {
   const platforms={
     inspect:async()=>f.external??'idle',
     executable:()=>f.installed?f.bin:null,
-    list:async()=>({installed:f.installed,sessions:[{session_ref:'private-id',cwd:dir,title:f.title??'private-command'}]}),
+    list:async()=>({installed:f.installed,sessions:f.catalog??[{session_ref:'private-id',cwd:dir,title:f.title??'private-command'}]}),
     async create(platform) {
       const entry={platform,cwd:dir,session_ref:randomUUID()}
       f.created.push(entry)
@@ -41,6 +41,7 @@ async function fixture(t,sessionPolicy) {
       f.latest=cb
       if(f.loadFailed) throw Error('synthetic failure')
       if (b.platform==='codex') this.nativePermissions={status:'verified',applied_tier:tier}
+      else this.nativePermissions={status:'reported',asks:'always'}
     },
     async close(){},
     async prompt(text,attempt) {
@@ -312,9 +313,11 @@ test('platform discovery and new sessions use isolated protocol calls and return
       frames.push({method,params})
       if (id==null) return
       const item={id:'private-id',sessionId:'private-id',cwd:dir,title:'private-command',name:'private-command'}
+      const last={...item,id:'private-id-2',sessionId:'private-id-2'}
       const result={
         initialize:{protocolVersion:1,agentCapabilities:{loadSession:true}},
-        'session/list':{sessions:[item]}, 'thread/list':{data:[{...item,status:{type:'active'}},item]},
+        'session/list':params?.cursor?{sessions:[last]}:{sessions:[item],nextCursor:'next'},
+        'thread/list':params?.cursor?{data:[last]}:{data:[{...item,status:{type:'active'}},item],nextCursor:'next'},
         'session/new':{sessionId:'new-agy'},'thread/start':{thread:{id:'new-codex'}},'thread/name/set':{},
       }[method]
       child.stdout.write(JSON.stringify({id,result})+'\n')
@@ -328,7 +331,7 @@ test('platform discovery and new sessions use isolated protocol calls and return
   const res=await fetch('http://127.0.0.1:'+k.port+'/api/v2/platforms',{headers:{
     authorization:'Bearer '+k.read_token,'x-pivoom-instance':k.instance_id}})
   const list=await res.json()
-  assert.deepEqual(list.platforms.slice(0,2).map(p=>p.sessions.length),[1,1])
+  assert.deepEqual(list.platforms.slice(0,2).map(p=>p.sessions.length),[2,2])
   assert.doesNotMatch(JSON.stringify(list),/private-id|private-command|pivoom-protocol|node\.exe/)
   for (const platform of ['codex','agy']) {
     const privateList=await host.command({type:'platform.sessions',instance_id:k.instance_id,command_id:randomUUID(),platform})
@@ -662,12 +665,11 @@ test('user session requires private allow, checks busy every time and respects r
   f.calls[1].finish('b',null,{session_action:pick})
   await until(card)
   const c=await card()
-  await f.send('lobby','three',m)
-  await sleep(40)
   assert.equal(f.calls.length,2)
   assert.ok(!f.loads.some(r=>r.session_ref==='private-id'))
   f.external='busy'
   await f.cmd({type:'session.allow',request_id:c.request_id,member_id:m,revision:c.revision})
+  await f.send('lobby','three',m)
   await sleep(80)
   assert.equal(f.calls.length,2)
   f.external='idle'
@@ -934,4 +936,268 @@ test('default reuse spans rooms but a direct remains separate in both directions
   assert.equal(f.created.length,2)
   const views=await Promise.all(['lobby',direct].map(id=>f.req('/members/'+m+'/sessions?space_id='+id)))
   for (const [i,v] of views.entries()) assert.equal(v.sessions.find(s=>s.key===views[1-i].current).reason,'scope')
+})
+
+const roomOf=async f=>(await f.req('/spaces')).spaces.find(s=>s.kind==='room')
+test('stale: lobby reloads after the room used the same session',async t=>{
+  const f=await fixture(t); const {member_id:m}=await f.connect()
+  await f.send('lobby','make',m); await until(()=>f.calls.length===1)
+  f.calls[0].finish('ok',{action:'create',title:'q',visibility:'members'}); await until(()=>roomOf(f))
+  const r=(await roomOf(f)).space_id
+  await f.send(r,'hi',m); await until(()=>f.calls.length===2); f.calls[1].finish('room'); await sleep(60)
+  const before=f.loads.length
+  await f.send('lobby','again',m); await until(()=>f.calls.length===3)
+  assert.equal(f.calls[2].b.session_ref,f.calls[1].b.session_ref)
+  assert.ok(f.loads.length>before,'no reload: the client in the lobby never saw the room turn')
+  f.calls[2].finish('done')
+  await until(async()=> (await f.native()).binding.state==='ready')
+  const after=f.loads.length
+  await f.send(r,'back again',m)
+  await until(()=>f.calls.length===4)
+  assert.ok(f.loads.length>after)
+  f.calls[3].finish('done')
+})
+test('busy: room message waits while the lobby still uses the session',async t=>{
+  const f=await fixture(t); const {member_id:m}=await f.connect()
+  await f.send('lobby','make',m); await until(()=>f.calls.length===1)
+  f.calls[0].finish('ok',{action:'create',title:'q',visibility:'members'}); await until(()=>roomOf(f))
+  const r=(await roomOf(f)).space_id
+  await f.send('lobby','long',m); await until(()=>f.calls.length===2)
+  await f.send(r,'hi',m); await sleep(150)
+  const st=(await f.native(r)).members[0]
+  f.calls[1].finish('done')
+  assert.notEqual(st.state,'unavailable')
+  assert.equal(f.calls.length,2)
+  await until(()=>f.calls.length===3)
+  assert.equal(f.calls[2].b.session_ref,f.calls[1].b.session_ref)
+  f.calls[2].finish('room answer')
+})
+test('user session in the lobby creates a room',async t=>{
+  const f=await fixture(t); const {member_id:m}=await f.connect()
+  const user=(await f.req('/members/'+m+'/sessions')).sessions.find(s=>s.origin==='user')
+  await f.send('lobby','one',m); await until(()=>f.calls.length===1)
+  f.calls[0].finish('a',null,{session_action:{action:'use',key:user.key,reason:'x'}})
+  const card=async()=>(await f.req('/attention')).items.find(i=>i.kind==='session_access')
+  await until(card); const c=await card()
+  await f.cmd({type:'session.allow',request_id:c.request_id,member_id:m,revision:c.revision})
+  await f.send('lobby','two',m); await until(()=>f.calls.length===2)
+  assert.equal(f.calls[1].b.session_ref,'private-id')
+  f.calls[1].finish('ok',{action:'create',title:'q',visibility:'members'}); await until(()=>roomOf(f))
+  const r=(await roomOf(f)).space_id
+  f.external='busy'
+  await f.send(r,'hi',m)
+  await sleep(80)
+  assert.equal(f.calls.length,2)
+  assert.notEqual((await f.native(r)).members[0].state,'unavailable')
+  f.external='idle'
+  await until(()=>f.calls.length===3)
+  assert.equal(f.calls[2].b.session_ref,'private-id')
+  assert.equal(f.calls[2].b.user_session,true)
+  assert.equal(await card(),undefined)
+  f.calls[2].finish('ok')
+})
+test('user session reloads each time, the user may have talked there',async t=>{
+  const f=await fixture(t); const {member_id:m}=await f.connect()
+  const user=(await f.req('/members/'+m+'/sessions')).sessions.find(s=>s.origin==='user')
+  await f.send('lobby','one',m); await until(()=>f.calls.length===1)
+  f.calls[0].finish('a',null,{session_action:{action:'use',key:user.key,reason:'x'}})
+  const card=async()=>(await f.req('/attention')).items.find(i=>i.kind==='session_access')
+  await until(card); const c=await card()
+  await f.cmd({type:'session.allow',request_id:c.request_id,member_id:m,revision:c.revision})
+  await f.send('lobby','two',m); await until(()=>f.calls.length===2); f.calls[1].finish('b'); await sleep(60)
+  const n=f.loads.length
+  await f.send('lobby','three',m); await until(()=>f.calls.length===3)
+  assert.ok(f.loads.length>n,'no reload')
+})
+
+test('Antigravity offers next-turn choices only, rejects an unverifiable session without a dead card',async t=>{
+  const f=await fixture(t)
+  const {member_id:m}=await f.connect({platform:'agy'})
+  await f.send('lobby','one',m)
+  await until(()=>f.calls.length===1)
+  const call=f.calls[0]
+  assert.doesNotMatch(call.text,/kind=select/)
+  const user=call.input.session.sessions.find(r=>r.origin==='user')
+  assert.equal(user.state,'unavailable')
+  assert.equal(user.reason,'busy_check_unavailable')
+  call.finish('answer',null,{session_action:{action:'use',key:user.key,reason:'pick'}})
+  await until(async()=> (await f.snapshot('lobby')).length===2)
+  assert.ok(!(await f.req('/attention')).items.some(r=>r.kind==='session_access'))
+  await f.send('lobby','two',m)
+  await until(()=>f.calls.length===2)
+  assert.equal(f.calls[1].input.session.choice_error,'busy_check_unavailable')
+  assert.equal(f.calls[1].b.session_ref,call.b.session_ref)
+  f.calls[1].finish('ok',null,{session_action:{action:'new',purpose:'work',reason:'next'}})
+  await until(async()=> (await f.native()).binding.state==='ready')
+  await f.send('lobby','three',m)
+  await until(()=>f.calls.length===3)
+  assert.notEqual(f.calls[2].b.session_ref,call.b.session_ref)
+  assert.doesNotMatch(f.calls[2].text,/kind=select/)
+  f.calls[2].finish('done')
+})
+
+test('pending suggestion does not block, and pure selection waits for only its own inputs',async t=>{
+  for (const pure of [true,false]) {
+    const f=await fixture(t)
+    const {member_id:m}=await f.connect()
+    const user=(await f.req('/members/'+m+'/sessions')).sessions.find(r=>r.origin==='user')
+    await f.send('lobby','original',m)
+    await until(()=>f.calls.length===1)
+    const old=f.calls[0]
+    old.finish(pure?'':'answer',null,{kind:pure?'select':'reply',session_action:{action:'use',key:user.key,reason:'try'}},pure)
+    const card=async()=> (await f.req('/attention')).items.find(i=>i.kind==='session_access')
+    await until(card)
+    const c=await card()
+    await f.send('lobby','new message',m)
+    await until(()=>f.calls.length===2)
+    assert.equal(f.calls[1].b.session_ref,old.b.session_ref)
+    assert.deepEqual(f.calls[1].input.messages.map(i=>i.text),['new message'])
+    assert.equal(f.calls[1].input.session.execute_only,pure)
+    assert.ok(!f.loads.some(r=>r.session_ref==='private-id'))
+    f.calls[1].finish('new answer')
+    await until(async()=> (await f.native()).binding.state==='ready')
+    await f.cmd({type:'session.allow',request_id:c.request_id,member_id:m,revision:c.revision})
+    if (!pure) await f.send('lobby','later',m)
+    await until(()=>f.calls.length===3)
+    assert.equal(f.calls[2].b.session_ref,'private-id')
+    assert.deepEqual(f.calls[2].input.messages.map(i=>i.text),[pure?'original':'later'])
+    assert.equal(f.calls[2].input.session.execute_only,pure)
+    f.calls[2].finish('done')
+  }
+})
+
+test('catalog caps member prompts at 12 with pinned current, counts, keyword and page requests',async t=>{
+  const f=await fixture(t)
+  f.catalog=Array.from({length:125},(_,i)=>({session_ref:'test-'+i,cwd:f.dir,title:'topic-'+i,last_used:100000+i}))
+  const {member_id:m}=await f.connect()
+  const path='/members/'+m+'/sessions'
+  const view=await f.req(path+'?limit=25&page=2')
+  assert.equal(view.total,126)
+  assert.equal(view.sessions.length,25)
+  assert.equal(view.next_page,3)
+  await f.req(path+'?limit=0',null,400)
+  const search=await f.req(path+'?q=topic-124')
+  assert.deepEqual(search.sessions.map(s=>s.title),['topic-124'])
+  const ask=async(i)=>{
+    await f.send('lobby','turn '+i,m)
+    await until(()=>f.calls.length===i+1)
+    return f.calls[i].input.session
+  }
+  const first=await ask(0)
+  assert.equal(first.total,126)
+  assert.equal(first.sessions.length,12)
+  assert.equal(first.sessions[0].key,first.current)
+  assert.equal(first.sessions[1].title,'topic-124')
+  f.calls[0].finish('a',null,{session_action:{action:'list',page:2}})
+  const second=await ask(1)
+  assert.equal(second.page,2)
+  assert.equal(second.sessions.length,12)
+  assert.ok(!second.sessions.some(r=>first.sessions.find(v=>v.key===r.key)))
+  f.calls[1].finish('b',null,{session_action:{action:'list',q:'topic-124'}})
+  const hit=await ask(2)
+  assert.equal(hit.total,1)
+  assert.equal(hit.sessions[0].key,search.sessions[0].key)
+  f.calls[2].finish('done')
+})
+
+test('recall: one bounded lookup, one public answer, one attempt, space filter before limit',async t=>{
+  const {f,a,b,direct,post}=await recallFixture(t)
+  await (await post(direct,a,'甲组安排轮班')).finish([{text:'银杉周三',scope:'social'}])
+  await (await post('lobby',a,'公开讨论')).finish([{text:'银杉周一'}])
+  const own=await f.req('/memories?member_id='+a+'&space_id='+direct+'&limit=1')
+  assert.deepEqual(own.items.map(i=>i.text),['银杉周三'])
+  const row=own.items[0]
+  await f.req('/memories/'+row.id+'/change',{revision:row.revision,client_request_id:'x',member_id:a,
+    action:'share',override:true,text:'分享'},403)
+  const {call}=await post('lobby',b,'请查记录')
+  const n=f.calls.length
+  call.finish('',null,{kind:'recall',lookup:{q:'银杉'},memories:[{text:'discard'}]})
+  await until(()=>f.calls.length>n)
+  const follow=f.calls[n]
+  assert.equal(follow.attempt,call.attempt)
+  assert.deepEqual(follow.input.lookup.cards.map(i=>i.text),['银杉周一'])
+  assert.match(follow.input.lookup.cards[0].id,/^m\d+$/)
+  assert.ok(!follow.text.includes('银杉周三'))
+  follow.finish('final')
+  await until(async()=> (await f.snapshot('lobby')).some(r=>r.body==='final'))
+  assert.equal((await f.snapshot('lobby')).length,4)
+})
+
+test('recall: only a current short id may expand, no second continuation or automatic replay',async t=>{
+  const {f,a,post}=await recallFixture(t)
+  await (await post('lobby',a,'原本周二见面')).finish([{text:'周二碰面'}])
+  const {call}=await post('lobby',a,'看原话')
+  const n=f.calls.length
+  call.finish('',null,{kind:'recall',lookup:{id:call.input.memory.cards[0].id}})
+  await until(()=>f.calls.length>n)
+  assert.equal(f.calls[n].input.lookup.original.text,'原本周二见面')
+  f.calls[n].finish('',null,{kind:'recall',lookup:{q:'周二'}})
+  await until(async()=> (await f.native()).attempts[0]?.reason==='lookup_unavailable')
+  await f.host.close()
+  await f.start()
+  assert.equal(f.calls.length,n+1)
+  assert.equal((await f.snapshot('lobby')).length,3)
+})
+
+test('recall: access to a shared point gives no access to a private original',async t=>{
+  const {f,a,b,direct,post}=await recallFixture(t)
+  await (await post(direct,a,'资料甲私聊原文')).finish([{text:'项目公开要点'}])
+  const {call}=await post('lobby',b,'查项目')
+  const n=f.calls.length
+  const card=call.input.memory.cards.find(c=>c.text==='项目公开要点')
+  assert.ok(card)
+  call.finish('',null,{kind:'recall',lookup:{id:card.id}})
+  await until(()=>f.calls.length>n)
+  assert.deepEqual(f.calls[n].input.lookup,{cards:[]})
+  f.calls[n].finish('done')
+})
+
+test('recall: truncated duty message requires a witnessed read before it can be remembered',async t=>{
+  const f=await fixture(t)
+  const a=(await f.connect()).member_id
+  for (const read of [false,true]) {
+    const n=f.calls.length
+    const body='讨论'.repeat(55)+'资料尾部'
+    const {message}=await f.req('/spaces/lobby/messages',{body,client_request_id:randomUUID()})
+    await until(()=>f.calls.length>n)
+    assert.ok(f.calls[n].input.messages[0].truncated)
+    if (read) {
+      f.calls[n].finish('',null,{kind:'recall',lookup:{message_id:message.message_id}})
+      await until(()=>f.calls.length>n+1)
+      assert.equal(f.calls[n+1].input.lookup.message.text,body)
+    }
+    f.calls.at(-1).finish('ok',null,{memories:[{message_id:message.message_id,scope:'work',text:'记录尾部'}]})
+    await until(async()=> (await f.native()).members.find(r=>r.member_id===a)?.state==='ready')
+    assert.equal((await f.req('/memories')).items.length,Number(read))
+  }
+})
+
+test('work in a direct chat never enters the lobby projection or its work list',async t=>{
+  const {f,a,b,direct,post}=await recallFixture(t)
+  const p=await post(direct,a,'分开处理')
+  await p.finish([],{work:{action:'progress',title:'私聊事项',progress:'私聊进度'}})
+  const items=(await f.req('/spaces/'+direct+'/work')).items
+  assert.equal(items.length,1)
+  assert.equal(items[0].owner_id,a)
+  assert.deepEqual((await f.req('/spaces/lobby/work')).items,[])
+  const next=await post('lobby',b,'看一下进度')
+  assert.doesNotMatch(next.call.text,/私聊事项|私聊进度/)
+  await next.finish([],{work:{work_id:items[0].work_id,action:'done'}})
+  assert.equal((await f.req('/spaces/'+direct+'/work')).items[0].state,'working')
+})
+
+test('recall: losing the continuation never repeats the lookup or original request on restart',async t=>{
+  const {f,a,post}=await recallFixture(t)
+  const {call}=await post('lobby',a,'找一下记录')
+  const n=f.calls.length
+  call.finish('',null,{kind:'recall',lookup:{q:'原记录'}})
+  await until(()=>f.calls.length>n)
+  f.calls[n].cb.lost()
+  await f.host.close()
+  await f.start()
+  const attempts=(await f.native()).attempts.filter(r=>r.attempt_id===call.attempt)
+  assert.equal(attempts.length,1)
+  assert.equal(attempts[0].state,'unknown_outcome')
+  assert.equal((await f.snapshot('lobby')).length,1)
+  assert.equal(f.calls.length,n+1)
 })
