@@ -396,8 +396,8 @@ export class NativeSession {
         this.turns.state(id, 'withheld', { reason: 'completed_before_cancel' })
       } else {
         const answer = stream.final(!this.binding.user_session)
-        if (answer?.kind==='recall' && !wire && !this.#reloadPending) {
-          const next=continuation(this.turns,turn,answer.lookup)
+        if (['claim','recall'].includes(answer?.kind) && !this.#reloadPending) {
+          const next=continuation(this.turns,turn,answer)
           if (next) {
             this.#clearPermissions()
             const follow=this.#active=new TurnStream({...turn,prompt_hash:next.hash,images:[]})

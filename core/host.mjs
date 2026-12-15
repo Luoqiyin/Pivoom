@@ -1,3 +1,4 @@
+import {Claims} from './claims.mjs'
 import { Memory } from './memory.mjs'
 import { Team } from './team.mjs'
 import { upload } from './attachments.mjs'
@@ -97,6 +98,7 @@ export async function openHost({ data_dir, legacy_path, agy, bindings, routing, 
   let memory
   try { memory=new Memory(ledger,data_dir) } catch (err) { storage.close();throw err }
   new Team(ledger)
+  new Claims(ledger)
   const keys = { instance_id: randomUUID(), read_token: token(), write_token: token() }
   const stream = events(keys.instance_id)
   const health = { instance_id: keys.instance_id, status: 'running', last_error: null,
@@ -176,6 +178,9 @@ export async function openHost({ data_dir, legacy_path, agy, bindings, routing, 
         void refresh()
         return json(res, 200, ledger.list())
       }
+      if (url===prefix+'/workbench') return json(res,200,ledger.claims.workbench())
+      const work=/^\/api\/v2\/spaces\/([\w-]{1,100})\/work$/.exec(url)
+      if (work) return json(res,200,ledger.claims.list(work[1]))
       const nativeRead = /^\/api\/v2\/spaces\/([\w-]{1,100})\/native$/.exec(url)
       if (nativeRead) {
         ledger.space(nativeRead[1])
@@ -290,6 +295,11 @@ export async function openHost({ data_dir, legacy_path, agy, bindings, routing, 
   let closing
   return { keys, async command(msg) {
     if (health.status !== 'running' || msg.instance_id !== keys.instance_id) throw new CoreError('forbidden', 403)
+    if (msg.type==='work.control') {
+      const result=ledger.claims.control(msg)
+      changed(ledger.space(result.space_id),'native')
+      return result
+    }
     if (['memory.change','memory.settings'].includes(msg.type)) {
       const result=msg.type==='memory.change'?memory.change(msg.id,msg,true):memory.settings(msg)
       changed(ledger.space('lobby'),'memory')

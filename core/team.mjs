@@ -63,6 +63,7 @@ export class Team {
           JOIN native_turns t ON t.reply_message_id=s.message_id
           JOIN deliveries d ON d.attempt_id=t.attempt_id AND d.message_id=s.source_id
           WHERE s.space_id=? AND d.wake IS NOT NULL) SELECT id FROM chain`).all(attempt,space).map(r=>r.id)
+    const tracked=this.db.prepare('SELECT 1 FROM work_links WHERE space_id=? AND message_id=?').get(space,message)
     const list=JSON.stringify(chain)
     const turns=new Map(this.db.prepare(`SELECT member_id,count(DISTINCT coalesce(attempt_id,message_id)) n FROM deliveries
       WHERE space_id=? AND wake IS NOT NULL AND message_id IN (SELECT value FROM json_each(?)) GROUP BY member_id`)
@@ -75,7 +76,7 @@ export class Team {
       const n=turns.get(member)??0
       if (!n) return true
       if (own.includes(body) || !named && (own.length || !asked.has(member))) return false
-      if (n<ROUNDS) return true
+      if (tracked || n<ROUNDS) return true
       record(this.db,space,'teamwork.stopped',message,{member_id:author,to:member})
       return false
     })

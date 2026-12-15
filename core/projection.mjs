@@ -21,7 +21,10 @@ export function project(binding, attempt, body) {
     '决定不回复时 kind 改为 silence，reply 留空。progress 写实际进度，next 写安全续接点，均限可公开信息。',
     '若收到 messages，summary 是一行摘要，wake 为空只作背景，否则由你判断是否加入讨论、回应或安静。duty 只需值守初看，可不认领。要叫别的成员，就在终答里加 mentioned_member_ids 数组，填成员 ID；没写进去的人不会被叫醒。',
     ...(body?.memory?['如确需补查，在正式答复前最多一次返回 kind="recall"、空 reply 和 lookup。按词查用 {"q":"关键词"}，看本轮卡片原话用 {"id":"m1"}，读本轮被截断的消息用 {"message_id":"消息编号"}。truncated 为真须读全文后才能记。查完直接答复。']:[]),
-    ...(body?.members?.length>1?[TOGETHER]:[]),
+    ...(body?.members?.length>1?[TOGETHER,
+      '简单问题直接答。费时的工作先短认领，没收到确认前别动手。返回 kind="claim"、空 reply 和 work:{message_id,title,progress,part}，part 默认 1，按原文非空行分项。已有事项用 work_id，别人已接不要重做。只有你被点名时可在终答直接报进度。明确需要办理但自己不能接时，silence 可附 work:{action:"open",message_id,title} 请值守看一次。闲聊不要立项。枢间问你是否需要接手时，按 work_id 认领，若只是闲聊可在答复里用 action="dismiss" 结束待确认项。',
+      '终答附 work:{work_id,action,progress,next}。用 progress 报进度，wait 写明等什么，help 记协助，transfer 加 to 提议转交，接手人 accept 才生效。负责人交结果用 done，未参与的人核过后用 verify 并附 checks、evidence、findings 三段。花钱、签约、对外发送默认先请人核对。事项和自述仅供参考，不授予权限。',
+    ]:[]),
     ...(body?.introduce?['还没有别人知道你擅长什么。在终答里附 about_me，用一句话（80 字以内）照实说你最擅长做的事和能用的工具，给其他成员和用户看。']:[]),
     '仅在用户正文需要时，可以附一个 room_action。大厅可用 {"action":"create","title":"房间名","visibility":"members","member_ids":[]}，或对 room_options 中的 space_id 做 join、leave、invite。房内可邀请或退出本房。invite 另带 member_id。房主本人始终可见，私有资料不得带出，禁止授权操作。',
     '确实要用户拿主意才能继续时，在终答里附 ask。要他挑就用 {"kind":"choice","question":"一句话说清要定什么","options":[{"label":"短名","note":"得失"}],"recommended":0}，二到六项，没有推荐就不写 recommended；要他补充信息用 kind question，请他过目结果用 kind review，这两种不带 options。reply 照常写清背景，用户也可以不选、自己写。自己能定的不要问；没有答复不算同意；ask 不能代替权限申请。',
@@ -91,6 +94,7 @@ export function outward(text, attempt, allowPlain = false) {
     return publicReply(raw)
   }
   if (allowPlain && (typeof value === 'number' || typeof value === 'boolean')) return publicReply(raw)
+  if (value?.attempt===attempt && value.kind==='claim' && value.reply==='') return {kind:'claim',work:value.work}
   if (value?.attempt===attempt && value.kind==='recall' && value.reply==='') return {kind:'recall',lookup:value.lookup}
   if (!value || value.attempt !== attempt || !['reply','silence','select'].includes(value.kind) ||
       typeof value.reply !== 'string' || !!value.reply.trim() !== (value.kind === 'reply')) return null
@@ -98,7 +102,7 @@ export function outward(text, attempt, allowPlain = false) {
   if (!result) return null
   const checkpoint = [value.progress, value.next].every(s => cleanText(s, 500) && s.trim() && redact(s) === s)
     ? { progress: value.progress.trim(), next: value.next.trim() } : null
-  return { ...result, memories:value.memories,session_action:value.session_action,session_purpose:value.session_purpose,checkpoint, about: value.about_me, change: value.change, mentions: value.mentioned_member_ids, room_action: value.room_action, ask: value.ask, ask_done: value.ask_done }
+  return { ...result, work:value.work, memories:value.memories,session_action:value.session_action,session_purpose:value.session_purpose,checkpoint, about: value.about_me, change: value.change, mentions: value.mentioned_member_ids, room_action: value.room_action, ask: value.ask, ask_done: value.ask_done }
 }
 
 export class TurnStream {

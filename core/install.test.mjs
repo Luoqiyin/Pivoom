@@ -1171,3 +1171,33 @@ test('recall: truncated duty message requires a witnessed read before it can be 
     assert.equal((await f.req('/memories')).items.length,Number(read))
   }
 })
+
+test('work in a direct chat never enters the lobby projection or its work list',async t=>{
+  const {f,a,b,direct,post}=await recallFixture(t)
+  const p=await post(direct,a,'分开处理')
+  await p.finish([],{work:{action:'progress',title:'私聊事项',progress:'私聊进度'}})
+  const items=(await f.req('/spaces/'+direct+'/work')).items
+  assert.equal(items.length,1)
+  assert.equal(items[0].owner_id,a)
+  assert.deepEqual((await f.req('/spaces/lobby/work')).items,[])
+  const next=await post('lobby',b,'看一下进度')
+  assert.doesNotMatch(next.call.text,/私聊事项|私聊进度/)
+  await next.finish([],{work:{work_id:items[0].work_id,action:'done'}})
+  assert.equal((await f.req('/spaces/'+direct+'/work')).items[0].state,'working')
+})
+
+test('recall: losing the continuation never repeats the lookup or original request on restart',async t=>{
+  const {f,a,post}=await recallFixture(t)
+  const {call}=await post('lobby',a,'找一下记录')
+  const n=f.calls.length
+  call.finish('',null,{kind:'recall',lookup:{q:'原记录'}})
+  await until(()=>f.calls.length>n)
+  f.calls[n].cb.lost()
+  await f.host.close()
+  await f.start()
+  const attempts=(await f.native()).attempts.filter(r=>r.attempt_id===call.attempt)
+  assert.equal(attempts.length,1)
+  assert.equal(attempts[0].state,'unknown_outcome')
+  assert.equal((await f.snapshot('lobby')).length,1)
+  assert.equal(f.calls.length,n+1)
+})
