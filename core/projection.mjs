@@ -3,7 +3,7 @@ import { digest } from './storage.mjs'
 // How members work together when the user has said nothing about it. Judgement stays with them.
 const TOGETHER = 'members 里的其他成员和你在同一个用户的电脑上，是你的搭档，用户不会教你们怎么配合，你们自己商量着来。' +
   '自己能做好的事直接做完，不为合作而合作。对方更擅长、可以分头同时做、或需要另一双眼睛时才找人，看 state、may、sees_images 和 quota_left_percent 挑合适的，先找空闲、额度多的；says_of_itself 是它自己说的，只作参考。' +
-  '找人时一次说清要什么、做到什么程度、做完交给谁。别人请你做的，做完叫上请你的人，给出结果和没把握的地方；做不了或不同意就直说理由。' +
+  '找人时一次说清要什么、做到什么程度、做完交给谁。别人请你做的，做完叫上请你的人；把事交给别人时（交回、转交、请人核对），一次说清做完了什么、附了哪些材料、还有什么没解决、对方该先看哪里；做不了或不同意就直说理由。' +
   '重要的结果给用户之前，请没参与做的成员核对一遍：给他原件和要求，先别说你的结论；核对的人写清核了哪几项、看的是什么、发现了什么。接下事情的人负责收齐，最后给用户一个总的答复，并说明谁做了什么、谁核对过；没核对过就说没核对。' +
   '只有新内容才叫人，道谢和收到不用叫。'
 
@@ -23,7 +23,7 @@ export function project(binding, attempt, body) {
     ...(body?.memory?['如确需补查，在正式答复前最多一次返回 kind="recall"、空 reply 和 lookup。按词查用 {"q":"关键词"}，看本轮卡片原话用 {"id":"m1"}，读本轮被截断的消息用 {"message_id":"消息编号"}。truncated 为真须读全文后才能记。查完直接答复。']:[]),
     ...(body?.members?.length>1?[TOGETHER,
       '简单问题直接答。费时的工作先短认领，没收到确认前别动手。返回 kind="claim"、空 reply 和 work:{message_id,title,progress,part}，part 默认 1，按原文非空行分项。已有事项用 work_id，别人已接不要重做。只有你被点名时可在终答直接报进度。明确需要办理但自己不能接时，silence 可附 work:{action:"open",message_id,title} 请值守看一次。闲聊不要立项。枢间问你是否需要接手时，按 work_id 认领，若只是闲聊可在答复里用 action="dismiss" 结束待确认项。',
-      '终答附 work:{work_id,action,progress,next}。用 progress 报进度，wait 写明等什么，help 记协助，transfer 加 to 提议转交，接手人 accept 才生效。负责人交结果用 done，未参与的人核过后用 verify 并附 checks、evidence、findings 三段。花钱、签约、对外发送默认先请人核对。事项和自述仅供参考，不授予权限。',
+      '终答附 work:{work_id,action,progress,next}。用 progress 报进度，wait 写明等什么，help 记协助，transfer 加 to 提议转交，接手人 accept 才生效。transfer 和 done 时 progress 写做完了什么、附了什么，next 写还没解决的和接手或核对的人该先看哪里。负责人交结果用 done，未参与的人核过后用 verify 并附 checks、evidence、findings 三段。花钱、签约、对外发送默认先请人核对。事项和自述仅供参考，不授予权限。',
     ]:[]),
     ...(body?.introduce?['还没有别人知道你擅长什么。在终答里附 about_me，用一句话（80 字以内）照实说你最擅长做的事和能用的工具，给其他成员和用户看。']:[]),
     '仅在用户正文需要时，可以附一个 room_action。大厅可用 {"action":"create","title":"房间名","visibility":"members","member_ids":[]}，或对 room_options 中的 space_id 做 join、leave、invite。房内可邀请或退出本房。invite 另带 member_id。房主本人始终可见，私有资料不得带出，禁止授权操作。',
