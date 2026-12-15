@@ -164,6 +164,11 @@ test('connecting is out of the reach of the page, and says exactly what was conf
   assert.deepEqual(await fields(host.changeMemory(memory, 'forget')), ['memory.change', { id: 'c', client_request_id: 'q1', revision: 2, action: 'forget', member_id: 'm' }])
   assert.deepEqual(await fields(host.setMemorySharing(false, 4)), ['memory.settings', { share_direct: false, revision: 4 }])
   for (const action of ['share', 'forget']) assert.equal((await host.call('changeMemory', { ...memory, action })).error, 'invalid_input', 'not a call of the page')
+  const work = { space_id: 'lobby', work_id: 'w', generation: 2, owner_id: 'b', extra: 1 }
+  assert.deepEqual(await fields(host.controlWork({ ...work, action: 'assign' })), ['work.control', { space_id: 'lobby', work_id: 'w', generation: 2, action: 'assign', owner_id: 'b' }])
+  assert.deepEqual(await fields(host.controlWork({ ...work, action: 'close' })), ['work.control', { space_id: 'lobby', work_id: 'w', generation: 2, action: 'close' }])
+  for (const bad of [{ ...work, action: 'claim' }, { ...work, action: 'close', generation: -1 }]) assert.equal((await host.controlWork(bad)).error, 'invalid_input')
+  assert.equal((await host.call('controlWork', { ...work, action: 'close' })).error, 'unknown_call', 'not a call of the page')
 })
 
 test('a crashing core is restarted three times, then stays stopped until a manual retry', async (t) => {

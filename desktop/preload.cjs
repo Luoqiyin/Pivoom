@@ -28,6 +28,8 @@ contextBridge.exposeInMainWorld('desktop', Object.freeze({
     snapshot: call('snapshot'),
     readMessage: call('readMessage'),
     markRead: call('markRead'),
+    getWorkbench: call('getWorkbench'),
+    listWork: call('listWork'),
     createRoom: call('createRoom'),
     updateSpace: call('updateSpace'),
     listInbox: call('listInbox'),
@@ -69,6 +71,8 @@ contextBridge.exposeInMainWorld('desktop', Object.freeze({
     allowSession: (input) => ipcRenderer.invoke('core:allow-session', input),
     shareMemory: (input) => ipcRenderer.invoke('core:share-memory', input),
     forgetMemory: (input) => ipcRenderer.invoke('core:forget-memory', input),
+    // Who takes a matter over, or that it is over: asked again in the shell's own dialog.
+    controlWork: (input) => ipcRenderer.invoke('core:work-control', input),
     setMemorySharing: (on) => ipcRenderer.invoke('core:memory-sharing', on),
     revokeSession: (input) => ipcRenderer.invoke('core:revoke-session', input),
     getWaiting: () => ipcRenderer.invoke('core:waiting'),

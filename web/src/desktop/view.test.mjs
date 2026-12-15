@@ -225,6 +225,14 @@ test('someone named from outside the room is asked in and shown nothing yet', ()
 
 test('connecting, quota and a missing platform each say what is the matter', () => {
   assert.deepEqual([{ connected: true }, { installed: true }, { installed: true, problem: 'unsupported_platform' }, { installed: false, problem: 'not_installed' }].map(platformState), ['已接入', '已安装，还没接入', '还不能接入', '这台电脑上没找到'])
+  const fresh = inboxItems([
+    { item_id: 'w1', kind: 'problem', reason: 'work_unclaimed', space_id: 'lobby', message_id: 'm', member_id: null },
+    { item_id: 'w2', kind: 'problem', reason: 'work_stalled', space_id: 'lobby', message_id: 'm', member_id: 'a' },
+    { item_id: 'o1', kind: 'problem', reason: 'no_live_member', space_id: 'lobby', message_id: 'm' },
+    { item_id: 'o2', kind: 'problem', reason: 'quota_exhausted', space_id: 'lobby', message_id: 'm' },
+  ], nameOf)
+  assert.equal(fresh.length, 4)
+  assert.ok(fresh.every((entry) => entry.actions[0] === 'open' && !/undefined|null/.test(entry.title + entry.why)))
   const [stopped] = inboxItems([{ item_id: 'team-m', kind: 'problem', reason: 'teamwork_limit', space_id: 'room', message_id: 'm', member_id: 'a' }], nameOf)
   assert.deepEqual([stopped.space_id, stopped.message_id, stopped.actions], ['room', 'm', ['open']])
   const ordered = sortPlatforms([

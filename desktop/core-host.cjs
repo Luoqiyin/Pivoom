@@ -114,6 +114,8 @@ const CALLS = {
     return { method: 'POST', path: inSpace(input, 'edit'), body }
   },
   readMessage: (input) => ({ method: 'GET', path: inSpace(input, 'messages') + '/' + encodeURIComponent(opaque(input.message_id, 'message_id')) }),
+  getWorkbench: () => ({ method: 'GET', path: '/workbench' }),
+  listWork: (input) => ({ method: 'GET', path: inSpace(input, 'work') }),
   listInbox: () => ({ method: 'GET', path: '/attention' }),
   listPlatforms: () => ({ method: 'GET', path: '/platforms', wait: SLOW }),
   search: (input) => ({ method: 'GET', path: `/search?limit=30&q=${encodeURIComponent(text(input.q, 200, 'q'))}` }),
@@ -377,6 +379,22 @@ class CoreHost extends EventEmitter {
     }
     // The user may share what was once said in private: it is the user's own to tell.
     return this.#command({ type: 'memory.change', ...fields, ...(action === 'share' ? { override: true } : {}) })
+  }
+
+  // Main process only, after the user confirmed who takes a matter over, or that it is over. Nothing else changes
+  // who is responsible: members settle that among themselves.
+  controlWork(input) {
+    let fields
+    try {
+      check(['assign', 'close'].includes(input && input.action), 'action')
+      check(Number.isSafeInteger(input.generation) && input.generation >= 0, 'generation')
+      fields = { space_id: opaque(input.space_id, 'space_id'), work_id: opaque(input.work_id, 'work_id'), generation: input.generation, action: input.action }
+      if (input.action === 'assign') fields.owner_id = opaque(input.owner_id, 'owner_id')
+    } catch (error) {
+      if (error instanceof BadInput) return { ok: false, error: 'invalid_input', field: error.message }
+      throw error
+    }
+    return this.#command({ type: 'work.control', ...fields })
   }
 
   setMemorySharing(share_direct, revision) {

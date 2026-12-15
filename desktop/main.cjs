@@ -390,6 +390,20 @@ async function confirm(message, detail, yes) {
   return response === 1
 }
 
+// What the page names is looked up again here; the dialog says it in the core's own words.
+async function askWork(input) {
+  const bench = await core.call('getWorkbench')
+  if (!bench.ok) return bench
+  const work = bench.data.works.find((entry) => entry.work_id === (input && input.work_id) && entry.origin.space_id === input.space_id)
+  if (!work || work.generation !== input.generation) return { ok: false, error: 'work_conflict' }
+  if (input.action === 'assign') {
+    const member = await registered(input.owner_id)
+    if (!member) return { ok: false, error: 'not_connected' }
+    if (!await confirm(`把「${work.title}」交给 ${member.display_name}？`, '之后由它负责收尾。原来的负责人还能说话，但不能再替它说做完了。已经说过的话都留着。', '交给它')) return { ok: false, error: 'cancelled' }
+  } else if (!await confirm(`结束「${work.title}」？`, '不再提醒谁来接，也不再算谁在做。说过的话和做出来的东西都留着。', '结束')) return { ok: false, error: 'cancelled' }
+  return core.controlWork({ ...input, space_id: work.origin.space_id })
+}
+
 async function askRenew(input) {
   const member = await registered(input && input.member_id)
   if (!member || !member.binding) return { ok: false, error: 'not_connected' }
@@ -565,7 +579,7 @@ function startCore() {
   ipcMain.handle('core:waiting', (event) => (fromOurPage(event) ? waitingList() : []))
   ipcMain.handle('core:review-permissions', (event) => { if (fromOurPage(event)) showApproval() })
   ipcMain.handle('core:ask-tier', (event, input) => (fromOurPage(event) ? askTier(input) : { ok: false, error: 'forbidden' }))
-  for (const [channel, ask] of [['core:connect', askConnect], ['core:renew', askRenew], ['core:disconnect', askDisconnect], ['core:reconnect', reconnect], ['core:allow-session', askSession], ['core:revoke-session', revokeSession], ['core:share-memory', shareMemory], ['core:forget-memory', forgetMemory], ['core:memory-sharing', memorySharing]]) {
+  for (const [channel, ask] of [['core:connect', askConnect], ['core:renew', askRenew], ['core:disconnect', askDisconnect], ['core:work-control', askWork], ['core:reconnect', reconnect], ['core:allow-session', askSession], ['core:revoke-session', revokeSession], ['core:share-memory', shareMemory], ['core:forget-memory', forgetMemory], ['core:memory-sharing', memorySharing]]) {
     ipcMain.handle(channel, (event, input) => (fromOurPage(event) ? ask(input) : { ok: false, error: 'forbidden' }))
   }
   ipcMain.handle('connect:about', (event) => (fromConnect(event) && joining ? { name: PLATFORM_NAMES[joining.platform], member: joining.member ? String(joining.member.display_name) : null, until: until() } : null))

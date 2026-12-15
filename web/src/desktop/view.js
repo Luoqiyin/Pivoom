@@ -360,6 +360,10 @@ export function inboxItems(items, nameOf, asks = []) {
     }
     if (item.kind === 'question') return [{ ...item, title: (ASK[item.reason] || ASK.question).title(name), why: stripMarkdown(item.question), actions: ['open'] }]
     if (item.kind === 'decision') return [{ ...item, title: `不确定 ${name} 有没有做完`, why: '先到对应的平台窗口看一眼，别急着重发。看过之后，在那条消息下面选「看过了，不等了」。', actions: ['open'] }]
+    if (item.reason === 'work_unclaimed') return [{ ...item, title: '有件事过了十分钟还没人接', why: '成员们都没说要做。去看一眼，点名请一位，或者说一句不用做了。', actions: ['open'] }]
+    if (item.reason === 'work_stalled') return [{ ...item, title: `${name} 负责的事停住了`, why: `${name} 现在接不上，可能是额度用完或断开了。可以等它回来，也可以到工作台把这件事交给别人。`, actions: ['open'] }]
+    if (item.reason === 'no_live_member') return [{ ...item, title: '你刚说的话，现在没有成员能接', why: '成员都没连上或暂停了。连上以后，它们会看到这条。', actions: ['open'] }]
+    if (item.reason === 'quota_exhausted') return [{ ...item, title: '你刚说的话，成员额度用完了接不了', why: '等额度恢复，或者接入别的成员。', actions: ['open'] }]
     if (item.reason === 'teamwork_limit') return [{ ...item, title: '它们来回商量了很多轮，先停下来等你', why: `最后说话的是 ${name}。看一眼说到哪了，你回一句，它们就接着做。`, actions: ['open'] }]
     if (item.reason === 'quota_unavailable') return [{ ...item, space_id: null, title: `读不到 ${name} 的额度`, why: '不影响聊天。用了多少，可以到对应的平台里看。', actions: ['member'] }]
     const key = item.member_id + ' ' + item.reason
@@ -453,6 +457,7 @@ const ERRORS = {
   invalid_memory: '这一条存不了：太长、像是凭据，或者内容里说了不外传。',
   trusted_only: '这一步要在弹出的窗口里确认。',
   invalid_name: '名字要 1 到 20 个字，不能有 @。',
+  work_conflict: '这件事刚有了变化，先看最新的再定。',
 }
 // Nothing came back, so the request may have landed. Retrying a message reuses its id and is safe.
 export const UNSURE = new Set(['timeout', 'core_unreachable', 'core_restarted', 'bad_response'])

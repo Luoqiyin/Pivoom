@@ -2,6 +2,7 @@
 // and every member's live status and quota at a glance. Built exclusively with el() text nodes.
 import { has, memberOf, nameOf, openDirect, openMessage, openPanel, openSpace, openView, reconnectButton, render, spaceOf, titleOf, ui } from './app.js'
 import { avatar, button, el } from './dom.js'
+import { openMenu } from './menu.js'
 import { errorText, memberState, platformName, quotaText, timeText } from './view.js'
 import { AVAILABILITY_LABEL, DIGEST_KIND, ROLE_LABEL, WORK_STATE, filterDigest, filterWorks, inboxSummary, quotaLevel, summarizeMemberActivity, verificationText, workCounts } from './workbench-model.js'
 
@@ -81,6 +82,23 @@ function digestSection() {
     el('p', { className: 'desk-note' }, '以上由真实事件汇总，未为此调用模型。'))
 }
 
+// The user may hand a matter to someone else or end it. The shell asks again; members settle the rest themselves.
+function steer(item) {
+  if (!has('controlWork') || item.state === 'verified') return []
+  const base = { space_id: item.origin?.space_id || item.space_id, work_id: item.work_id, generation: item.generation }
+  const send = async (fields) => {
+    const result = await core.controlWork({ ...base, ...fields })
+    if (result?.ok) return read()
+    if (result?.error !== 'cancelled') { error = errorText(result?.error); render() }
+  }
+  const others = (ui.roster || []).filter((member) => member.member_id !== item.owner_id && member.state !== 'unavailable')
+  return [
+    others.length ? button(item.owner_id ? '换人' : '请人接', (event) => openMenu({ anchor: event.currentTarget, opener: event.currentTarget, label: '交给谁',
+      items: others.map((member) => ({ label: member.display_name, action: () => send({ action: 'assign', owner_id: member.member_id }) })) }), 'desk-link', { data: { key: 'wb-to:' + item.work_id } }) : null,
+    button('结束这件事', () => send({ action: 'close' }), 'desk-link', { data: { key: 'wb-end:' + item.work_id } }),
+  ]
+}
+
 function workCard(item) {
   const st = WORK_STATE[item.state] || { label: '进行中', kind: 'active' }
   const isOpen = expanded.has(item.work_id)
@@ -152,6 +170,7 @@ function workCard(item) {
         render()
       }, 'desk-link', { data: { key: 'wb-exp:' + item.work_id } }),
       item.source ? button('看原话', () => goSource(item.source), 'desk-link', { data: { key: 'wb-src:' + item.work_id } }) : null,
+      ...steer(item),
       place ? button('进房间', () => openSpace(place.space_id, { fromWorkbench: true }), 'desk-link', { data: { key: 'wb-go:' + item.work_id } }) : null))
 }
 
