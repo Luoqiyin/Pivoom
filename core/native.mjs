@@ -86,7 +86,8 @@ export class NativeSession {
     if (this.deferred) return
     this.#problemAt=undefined
     this.#reloadPending = false
-    this.catalogHash=this.checked=null
+    this.catalogHash=this.checkedBatch=null
+    this.stale=false
     this.memoryOpened=false
     const connection = this.#connection = Symbol()
     const current = () => !this.#closed && connection === this.#connection
@@ -180,6 +181,14 @@ export class NativeSession {
       this.#phase = this.turns.pending() ? 'unknown' : 'ready'
       this.#retried = false
     } catch (err) {
+      if (current() && ((this.lifecycle.allocate && err.message==='busy') ||
+          (this.binding.user_session && ['thread_not_exclusive','occupied_queue'].includes(err.message)))) {
+        // No prompt has been sent. Keep the delivery durable and retry only the load.
+        this.retryAt=Date.now()+500
+        this.waitReason='busy'
+        this.deferred=true
+        return
+      }
       const hung = current() && err?.message === 'load_timeout'
       if (hung && !this.#retried) {
         this.#retried = true
@@ -243,10 +252,18 @@ export class NativeSession {
     await this.#reopen(true)
   }
 
+  async reload() {
+    if (this.#closed || this.running || this.status!=='ready' || this.turns.pending()) throw conflict()
+    await this.#reopen(true)
+  }
+
   activate() {
     if (!this.deferred) return
     this.deferred=false
-    void this.start()
+    this.waitReason=null
+    this.retryAt=0
+    if (this.#client) void this.#reopen()
+    else void this.start()
   }
 
   #status() {
@@ -351,7 +368,8 @@ export class NativeSession {
     try {
       this.turns.check()
       if (this.binding.user_session && this.turns.ledger.book.current(this.binding)?.access!=='granted') throw Error('access_revoked')
-      this.checked=false
+      this.checkedBatch=null
+      this.turns.ledger.book?.writing(this)
       let result = await this.#client.prompt(prompt,id,images)
       // agy can end the first RPC as soon as it accepts a second prompt.
       // Keep the original attempt and stream until every in-flight control settles.

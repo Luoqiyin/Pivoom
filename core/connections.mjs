@@ -111,7 +111,7 @@ export class Connections {
       const root=this.dispatch.root(b.member_id)
       if (!root || root.status==='unavailable' || this.closed) throw fail('not_ready')
       const actual=await this.book.allocate(b)
-      return {...b,cwd:actual.cwd,session_ref:actual.session_ref,choice_reason:actual.choice_reason,lazy:false}
+      return {...b,cwd:actual.cwd,session_ref:actual.session_ref,choice_reason:actual.choice_reason,user_session:actual.user_session===true,lazy:false}
     }
     return lifecycle
   }

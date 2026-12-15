@@ -55,13 +55,22 @@ export class Platforms {
     const config={executable,cwd:this.root,domain:'cli'}
     try {
       const sessions=await this.rpc(platform,config,async rpc=>{
-        if (platform==='codex') {
-          const {data}=await rpc.request('thread/list',{limit:100,archived:false})
-          return data
-            .map(t=>({session_ref:t.id,cwd:t.cwd,title:t.name??t.title,last_used:t.updatedAt*1000,created_at:t.createdAt*1000,busy:t.status?.type==='active',unavailable:t.status?.type==='systemError'}))
-        }
-        const result=await rpc.request('session/list',{})
-        return result.sessions.map(t=>({session_ref:t.sessionId,cwd:t.cwd,title:t.title,last_used:t.updatedAt}))
+        const rows=[],seen=new Set()
+        let cursor
+        do {
+          const codex=platform==='codex'
+          const page=await rpc.request(codex?'thread/list':'session/list',{
+            ...(codex?{limit:100,archived:false}:{}),...(cursor?{cursor}:{})})
+          for (const t of codex?page.data:page.sessions) {
+            rows.push(codex?{session_ref:t.id,cwd:t.cwd,title:t.name??t.title,last_used:t.updatedAt*1000,
+              created_at:t.createdAt*1000,busy:t.status?.type==='active',unavailable:t.status?.type==='systemError'}
+              :{session_ref:t.sessionId,cwd:t.cwd,title:t.title,last_used:t.updatedAt})
+          }
+          cursor=page.nextCursor
+          if (!cursor || typeof cursor!=='string' || seen.has(cursor)) break
+          seen.add(cursor)
+        } while (!this.closed)
+        return rows
       })
       return {installed:true,executable,sessions}
     } catch { return {installed:true,executable,sessions:[],problem:'discovery_failed'} }

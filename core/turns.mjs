@@ -198,7 +198,7 @@ export class Turns {
     const inputs = rows.map(r => r.message_id)
     const asked = this.ledger.questions.open(b.space_id,b.member_id).map(q => q.question)
     const prompt = project(this.ledger.preferences?.decorate(this.binding)??this.binding, key, {
-      ...this.ledger.book?.project(this.binding),
+      ...this.ledger.book?.project(this.binding,focus.message_id),
       ...this.ledger.memory?.project(this.binding,key,rows),
       members: this.ledger.team.roster(b.space_id,b.member_id),
       ...(this.ledger.team.about(b.member_id)?{}:{introduce:true}),

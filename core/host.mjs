@@ -157,7 +157,7 @@ export async function openHost({ data_dir, legacy_path, agy, bindings, routing, 
         const binding={...s.binding,space_id:id}
         ledger.book.scope(binding)
         if (params.get('refresh')==='1') await ledger.book.refresh(binding)
-        const view=ledger.book.list(binding)
+        const view=ledger.book.list(binding,{q:params.get('q')??'',page:params.get('page')??1,limit:params.get('limit')??12})
         if (s.binding.space_id!==id) view.current=view.reason=null
         return json(res,200,view)
       }

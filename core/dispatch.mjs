@@ -291,11 +291,15 @@ export class Dispatch {
     for (const s of this.sessions.values()) {
       if (s.deferred && !s.held && this.ledger.space(s.binding.space_id).state!=='archived' &&
           this.db.prepare("SELECT 1 FROM deliveries WHERE space_id=? AND member_id=? AND state='queued' AND batch IS NOT NULL")
-            .get(s.binding.space_id,s.binding.member_id)) s.activate()
+            .get(s.binding.space_id,s.binding.member_id)) {
+        if (s.retryAt>Date.now()) next=Math.min(next,s.retryAt)
+        else s.activate()
+      }
       if (s.status !== 'ready' || this.ledger.space(s.binding.space_id).state==='archived') continue
       const b = s.binding
-      const row = this.db.prepare("SELECT min(due_ms) due FROM deliveries WHERE space_id=? AND member_id=? AND state='queued'")
-        .get(b.space_id,b.member_id)
+      const row = this.ledger.query(`SELECT min(due_ms) due FROM deliveries WHERE space_id=? AND member_id=?
+        AND state='queued' AND message_id NOT IN (SELECT value FROM json_each(?))`)
+        .get(b.space_id,b.member_id,JSON.stringify(this.ledger.book.waiting(b)))
       if (row.due != null && !s.preparing) next = Math.min(next,Math.max(row.due,s.retryAt??0))
     }
     if (Number.isFinite(next)) this.timer = setTimeout(() => this.flush(), Math.max(0,Math.max(this.#resumeAt,next) - Date.now()))
@@ -307,11 +311,12 @@ export class Dispatch {
     for (const s of this.sessions.values()) {
       if (s.status !== 'ready' || this.ledger.space(s.binding.space_id).state==='archived') continue
       const b = s.binding
+      const waiting=new Set(this.ledger.book.waiting(b))
       const rows = this.db.prepare("SELECT d.rowid AS pos,d.*,m.author_name,m.body,m.client_request_id FROM deliveries d " +
         "JOIN messages m USING(space_id,message_id) WHERE d.space_id=? AND d.member_id=? AND d.state='queued' " +
-        "ORDER BY d.rowid").all(b.space_id,b.member_id)
+        "ORDER BY d.rowid").all(b.space_id,b.member_id).filter(r=>!waiting.has(r.message_id))
       const first = rows.find(r => r.batch)
-      if (!first || first.due_ms > Date.now() || s.retryAt>Date.now() || !this.ledger.book.gate(s)) continue
+      if (!first || first.due_ms > Date.now() || s.retryAt>Date.now() || !this.ledger.book.gate(s,first.batch)) continue
       this.ledger.memory?.mount(b.member_id)
       const job = atomic(this.db, () => {
         const last = rows.find(r => r.batch && r.batch !== first.batch)?.pos ?? Infinity
