@@ -17,7 +17,7 @@ import { closeMenu, openMenu, shouldSkipContextMenu } from './menu.js'
 import { buildSnippet, hasDraft, NavStack, ScrollMemory } from './nav-state.js'
 import { createVoice } from './voice.js'
 import { focusMemory } from './memory.js'
-import { UNSURE, besideText, canReconnect, canWithdrawMessage, coreText, deliveryRows, directMemorySyncText, errorText, inboxItems, memberProblem, memberState, pausedAttempt, routeText, timeText } from './view.js'
+import { UNSURE, besideText, canReconnect, canWithdrawMessage, coreText, deliveryRows, directMemoryQuery, directMemorySyncText, errorText, inboxItems, indexDirectSharedMemories, memberProblem, memberState, pausedAttempt, routeText, timeText } from './view.js'
 
 const core = window.desktop.core
 const ALL = { member_id: '*', display_name: '所有人' }
@@ -122,7 +122,7 @@ export async function load() {
   const space = ui.space
   const [list, snapshot, native, lobby, waiting, inbox, workMemories] = await Promise.all([
     core.listSpaces(), core.snapshot({ space_id: space }), core.native({ space_id: space }), space === 'lobby' ? null : core.native({ space_id: 'lobby' }), core.getWaiting(), core.listInbox(),
-    has('listMemories') && spaceOf(space)?.kind === 'direct' ? core.listMemories({ scope: 'work', state: 'active', limit: 100 }) : null,
+    has('listMemories') && spaceOf(space)?.kind === 'direct' ? core.listMemories(directMemoryQuery(space)) : null,
   ])
   // A newer load or a switch of space has already taken over.
   if (mine !== generation) return
@@ -164,26 +164,14 @@ export async function load() {
   attachments.recall(space, () => new Set(outbox.items.flatMap((item) => item.attachment_ids || [])))
   ui.waiting = waiting
   if (inbox.ok) ui.inbox = inboxItems(inbox.data.items, nameOf, ui.waiting)
-  const shared = new Map()
+  let shared = new Map()
   if (workMemories?.ok) {
-    for (const item of workMemories.data.items) {
-      if (item.source?.space_id !== space || !item.source.message_id) continue
-      const bucket = shared.get(item.source.message_id) || []
-      bucket.push(item)
-      shared.set(item.source.message_id, bucket)
-    }
+    shared = indexDirectSharedMemories(workMemories.data.items, space)
   } else if (has('listMemories') && spaceOf(space)?.kind === 'direct') {
     // Space metadata may just have arrived on first load; refresh direct-chat memory hints right after.
-    core.listMemories({ scope: 'work', state: 'active', limit: 100 }).then((res) => {
+    core.listMemories(directMemoryQuery(space)).then((res) => {
       if (!res?.ok || ui.space !== space || ui.view !== 'space') return
-      const lateMap = new Map()
-      for (const item of res.data.items) {
-        if (item.source?.space_id !== space || !item.source.message_id) continue
-        const bucket = lateMap.get(item.source.message_id) || []
-        bucket.push(item)
-        lateMap.set(item.source.message_id, bucket)
-      }
-      ui.directShared = lateMap
+      ui.directShared = indexDirectSharedMemories(res.data.items, space)
       renderStream()
     })
   }

@@ -180,7 +180,17 @@ const core = {
     return ok()
   },
   revokeSession: async ({ member_id, key }) => { find(sessionsOf[member_id].sessions, 'key', key).access = 'revoked'; changed(); return ok() },
-  listMemories: async ({ member_id, scope, state: wanted, q = '' }) => ok({ items: memories.filter((item) => item.scope === scope && (scope === 'work' || item.member_id === member_id) && item.state === wanted && item.text.toLowerCase().includes(q.toLowerCase())).sort((a, b) => b.updated_at.localeCompare(a.updated_at)).map(({ versions, ...item }) => item) }),
+  listMemories: async ({ member_id, scope, state: wanted, q = '', space_id = '', limit = 100 }) => ok({
+    items: memories
+      .filter((item) => item.scope === scope
+        && (scope === 'work' || item.member_id === member_id)
+        && item.state === wanted
+        && (!space_id || item.source?.space_id === space_id)
+        && item.text.toLowerCase().includes(q.toLowerCase()))
+      .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
+      .slice(0, limit)
+      .map(({ versions, ...item }) => item),
+  }),
   readMemory: async ({ id }) => { const { versions = [], ...item } = find(memories, 'id', id); return ok({ memory: item, versions: [{ revision: item.revision, text: item.text, updated: item.updated_at }, ...versions.map((text, i) => ({ revision: i + 1, text, updated: ago(400) }))] }) },
   changeMemory: async ({ id, revision, action, text }) => {
     const item = find(memories, 'id', id)
@@ -192,10 +202,12 @@ const core = {
     changed()
     return ok({ id, action })
   },
-  shareMemory: async ({ id, text }) => {
-    if (!confirm(`示例：正式版会弹系统确认框。把这一句告诉所有成员吗？\n${text}`)) return fail('cancelled')
+  shareMemory: async ({ id, text, override = false }) => {
     const item = find(memories, 'id', id)
-    memories.push({ ...item, id: next('c'), scope: 'work', text, authority: 'user', revision: 1, private_reason: undefined, updated_at: ago(0) })
+    if (!item) return fail('not_found')
+    if ((item.private_reason === 'said_private' || item.private_reason === 'withdrawn' || item.state === 'private') && !override) return fail('private_override_required')
+    if (!confirm(`示例：正式版会弹系统确认框。${override ? '这条之前标过不外传或收回过，确定仍要' : ''}把这一句告诉所有成员吗？\n${text}`)) return fail('cancelled')
+    memories.push({ ...item, id: next('c'), scope: 'work', state: 'active', text, authority: 'user', revision: 1, private_reason: undefined, updated_at: ago(0) })
     item.state = 'shared'
     changed()
     return ok()

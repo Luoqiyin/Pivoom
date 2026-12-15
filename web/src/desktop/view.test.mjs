@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { OWN, TIERS, answerText, askText, besideText, attemptView, canReconnect, canWithdrawMessage, coreText, deliveryDetail, deliveryRows, directMemorySyncText, errorText, inboxItems, madeBy, memberProblem, memoryText, memberState, pausedAttempt, platformState, quotaText, routeText, sessionAskText, sessionGroups, sessionText, timeText, nativeText } from './view.js'
+import { OWN, TIERS, answerText, askText, besideText, attemptView, buildMemoryShareInput, canReconnect, canWithdrawMessage, coreText, deliveryDetail, deliveryRows, directMemoryQuery, directMemorySyncText, errorText, inboxItems, indexDirectSharedMemories, isShareOverrideRequired, madeBy, memberProblem, memoryText, memberState, pausedAttempt, platformState, quotaText, routeText, sessionAskText, sessionGroups, sessionText, timeText, nativeText } from './view.js'
 
 const base = { state: 'running', control: null, amendment_state: null, checkpoint: null }
 const a = { member_id: 'a', display_name: '深白', state: 'ready' }
@@ -283,4 +283,58 @@ test('directMemorySyncText truncates by Unicode code points without splitting em
   const line = directMemorySyncText([{ text: '01234567890123456789012🎉后续内容' }])
   assert.equal(line, '已同步 1 条工作要点（“01234567890123456789012🎉…”）')
   assert.equal(directMemorySyncText([{ text: 'a' }, { text: 'b' }]), '已同步 2 条工作要点')
+})
+
+test('directMemoryQuery filters old direct-chat work notes by space_id before applying limit', () => {
+  const baseMs = Date.parse('2026-12-15T00:00:00Z')
+  const synthetic = [
+    {
+      id: 'm_old_dm',
+      scope: 'work',
+      state: 'active',
+      text: '旧私聊里的工作结论',
+      source: { space_id: 'direct_old', message_id: 'msg_dm_1' },
+      updated_at: new Date(baseMs - 30 * 86400_000).toISOString(),
+    },
+    ...Array.from({ length: 120 }, (_, i) => ({
+      id: `m_lobby_${i}`,
+      scope: 'work',
+      state: 'active',
+      text: `大厅工作要点 ${i}`,
+      source: { space_id: 'lobby', message_id: `msg_lobby_${i}` },
+      updated_at: new Date(baseMs - i * 60_000).toISOString(),
+    })),
+  ]
+  const simulateCoreList = ({ scope, state, space_id = '', limit = 100 }) => synthetic
+    .filter((item) => item.scope === scope && item.state === state && (!space_id || item.source?.space_id === space_id))
+    .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
+    .slice(0, limit)
+
+  // Without space_id, the old direct-chat memory falls outside the latest 100 work items.
+  const withoutSpace = simulateCoreList({ scope: 'work', state: 'active', limit: 100 })
+  assert.equal(indexDirectSharedMemories(withoutSpace, 'direct_old').size, 0)
+
+  // With directMemoryQuery(space_id), core filters by source space first and returns the old direct-chat item.
+  const query = directMemoryQuery('direct_old')
+  assert.deepEqual(query, { scope: 'work', state: 'active', space_id: 'direct_old', limit: 100 })
+  const withSpace = simulateCoreList(query)
+  const indexed = indexDirectSharedMemories(withSpace, 'direct_old')
+  assert.equal(indexed.size, 1)
+  assert.equal(directMemorySyncText(indexed.get('msg_dm_1')), '已同步 1 条工作要点（“旧私聊里的工作结论”）')
+})
+
+test('share memory always routes through trusted shareMemory IPC including override:true for private items', () => {
+  const normal = buildMemoryShareInput({ id: 'c6', scope: 'social', state: 'active' }, '普通分享句')
+  assert.deepEqual(normal, { ipc: 'shareMemory', extra: { action: 'share', text: '普通分享句' } })
+
+  for (const locked of [
+    { id: 'c7', scope: 'social', state: 'active', private_reason: 'said_private' },
+    { id: 'c8', scope: 'social', state: 'private', private_reason: 'withdrawn' },
+    { id: 'c9', scope: 'social', state: 'private' },
+  ]) {
+    assert.equal(isShareOverrideRequired(locked), true)
+    const req = buildMemoryShareInput(locked, '重新确认后共享')
+    assert.equal(req.ipc, 'shareMemory')
+    assert.deepEqual(req.extra, { action: 'share', text: '重新确认后共享', override: true })
+  }
 })
