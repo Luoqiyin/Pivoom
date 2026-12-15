@@ -54,7 +54,7 @@ const server = http.createServer((req, res) => {
   }
   // Says back what it was asked, so the checks see what the shell really sends.
   if (path.startsWith('/spaces/lobby/snapshot?')) return reply(200, { asked: path })
-  if (/^\/(search\?|storage|platforms)/.test(path) || (path === '/settings' && req.method === 'GET')) return reply(200, { asked: path })
+  if (/^\/(search\?|storage|platforms|memories\?|workbench$|spaces\/room_1\/work$)/.test(path) || (path === '/settings' && req.method === 'GET')) return reply(200, { asked: path })
   if (path === '/rooms' || path === '/settings' || /^\/spaces\/room\/(\w+|messages\/m1\/withdraw)$/.test(path)) {
     let raw = ''
     req.on('data', (chunk) => { raw += chunk })

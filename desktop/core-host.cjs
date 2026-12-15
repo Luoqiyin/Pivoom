@@ -176,7 +176,7 @@ const CALLS = {
   listMemories: (input) => {
     const query = new URLSearchParams({ limit: '100' })
     if (input.q) query.set('q', text(input.q, 200, 'q'))
-    for (const key of ['member_id', 'scope', 'state']) if (input[key] != null) query.set(key, opaque(input[key], key))
+    for (const key of ['member_id', 'scope', 'state', 'space_id']) if (input[key] != null) query.set(key, opaque(input[key], key))
     return { method: 'GET', path: '/memories?' + query }
   },
   readMemory: (input) => ({ method: 'GET', path: `/memories/${encodeURIComponent(opaque(input.id, 'id'))}${input.member_id == null ? '' : '?member_id=' + encodeURIComponent(opaque(input.member_id, 'member_id'))}` }),

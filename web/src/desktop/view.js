@@ -331,6 +331,34 @@ export function memoryText(item, { nameOf, place }) {
   }
 }
 
+export function directMemoryQuery(spaceId, limit = 100) {
+  return { scope: 'work', state: 'active', space_id: spaceId, limit }
+}
+
+export function indexDirectSharedMemories(items, spaceId) {
+  const shared = new Map()
+  if (!Array.isArray(items) || !spaceId) return shared
+  for (const item of items) {
+    if (item.source?.space_id !== spaceId || !item.source.message_id) continue
+    const bucket = shared.get(item.source.message_id) || []
+    bucket.push(item)
+    shared.set(item.source.message_id, bucket)
+  }
+  return shared
+}
+
+export function isShareOverrideRequired(item) {
+  return Boolean(item && (item.private_reason === 'said_private' || item.private_reason === 'withdrawn' || item.state === 'private'))
+}
+
+export function buildMemoryShareInput(item, text) {
+  const override = isShareOverrideRequired(item)
+  return {
+    ipc: 'shareMemory',
+    extra: { action: 'share', text, ...(override ? { override: true } : {}) },
+  }
+}
+
 export function directMemorySyncText(items) {
   if (!Array.isArray(items) || !items.length) return ''
   if (items.length === 1) {

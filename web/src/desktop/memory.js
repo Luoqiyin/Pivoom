@@ -4,7 +4,7 @@ import { generateClientRequestId } from '../draft-store.js'
 import { has, memberOf, nameOf, openMessage, openView, render, say, spaceOf, titleOf, ui } from './app.js'
 import { avatar, button, el } from './dom.js'
 import { MOTION } from './motion-tokens.js'
-import { MEMORY_STATES, errorText, memoryText, timeText } from './view.js'
+import { MEMORY_STATES, buildMemoryShareInput, errorText, isShareOverrideRequired, memoryText, timeText } from './view.js'
 
 const core = window.desktop.core
 const LIMIT = 100
@@ -99,9 +99,22 @@ async function act(name, item, extra = {}) {
 
 function editor(item) {
   const share = editing.act === 'share'
-  const send = () => { const text = editing.text.trim(); if (text) act(share ? 'shareMemory' : 'changeMemory', item, { action: editing.act, text }) }
+  const override = share && isShareOverrideRequired(item)
+  const send = () => {
+    const text = editing.text.trim()
+    if (!text) return
+    if (share) {
+      // Sharing (including override:true on previously private/withdrawn items) must ONLY go through trusted shareMemory IPC.
+      const { ipc, extra } = buildMemoryShareInput(item, text)
+      act(ipc, item, extra)
+      return
+    }
+    act('changeMemory', item, { action: editing.act, text })
+  }
   const hint = share
-    ? '只共享你写在这里的这一句，私聊里的其余内容不会外传。'
+    ? (override
+      ? '这条之前标过不外传或收回过；继续共享会在系统确认窗里再让你确认一次，只共享你写在这里的这一句。'
+      : '只共享你写在这里的这一句，私聊里的其余内容不会外传。')
     : item.state === 'disputed'
       ? '改好保存后，这条会重新生效，以后按你改过的为准。'
       : item.state === 'outdated'

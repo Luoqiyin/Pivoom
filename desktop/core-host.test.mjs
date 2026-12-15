@@ -141,6 +141,9 @@ test('settings, search and platforms go out with known fields only', async (t) =
     ['/settings', { names: { human: '我自己', members: { a: '小青', b: null } }, notify: { desktop: false, rooms: null } }])
   for (const input of [{}, { autonomy: { x: 1 } }, { notify: { desktop: 'yes' } }, { names: { members: { '../x': 'a' } } }, { names: { human: ' ' } }]) assert.equal((await host.call('updateSettings', input)).error, 'invalid_input')
   assert.equal((await host.call('search', { q: '' })).error, 'invalid_input')
+  assert.equal(await sent('listMemories', { scope: 'work', state: 'active', space_id: 'direct_1', extra: 1 }), '/memories?limit=100&scope=work&state=active&space_id=direct_1')
+  assert.equal(await sent('getWorkbench'), '/workbench')
+  assert.equal(await sent('listWork', { space_id: 'room_1' }), '/spaces/room_1/work')
 })
 
 test('connecting is out of the reach of the page, and says exactly what was confirmed', async (t) => {
