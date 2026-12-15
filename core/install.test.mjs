@@ -1201,3 +1201,37 @@ test('recall: losing the continuation never repeats the lookup or original reque
   assert.equal((await f.snapshot('lobby')).length,1)
   assert.equal(f.calls.length,n+1)
 })
+
+test('first look: selecting a session releases the next participant without waiting for access',async t=>{
+  const f=await fixture(t)
+  const {member_id:a}=await f.connect()
+  const {member_id:b}=await f.connect()
+  const user=(await f.req('/members/'+a+'/sessions')).sessions.find(r=>r.origin==='user')
+  await f.send('lobby','哪天交稿')
+  await until(()=>f.calls.length===1)
+  assert.equal(f.calls[0].b.member_id,a)
+  f.calls[0].finish('',null,{kind:'select',session_action:{action:'use',key:user.key,reason:'查原件'}},true)
+  await until(()=>f.calls.length===2)
+  assert.equal(f.calls[1].b.member_id,b)
+  assert.equal(f.calls[1].input.first_look.outcome,'selected')
+  assert.ok(!f.loads.some(r=>r.session_ref==='private-id'))
+})
+
+test('first look: a room wakes its own members in order, without leaking a lobby reply',async t=>{
+  const f=await fixture(t)
+  const a=(await f.connect()).member_id
+  const b=(await f.connect({platform:'agy'})).member_id
+  const {space}=await f.req('/rooms',{client_request_id:'room',title:'room',member_ids:[a,b]})
+  await f.send('lobby','separate',a)
+  await until(()=>f.calls.length===1)
+  f.calls[0].finish('only in lobby')
+  await until(async()=> (await f.snapshot('lobby')).length===2)
+  await f.send(space.space_id,'room question')
+  await until(()=>f.calls.length===2)
+  assert.equal(f.calls[1].input.first_look.role,'first')
+  const answer='房间里的答复'.repeat(30)
+  f.calls[1].finish(answer)
+  await until(()=>f.calls.length===3)
+  assert.notEqual(f.calls[1].b.member_id,f.calls[2].b.member_id)
+  assert.deepEqual(f.calls[2].input.messages.map(m=>m.text),['room question',answer])
+})

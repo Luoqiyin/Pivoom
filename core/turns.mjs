@@ -199,6 +199,7 @@ export class Turns {
     const inputs = rows.map(r => r.message_id)
     const asked = this.ledger.questions.open(b.space_id,b.member_id).map(q => q.question)
     const prompt = project(this.ledger.preferences?.decorate(this.binding)??this.binding, key, {
+      ...this.ledger.dispatch.look.project(b,key,focus),
       ...this.ledger.book?.project(this.binding,focus.message_id),
       ...this.ledger.memory?.project(this.binding,key,rows.map(r=>({...r,body:visible(r)}))),
       ...this.ledger.claims?.project(b,key,rows),
@@ -216,9 +217,9 @@ export class Turns {
       binding_rev,message_id,created_at,state,prompt_hash,inputs) VALUES(?,?,?,?,?,?,?,?,'submitted',?,?)`)
       .run(key, randomUUID(), focus.client_request_id ?? focus.message_id, b.space_id, b.member_id,
         b.binding_rev, focus.message_id, now(), digest(prompt), JSON.stringify(inputs))
-    for (const id of inputs) {
-      const result = this.db.prepare(`UPDATE deliveries SET state='claimed',attempt_id=?
-        WHERE space_id=? AND message_id=? AND member_id=? AND state='queued'`).run(key,b.space_id,id,b.member_id)
+    for (const row of rows) {
+      const result = this.db.prepare(`UPDATE deliveries SET state='claimed',attempt_id=?,mode=?
+        WHERE space_id=? AND message_id=? AND member_id=? AND state='queued'`).run(key,row.mode,b.space_id,row.message_id,b.member_id)
       if (result.changes !== 1) throw new CoreError('claim_conflict')
     }
     record(this.db,b.space_id,'turn.submitted',key,{ inputs, member_id:b.member_id, projection_hash:digest(prompt) })

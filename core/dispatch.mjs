@@ -1,3 +1,4 @@
+import { FirstLook } from './first-look.mjs'
 import { limits } from './attachments.mjs'
 import { Turns } from './turns.mjs'
 import { operator } from '../group/state.mjs'
@@ -34,7 +35,7 @@ function textMentions(text, roster) {
 export class Dispatch {
   sessions = new Map()
   #resumeAt=0
-  constructor(ledger, changed, notify, factory, { quiet = 2000, limit = 8000, workInterval=15000, workClock=Date.now } = {}, routing = []) {
+  constructor(ledger, changed, notify, factory, { quiet = 2000, limit = 8000, firstLookMs=30000, workInterval=15000, workClock=Date.now } = {}, routing = []) {
     this.routing = Array.isArray(routing) ? routing : []
     this.ledger = ledger
     this.db = ledger.db
@@ -43,6 +44,7 @@ export class Dispatch {
     this.factory = factory
     this.quiet = quiet
     this.limit = limit
+    this.look=new FirstLook(ledger,firstLookMs)
     this.workClock=workClock
     this.workInterval=workInterval
     ledger.dispatch = this
@@ -228,8 +230,9 @@ export class Dispatch {
     const waiting = online.every(m => ['busy','paused'].includes(m.state))
     const allBusy = waiting && online.some(m=>m.state==='busy')
     let dutyId
+    let leader
     if (undirected && !openWork) {
-      const active = db.prepare(`SELECT d.member_id,d.binding_rev,d.policy_rev FROM deliveries d
+      const active = db.prepare(`SELECT d.member_id,d.binding_rev,d.policy_rev,d.wake FROM deliveries d
         LEFT JOIN native_turns t USING(attempt_id)
         WHERE d.space_id=? AND d.wake IS NOT NULL AND
           (d.state='queued' OR t.state IN ('submitted','running','replied'))
@@ -243,6 +246,16 @@ export class Dispatch {
         else if (active.some(r => r.member_id === member && r.binding_rev === m.binding_rev &&
           r.policy_rev === m.policy_rev)) wake.set(member,'conversation')
         else if (this.sessions.get(key(space,member)).binding.follow === true) wake.set(member,'subscription')
+      }
+      // A follow-up to a single outstanding direct question stays with its recipient.
+      const continuation=active.length===1 && online.some(m=>m.member_id===active[0].member_id &&
+        m.state==='busy' && active[0].wake==='mention')
+      if (!quote && !waiting && !continuation && !fact?.participants?.length) {
+        leader=this.look.plan(space,id,online,at)
+        if (leader) {
+          wake.clear()
+          wake.set(leader,'conversation')
+        }
       }
       if (!wake.size && !waiting) {
         // A new conversation with no focus has no task duty. Offer the
@@ -276,15 +289,15 @@ export class Dispatch {
     }
     for (const m of members) {
       const reason = wake.get(m.member_id) ?? null
-      const mode = ['direct','mention','owner'].includes(reason) ? 'full' : m.member_id === dutyId ? 'duty' : 'summary'
+      const mode = (leader===m.member_id || ['direct','mention','owner'].includes(reason)) ? 'full' : m.member_id === dutyId ? 'duty' : 'summary'
       const args = [space,m.member_id,m.binding_rev,m.policy_rev]
       let batch = null
       let due = null
       if (reason) {
-        const tail = db.prepare("SELECT batch,due_ms FROM deliveries WHERE space_id=? AND member_id=? " +
-          "AND binding_rev=? AND policy_rev=? AND state='queued' AND due_ms>? ORDER BY rowid DESC LIMIT 1")
+        const tail = leader ? undefined : db.prepare("SELECT batch,due_ms FROM deliveries WHERE space_id=? AND member_id=? " +
+          "AND binding_rev=? AND policy_rev=? AND state='queued' AND batch NOT LIKE 'look-%' AND due_ms>? ORDER BY rowid DESC LIMIT 1")
           .get(...args,at)
-        batch = tail?.batch ?? randomUUID()
+        batch = tail?.batch ?? ((leader?'look-':'')+randomUUID())
         const first = db.prepare('SELECT min(created_ms) at FROM deliveries WHERE batch=?').get(batch).at ?? at
         due = Math.min(first + this.limit, at + this.quiet)
         db.prepare('UPDATE deliveries SET due_ms=? WHERE batch=?').run(due,batch)
@@ -305,7 +318,7 @@ export class Dispatch {
   schedule() {
     clearTimeout(this.timer)
     if (this.closed) return
-    let next = Infinity
+    let next = this.look.next()
     for (const s of this.sessions.values()) {
       if (s.deferred && !s.held && this.ledger.space(s.binding.space_id).state!=='archived' &&
           this.db.prepare("SELECT 1 FROM deliveries WHERE space_id=? AND member_id=? AND state='queued' AND batch IS NOT NULL")
@@ -326,13 +339,15 @@ export class Dispatch {
   flush() {
     if (this.closed) return
     if (Date.now()<this.#resumeAt) return this.schedule()
+    this.look.release()
     for (const s of this.sessions.values()) {
       if (s.status !== 'ready' || this.ledger.space(s.binding.space_id).state==='archived') continue
       const b = s.binding
       const waiting=new Set(this.ledger.book.waiting(b))
-      const rows = this.db.prepare("SELECT d.rowid AS pos,d.*,m.author_name,m.body,m.client_request_id FROM deliveries d " +
+      const queued = this.db.prepare("SELECT d.rowid AS pos,d.*,m.author_name,m.author_id,m.reply_to_message_id,m.body,m.client_request_id FROM deliveries d " +
         "JOIN messages m USING(space_id,message_id) WHERE d.space_id=? AND d.member_id=? AND d.state='queued' " +
-        "ORDER BY d.rowid").all(b.space_id,b.member_id).filter(r=>!waiting.has(r.message_id))
+        "ORDER BY d.rowid").all(b.space_id,b.member_id)
+      const rows=this.look.queue(b,queued,waiting)
       const first = rows.find(r => r.batch)
       if (!first || first.due_ms > Date.now() || s.retryAt>Date.now() || !this.ledger.book.gate(s,first.batch)) continue
       this.ledger.memory?.mount(b.member_id)
@@ -349,7 +364,7 @@ export class Dispatch {
           s.turns.bump()
           return false
         })
-        if (valid.some(r => r.batch)) return s.turns.claim(valid,s.imageSupport)
+        if (valid.some(r => r.batch && r.wake)) return s.turns.claim(valid,s.imageSupport)
       })
       if (job) {
         // Stagger overdue batches after suspension or a blocked event loop.

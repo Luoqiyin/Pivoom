@@ -368,7 +368,7 @@ export class NativeSession {
     this.changed()
   }
 
-  async #run(stream, prompt, images, wire) {
+  async #run(stream, prompt, images, wire, draft) {
     const id = stream.turn.attempt_id
     try {
       this.turns.check()
@@ -395,13 +395,17 @@ export class NativeSession {
       } else if (turn.control === 'stop_now') {
         this.turns.state(id, 'withheld', { reason: 'completed_before_cancel' })
       } else {
-        const answer = stream.final(!this.binding.user_session)
-        if (['claim','recall'].includes(answer?.kind) && !this.#reloadPending) {
-          const next=continuation(this.turns,turn,answer)
+        let answer = stream.final(!this.binding.user_session)
+        if (draft && answer?.kind==='reply' && answer.reply===draft.reply) answer=draft
+        if (answer && !draft && !this.#reloadPending) {
+          const next=['claim','recall'].includes(answer.kind)
+            ? continuation(this.turns,turn,answer)
+            : this.turns.ledger.dispatch?.look.review(this.turns,turn,answer)
           if (next) {
             this.#clearPermissions()
             const follow=this.#active=new TurnStream({...turn,prompt_hash:next.hash,images:[]})
-            return this.#run(follow,next.prompt,[],next.wire)
+            if (answer.kind==='claim') this.changed()
+            return this.#run(follow,next.prompt,[],next.wire,answer.kind==='reply'?answer:undefined)
           }
         }
         if (answer) this.turns.finish(id, answer, 'session.prompt',!wire&&result.noEffects===true&&!stream.usedTool)

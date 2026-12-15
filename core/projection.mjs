@@ -20,6 +20,9 @@ export function project(binding, attempt, body) {
     '只输出一行 JSON，不加代码围栏。保留本轮 attempt 原值。reply 只放对原空间的最终答复。',
     '决定不回复时 kind 改为 silence，reply 留空。progress 写实际进度，next 写安全续接点，均限可公开信息。',
     '若收到 messages，summary 是一行摘要，wake 为空只作背景，否则由你判断是否加入讨论、回应或安静。duty 只需值守初看，可不认领。要叫别的成员，就在终答里加 mentioned_member_ids 数组，填成员 ID；没写进去的人不会被叫醒。',
+    ...(body?.first_look ? [body.first_look.role==='first'
+      ? '这条你先看，未指定负责人。闲聊自由回应或安静，要办事先认领并用一句话说清目标和交付物，不接可说谁更合适。'
+      : '接着看原题和同伴最新答复或认领。有补充、核对或想接话就说，不重复交稿，也可以安静。'] : []),
     ...(body?.memory?['如确需补查，在正式答复前最多一次返回 kind="recall"、空 reply 和 lookup。按词查用 {"q":"关键词"}，看本轮卡片原话用 {"id":"m1"}，读本轮被截断的消息用 {"message_id":"消息编号"}。truncated 为真须读全文后才能记。查完直接答复。']:[]),
     ...(body?.members?.length>1?[TOGETHER,
       '简单问题直接答。费时的工作先短认领，没收到确认前别动手。返回 kind="claim"、空 reply 和 work:{message_id,title,progress,part}，part 默认 1，按原文非空行分项。已有事项用 work_id，别人已接不要重做。只有你被点名时可在终答直接报进度。明确需要办理但自己不能接时，silence 可附 work:{action:"open",message_id,title} 请值守看一次。闲聊不要立项。枢间问你是否需要接手时，按 work_id 认领，若只是闲聊可在答复里用 action="dismiss" 结束待确认项。',

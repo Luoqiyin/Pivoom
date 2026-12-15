@@ -89,5 +89,5 @@ export function continuation(turns,turn,answer) {
 }
 
 export function recallId(db,id) {
-  return db.prepare("SELECT json_extract(detail,'$.wire') wire FROM receipts WHERE subject_id=? AND kind IN ('memory.lookup','work.start') ORDER BY rowid DESC LIMIT 1").get(id)?.wire
+  return db.prepare("SELECT json_extract(detail,'$.wire') wire FROM receipts WHERE subject_id=? AND kind IN ('memory.lookup','work.start','conversation.review') ORDER BY rowid DESC LIMIT 1").get(id)?.wire
 }
