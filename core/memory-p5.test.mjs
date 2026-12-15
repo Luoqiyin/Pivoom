@@ -193,13 +193,12 @@ test('M9 a private card says why it is private',async t=>{
   assert.equal(detail.memory.private_reason,'said_private')
 })
 
-test('M10 the user can still share a card they once called private, but not a forgotten one',async t=>{
+test('M10 HTTP 不能靠 override 绕开「说过不外传」，只能走 IPC 的受信通道',async t=>{
   const {f,a,post,find}=await recallFixture(t)
   await (await post('lobby',a,'这份保密协议先别外传')).finish([{text:'保密协议先别外传'}])
   const one=(await find('',a)).find(item=>item.text.includes('保密'))
-  const shared=await f.req('/memories/'+one.id+'/change',{client_request_id:randomUUID(),revision:one.revision,
-    action:'share',text:'保密协议的要点：先放在内网',override:true,member_id:a})
-  assert.ok(shared.id)
-  const work=(await find('')).find(item=>item.text.includes('保密协议'))
-  assert.ok(work,'受信 override 之后没进共享工作记忆')
-})
+  assert.ok(one,'没有记下来')
+  // 闭崽评审①：HTTP 写路由不带 trusted，带 override 也一律 403
+  await assert.rejects(()=>f.req('/memories/'+one.id+'/change',{client_request_id:randomUUID(),revision:one.revision,
+    action:'share',text:'保密协议的要点：先放在内网',override:true,member_id:a}),/trusted_only/)
+})

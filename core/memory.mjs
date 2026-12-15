@@ -152,10 +152,11 @@ export class Memory {
   }
   // 第 4、6 条：为什么这条是私人的 —— 说过不外传 / 收回过 / 成员自己判为私人
   privateReason(row,alias) {
-    if (alias==='social'&&row.state==='private') return 'member_kept'
+    // ① 先看来源锁（说过不外传 / 收回过），再看成员自己判为私人
     const kind=this.db.prepare('SELECT kind FROM work.locks WHERE hash=?').get(this.key(['source',row.space,row.message]))?.kind
     if (kind==='private') return 'said_private'
     if (kind==='withdraw') return 'withdrawn'
+    if (alias==='social'&&row.state==='private') return 'member_kept'
     return null
   }
 
@@ -219,10 +220,13 @@ export class Memory {
     if (!validId(input?.client_request_id)||!Number.isSafeInteger(input.revision)) throw bad()
     const {action,revision,member_id:member}=input
     if (!['correct','outdated','withdraw','forget','share'].includes(action)) throw bad()
-    // 第 4 条：受信窗口里带 override 的 share 视为受信（HTTP 路由本来就只给用户写令牌）
-    const trustedNow=trusted||(action==='share'&&input.override===true)
+    // ① override 只认 IPC 的 trusted===true；HTTP 一律 403
+    const wantedOverride=input.override===true
+    const trustedNow=trusted===true
+    if (wantedOverride && !trustedNow) throw new CoreError('trusted_only',403)
     if (!trustedNow && ['forget','share'].includes(action)) throw new CoreError('trusted_only',403)
-    const request=this.key(input.client_request_id),fingerprint=this.key([id,action,revision,member,input.text])
+    // ① 指纹含 override：带与不带是两次不同的请求
+    const request=this.key(input.client_request_id),fingerprint=this.key([id,action,revision,member,input.text,input.override===true])
     const prior=this.db.prepare('SELECT * FROM work.changes WHERE request=?').get(request)
     if (prior) {
       if (fingerprint!==prior.fingerprint) throw new CoreError('request_conflict',409)
@@ -240,7 +244,7 @@ export class Memory {
         this.purge(alias,row,'withdraw')
         this.save('social',{...next,id:randomUUID(),state:'private'})
       } else if (action==='share') {
-        const override=input.override===true&&trustedNow
+        const override=wantedOverride&&trustedNow
         const forgotten=['deleted','forget'].includes(this.db.prepare('SELECT kind FROM work.locks WHERE hash=?')
           .get(this.key(['source',row.space,row.message]))?.kind)
         if (alias!=='social'||!safeMemory(input.text)||forgotten||
@@ -276,7 +280,8 @@ export class Memory {
     if (this.l.book?.policy?.otherHumans || this.member!==member) return {}
     const first=!session.memoryOpened
     // 第 3 条：中文按三字片段查（索引里也存了片段），按命中多少排，再补最近的
-    const text=rows.filter(r=>r.mode==='full').map(r=>r.body).join(' ')
+    // ④ 摘要投递也算可见内容：用实际可见的正文检索，不只看全文投递
+    const text=rows.map(r=>r.body).join(' ')
     const grams=new Set()
     for (const run of text.match(/[\p{Script=Han}]+/gu)??[]) {
       for (let i=0;i+3<=run.length;i++) grams.add(run.slice(i,i+3))
@@ -310,7 +315,6 @@ export class Memory {
       const {id,revision,member_id,authority,scope,text}=item
       // 第 11 条：给成员的是本轮短号（m1、m2），64 位 id 由核心自己映射回去
       const ref='m'+(shortOf.size+1)
-      shortOf.set(ref,id)
       // 第 9 条：卡上带记录日期，到天就够，成员分得清上周和今天
       const card={id:ref,revision,member_id,authority,scope,text,noted_at:String(item.created_at??'').slice(0,10),
         knowledge:member_id===member?item.knowledge:'heard',...(item.from_direct?{from_direct:true}:{})}
@@ -328,6 +332,7 @@ export class Memory {
         budget-=cost
       }
       refs[id]=revision
+      shortOf.set(ref,id) // ③ 只有真的进卡（过了预算）才登记短号
       cards.push(card)
     }
     session.memoryOpened=true
@@ -377,7 +382,12 @@ export class Memory {
         (!text.includes(row.body.trim()) && !text.includes(space) &&
         (origin.kind!=='room'||!text.includes(origin.title))))
       const alias=work?'work':'social'
-      const parents=(note.based_on??[]).map(realId)
+      // ③ based_on 先判数组；短号必须在本轮映射里，未知一律 fail closed
+      const rawParents=note.based_on??[]
+      if (!Array.isArray(rawParents)) continue
+      const unknown=rawParents.some(value=>!Object.hasOwn(shortMap,value)&&!Object.hasOwn(refs,value))
+      if (unknown) continue
+      const parents=rawParents.map(realId)
       if (!Array.isArray(parents)||parents.length>8||parents.some(id=>{
         if (!validId(id)||!Object.hasOwn(refs,id)||this.locked(['invalid',id])) return true
         const parent=this.db.prepare('SELECT revision,state FROM work.cards WHERE id=?').get(id) ??
@@ -385,7 +395,9 @@ export class Memory {
         return !parent||parent.state!=='active'||refs[id]!==parent.revision
       })) continue
       // 第 8 条：工作库里已有去掉空白标点后相同的有效条目，就不再新建
-      const flat=value=>String(value??'').replace(/[\s\p{P}\p{S}]/gu,'').toLowerCase()
+      // ⑤ 只去空白和「无意义」标点，保留 + - . % 之类的数学符号，避免把不同的值当成同一件事
+      const flat=value=>String(value??'').replace(/[\s\u3000]/gu,'')
+        .replace(/[，。、；：！？“”‘’（）【】《》,;:!?()\[\]{}"']/gu,'').toLowerCase()
       if (alias==='work') {
         const same=this.db.prepare("SELECT id,text FROM work.cards WHERE state='active'").all()
           .find(card=>flat(card.text)===flat(text))
@@ -409,15 +421,19 @@ export class Memory {
         const oldWork=this.db.prepare('SELECT * FROM work.cards WHERE id=?').get(replaces)
         const oldRow=oldWork??this.db.prepare('SELECT * FROM social.cards WHERE id=?').get(replaces)
         const oldAlias=oldWork?'work':'social'
-        // 老大亲手改过的卡只有老大能改；等级低的说法顶不掉等级高的
-        if (!oldRow||rank(mine)<rank(oldRow.authority)||(oldRow.authority==='user'&&mine!=='user')) state='disputed'
+        // ② 先校验：旧卡要存在、有效、和新的同库；老大手改过的不许被自动提炼顶掉
+        const sameLibrary=oldRow?((oldAlias==='work')===(alias==='work')):false
+        const usable=Boolean(oldRow)&&oldRow.state==='active'&&sameLibrary
+        if (!usable||oldRow.authority==='user'||rank(mine)<rank(oldRow.authority)) state='disputed'
         else {
-          // 旧卡只标过时，不动它的版本号：动了会让本轮已发的投影对不上，成员这一轮就白跑
-          const replacedAt=now()
-          this.db.prepare('UPDATE '+oldAlias+'.cards SET state=?,updated=? WHERE id=?').run('outdated',replacedAt,oldRow.id)
+          // ② 旧卡加一个新版本（原版保留，不覆盖 versions），再标过时、失效派生
+          const replacedAt=now(),nextRevision=oldRow.revision+1
+          this.db.prepare('INSERT INTO '+oldAlias+'.versions VALUES(?,?,?)')
+            .run(oldRow.id,nextRevision,JSON.stringify({text:oldRow.text,state:'outdated',authority:oldRow.authority,updated:replacedAt,replaced_by:id}))
+          this.db.prepare('UPDATE '+oldAlias+'.cards SET state=?,revision=?,updated=? WHERE id=?')
+            .run('outdated',nextRevision,replacedAt,oldRow.id)
           this.db.prepare('DELETE FROM '+oldAlias+'.words WHERE rowid=(SELECT rowid FROM '+oldAlias+'.cards WHERE id=?)').run(oldRow.id)
-          this.db.prepare('INSERT OR REPLACE INTO '+oldAlias+'.versions VALUES(?,?,?)')
-            .run(oldRow.id,oldRow.revision,JSON.stringify({text:oldRow.text,state:'outdated',authority:oldRow.authority,updated:replacedAt,replaced_by:id}))
+          this.invalidate(oldRow.id)
         }
       }
       this.save(alias,{id,member,space,message,attempt:turn.attempt_id,text,knowledge,revision:1,
