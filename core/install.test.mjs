@@ -1099,3 +1099,75 @@ test('catalog caps member prompts at 12 with pinned current, counts, keyword and
   assert.equal(hit.sessions[0].key,search.sessions[0].key)
   f.calls[2].finish('done')
 })
+
+test('recall: one bounded lookup, one public answer, one attempt, space filter before limit',async t=>{
+  const {f,a,b,direct,post}=await recallFixture(t)
+  await (await post(direct,a,'甲组安排轮班')).finish([{text:'银杉周三',scope:'social'}])
+  await (await post('lobby',a,'公开讨论')).finish([{text:'银杉周一'}])
+  const own=await f.req('/memories?member_id='+a+'&space_id='+direct+'&limit=1')
+  assert.deepEqual(own.items.map(i=>i.text),['银杉周三'])
+  const row=own.items[0]
+  await f.req('/memories/'+row.id+'/change',{revision:row.revision,client_request_id:'x',member_id:a,
+    action:'share',override:true,text:'分享'},403)
+  const {call}=await post('lobby',b,'请查记录')
+  const n=f.calls.length
+  call.finish('',null,{kind:'recall',lookup:{q:'银杉'},memories:[{text:'discard'}]})
+  await until(()=>f.calls.length>n)
+  const follow=f.calls[n]
+  assert.equal(follow.attempt,call.attempt)
+  assert.deepEqual(follow.input.lookup.cards.map(i=>i.text),['银杉周一'])
+  assert.match(follow.input.lookup.cards[0].id,/^m\d+$/)
+  assert.ok(!follow.text.includes('银杉周三'))
+  follow.finish('final')
+  await until(async()=> (await f.snapshot('lobby')).some(r=>r.body==='final'))
+  assert.equal((await f.snapshot('lobby')).length,4)
+})
+
+test('recall: only a current short id may expand, no second continuation or automatic replay',async t=>{
+  const {f,a,post}=await recallFixture(t)
+  await (await post('lobby',a,'原本周二见面')).finish([{text:'周二碰面'}])
+  const {call}=await post('lobby',a,'看原话')
+  const n=f.calls.length
+  call.finish('',null,{kind:'recall',lookup:{id:call.input.memory.cards[0].id}})
+  await until(()=>f.calls.length>n)
+  assert.equal(f.calls[n].input.lookup.original.text,'原本周二见面')
+  f.calls[n].finish('',null,{kind:'recall',lookup:{q:'周二'}})
+  await until(async()=> (await f.native()).attempts[0]?.reason==='lookup_unavailable')
+  await f.host.close()
+  await f.start()
+  assert.equal(f.calls.length,n+1)
+  assert.equal((await f.snapshot('lobby')).length,3)
+})
+
+test('recall: access to a shared point gives no access to a private original',async t=>{
+  const {f,a,b,direct,post}=await recallFixture(t)
+  await (await post(direct,a,'资料甲私聊原文')).finish([{text:'项目公开要点'}])
+  const {call}=await post('lobby',b,'查项目')
+  const n=f.calls.length
+  const card=call.input.memory.cards.find(c=>c.text==='项目公开要点')
+  assert.ok(card)
+  call.finish('',null,{kind:'recall',lookup:{id:card.id}})
+  await until(()=>f.calls.length>n)
+  assert.deepEqual(f.calls[n].input.lookup,{cards:[]})
+  f.calls[n].finish('done')
+})
+
+test('recall: truncated duty message requires a witnessed read before it can be remembered',async t=>{
+  const f=await fixture(t)
+  const a=(await f.connect()).member_id
+  for (const read of [false,true]) {
+    const n=f.calls.length
+    const body='讨论'.repeat(55)+'资料尾部'
+    const {message}=await f.req('/spaces/lobby/messages',{body,client_request_id:randomUUID()})
+    await until(()=>f.calls.length>n)
+    assert.ok(f.calls[n].input.messages[0].truncated)
+    if (read) {
+      f.calls[n].finish('',null,{kind:'recall',lookup:{message_id:message.message_id}})
+      await until(()=>f.calls.length>n+1)
+      assert.equal(f.calls[n+1].input.lookup.message.text,body)
+    }
+    f.calls.at(-1).finish('ok',null,{memories:[{message_id:message.message_id,scope:'work',text:'记录尾部'}]})
+    await until(async()=> (await f.native()).members.find(r=>r.member_id===a)?.state==='ready')
+    assert.equal((await f.req('/memories')).items.length,Number(read))
+  }
+})

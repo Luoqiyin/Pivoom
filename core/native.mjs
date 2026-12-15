@@ -1,3 +1,4 @@
+import {continuation,recallId} from './recall.mjs'
 import { awakeTimeout } from './awake.mjs'
 import { randomUUID } from 'node:crypto'
 import { createAdapter } from './adapters.mjs'
@@ -92,7 +93,10 @@ export class NativeSession {
     const connection = this.#connection = Symbol()
     const current = () => !this.#closed && connection === this.#connection
     const pending = this.turns.pending()
-    if (pending) pending.images=this.turns.ledger.files.imageHashes(pending.attempt_id)
+    if (pending) {
+      pending.wire=recallId(this.turns.db,pending.attempt_id)
+      pending.images=pending.wire?[]:this.turns.ledger.files.imageHashes(pending.attempt_id)
+    }
     this.#replay = new Replay(pending)
     try {
       if (this.lifecycle.resolve && !this.lifecycle.staged) {
@@ -116,8 +120,9 @@ export class NativeSession {
         permissionHook: (id,waiting,end) => { if (current()) this.#hook(id,waiting,end) },
         update: update => { if (current()) this.#update(update) },
         recovered: (id,text,status) => {
-          if (!current() || this.#phase !== 'loading' || !pending || id !== pending.attempt_id ||
-              digest(text) !== pending.prompt_hash || this.turns.pending()?.attempt_id !== id) return
+          if (!current() || this.#phase !== 'loading' || !pending || id !== (pending.wire??pending.attempt_id) ||
+              digest(text) !== pending.prompt_hash || this.turns.pending()?.attempt_id !== pending.attempt_id) return
+          id=pending.attempt_id
           this.turns.check()
           if (status === 'interrupted') this.turns.state(id,'stopped',{ reason:'cancelled' })
           if (status === 'failed') this.turns.state(id,'ended_without_reply',{ reason:'platform_failed' })
@@ -363,14 +368,14 @@ export class NativeSession {
     this.changed()
   }
 
-  async #run(stream, prompt, images) {
+  async #run(stream, prompt, images, wire) {
     const id = stream.turn.attempt_id
     try {
       this.turns.check()
       if (this.binding.user_session && this.turns.ledger.book.current(this.binding)?.access!=='granted') throw Error('access_revoked')
       this.checkedBatch=null
       this.turns.ledger.book?.writing(this)
-      let result = await this.#client.prompt(prompt,id,images)
+      let result = await this.#client.prompt(prompt,id,images,wire)
       // agy can end the first RPC as soon as it accepts a second prompt.
       // Keep the original attempt and stream until every in-flight control settles.
       for (const pending of stream.steering) {
@@ -391,7 +396,15 @@ export class NativeSession {
         this.turns.state(id, 'withheld', { reason: 'completed_before_cancel' })
       } else {
         const answer = stream.final(!this.binding.user_session)
-        if (answer) this.turns.finish(id, answer, 'session.prompt',result.noEffects===true&&!stream.usedTool)
+        if (answer?.kind==='recall' && !wire && !this.#reloadPending) {
+          const next=continuation(this.turns,turn,answer.lookup)
+          if (next) {
+            this.#clearPermissions()
+            const follow=this.#active=new TurnStream({...turn,prompt_hash:next.hash,images:[]})
+            return this.#run(follow,next.prompt,[],next.wire)
+          }
+        }
+        if (answer) this.turns.finish(id, answer, 'session.prompt',!wire&&result.noEffects===true&&!stream.usedTool)
         // Some platforms end the turn at a refusal, without another word.
         else if (stream.refused && stream.reason === 'no_outward_answer') {
           this.turns.state(id, 'ended_without_reply', { reason:'approval_declined' })

@@ -20,6 +20,7 @@ export function project(binding, attempt, body) {
     '只输出一行 JSON，不加代码围栏。保留本轮 attempt 原值。reply 只放对原空间的最终答复。',
     '决定不回复时 kind 改为 silence，reply 留空。progress 写实际进度，next 写安全续接点，均限可公开信息。',
     '若收到 messages，summary 是一行摘要，wake 为空只作背景，否则由你判断是否加入讨论、回应或安静。duty 只需值守初看，可不认领。要叫别的成员，就在终答里加 mentioned_member_ids 数组，填成员 ID；没写进去的人不会被叫醒。',
+    ...(body?.memory?['如确需补查，在正式答复前最多一次返回 kind="recall"、空 reply 和 lookup。按词查用 {"q":"关键词"}，看本轮卡片原话用 {"id":"m1"}，读本轮被截断的消息用 {"message_id":"消息编号"}。truncated 为真须读全文后才能记。查完直接答复。']:[]),
     ...(body?.members?.length>1?[TOGETHER]:[]),
     ...(body?.introduce?['还没有别人知道你擅长什么。在终答里附 about_me，用一句话（80 字以内）照实说你最擅长做的事和能用的工具，给其他成员和用户看。']:[]),
     '仅在用户正文需要时，可以附一个 room_action。大厅可用 {"action":"create","title":"房间名","visibility":"members","member_ids":[]}，或对 room_options 中的 space_id 做 join、leave、invite。房内可邀请或退出本房。invite 另带 member_id。房主本人始终可见，私有资料不得带出，禁止授权操作。',
@@ -90,6 +91,7 @@ export function outward(text, attempt, allowPlain = false) {
     return publicReply(raw)
   }
   if (allowPlain && (typeof value === 'number' || typeof value === 'boolean')) return publicReply(raw)
+  if (value?.attempt===attempt && value.kind==='recall' && value.reply==='') return {kind:'recall',lookup:value.lookup}
   if (!value || value.attempt !== attempt || !['reply','silence','select'].includes(value.kind) ||
       typeof value.reply !== 'string' || !!value.reply.trim() !== (value.kind === 'reply')) return null
   const result = value.kind === 'reply' ? publicReply(value.reply) : { kind: value.kind, reply: '' }

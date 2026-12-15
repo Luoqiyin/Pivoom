@@ -141,8 +141,8 @@ export async function openHost({ data_dir, legacy_path, agy, bindings, routing, 
       const query=/^\/api\/v2\/memories(?:\/([\w-]{1,100}))?(?:\?(.*))?$/.exec(url)
       if (query) {
         const params=Object.fromEntries(new URLSearchParams(query[2]))
-        if (Object.keys(params).some(k=>!['member_id','scope','state','author','q','after','before','limit'].includes(k))) throw new CoreError('invalid_input',400)
-        return json(res,200,query[1]?memory.detail(query[1],params.member_id):memory.find(params))
+        if (Object.keys(params).some(k=>!['member_id','scope','state','author','q','after','before','limit','space_id'].includes(k))) throw new CoreError('invalid_input',400)
+        return json(res,200,query[1]?memory.detail(query[1],params.member_id):memory.find({...params,space:params.space_id}))
       }
       if (url === prefix + '/health') return json(res, 200, currentHealth())
       if (url === prefix + '/events') return stream.subscribe(res, currentHealth())
@@ -197,6 +197,7 @@ export async function openHost({ data_dir, legacy_path, agy, bindings, routing, 
       if (health.status !== 'running') throw new CoreError('draining', 503)
       const memoryChange=/^\/api\/v2\/memories\/([\w-]{1,100})\/change$/.exec(url)
       if (memoryChange) {
+        if (['share','forget'].includes(input?.action)) throw new CoreError('trusted_only',403)
         const result=memory.change(memoryChange[1],input)
         if (!result.deduplicated) changed(ledger.space('lobby'),'memory')
         return json(res,200,result)

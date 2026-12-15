@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { isAbsolute } from 'node:path'
 import { operator } from '../group/state.mjs'
 import { atomic, CoreError, digest, now, record, validId } from './storage.mjs'
+import {seenNotes,truncated,visible} from './recall.mjs'
 import { project } from './projection.mjs'
 
 const deny = () => new CoreError('not_found', 404)
@@ -199,7 +200,7 @@ export class Turns {
     const asked = this.ledger.questions.open(b.space_id,b.member_id).map(q => q.question)
     const prompt = project(this.ledger.preferences?.decorate(this.binding)??this.binding, key, {
       ...this.ledger.book?.project(this.binding,focus.message_id),
-      ...this.ledger.memory?.project(this.binding,key,rows),
+      ...this.ledger.memory?.project(this.binding,key,rows.map(r=>({...r,body:visible(r)}))),
       members: this.ledger.team.roster(b.space_id,b.member_id),
       ...(this.ledger.team.about(b.member_id)?{}:{introduce:true}),
       ...(b.space_id==='lobby'?{room_options:this.ledger.optionsFor(b.member_id)}:{}),
@@ -207,7 +208,7 @@ export class Turns {
       messages: rows.map(r => ({
         message_id: r.message_id, author: r.author_name, mode: r.mode, wake: r.wake,
         ...files.project(r),
-        text: r.mode === 'full' ? r.body : r.body.replace(/\s+/gu, ' ').slice(0, 100),
+        text:visible(r),...(truncated(r)?{truncated:true}:{}),
       })),
     })
     this.db.prepare(`INSERT INTO native_turns(attempt_id,action_id,client_request_id,space_id,member_id,
@@ -320,6 +321,12 @@ export class Turns {
         }
       }
       this.ledger.team.note(b.member_id,result.about)
+      if (result.kind==='recall') {
+        this.db.prepare("UPDATE native_turns SET state='ended_without_reply',reason='lookup_unavailable' WHERE attempt_id=?").run(id)
+        record(this.db,b.space_id,'turn.ended_without_reply',id,{reason:'lookup_unavailable'})
+        this.bump()
+        return
+      }
       const stop = turn.control === 'stop_checkpoint'
       if (turn.control === 'stop_now' || (turn.mixed && source !== 'group_tool')) throw deny()
       const last = JSON.parse(turn.amendments).at(-1)
@@ -346,7 +353,7 @@ export class Turns {
         }
       }
       if (source==='session.prompt' && !turn.mixed && !turn.control && !result.redacted) {
-        this.ledger.memory?.finish(b,turn,result)
+        this.ledger.memory?.finish(b,turn,{...result,memories:seenNotes(this.db,turn,result.memories)})
       }
       const checkpoint = result.checkpoint
       if (checkpoint) this.db.prepare('INSERT INTO candidates VALUES(?,?,?,?,?)')

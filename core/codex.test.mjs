@@ -368,3 +368,14 @@ test('Codex image input follows the resumed model and queue echo',async t=>{
     assert.deepEqual(updates[1].content,{type:'image',...file})
   }
 })
+
+test('lookup continuation queues its own wire id and keeps controls on the original attempt',async t=>{
+  const {c,notify,frames}=fixture(t)
+  await c.load()
+  const turn=c.prompt('follow','attempt',[],'second')
+  await tick()
+  assert.equal(frames.at(-1).params.clientUserMessageId,'second')
+  assert.ok(await c.steer('attempt','change'))
+  notify('turn/completed',{turn:{id:'one',status:'completed'}})
+  assert.equal((await turn).stopReason,'end_turn')
+})
