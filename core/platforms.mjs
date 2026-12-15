@@ -1,5 +1,6 @@
 import { awakeTimeout } from './awake.mjs'
-import { delimiter, dirname, isAbsolute, join } from 'node:path'
+import { delimiter, dirname, isAbsolute, join, normalize } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { mkdirSync, statSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { LocalRpc } from './local-rpc.mjs'
@@ -8,6 +9,16 @@ import { CoreError } from './storage.mjs'
 import { askFirst } from './ask-first.mjs'
 
 export const platformNames=new Map([['codex','Codex'],['agy','Antigravity'],['claude','Claude Code'],['dsh','DeepSeek Harness']])
+// Antigravity names a folder as a URL path (/D:/a%20b); the core keeps the folder as Windows writes it. Without
+// this the same session reads as moved to another folder, and its member silently stops being sent anything.
+export function nativePath(value,win=process.platform==='win32') {
+  if (typeof value!=='string' || !value) return value
+  try {
+    if (/^file:\/\//i.test(value)) return normalize(fileURLToPath(value))
+    if (win && /^\/[A-Za-z]:[\/\\]/.test(value)) return normalize(decodeURIComponent(value.slice(1)).replaceAll('/','\\'))
+  } catch { return value }
+  return value
+}
 export const supported=p=>p==='codex'||p==='agy'
 const availableFile=p=>typeof p==='string' && isAbsolute(p) && statSync(p,{throwIfNoEntry:false})?.isFile()
 
@@ -62,9 +73,9 @@ export class Platforms {
           const page=await rpc.request(codex?'thread/list':'session/list',{
             ...(codex?{limit:100,archived:false}:{}),...(cursor?{cursor}:{})})
           for (const t of codex?page.data:page.sessions) {
-            rows.push(codex?{session_ref:t.id,cwd:t.cwd,title:t.name??t.title,last_used:t.updatedAt*1000,
+            rows.push(codex?{session_ref:t.id,cwd:nativePath(t.cwd),title:t.name??t.title,last_used:t.updatedAt*1000,
               created_at:t.createdAt*1000,busy:t.status?.type==='active',unavailable:t.status?.type==='systemError'}
-              :{session_ref:t.sessionId,cwd:t.cwd,title:t.title,last_used:t.updatedAt})
+              :{session_ref:t.sessionId,cwd:nativePath(t.cwd),title:t.title,last_used:t.updatedAt})
           }
           cursor=page.nextCursor
           if (!cursor || typeof cursor!=='string' || seen.has(cursor)) break
