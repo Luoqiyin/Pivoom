@@ -261,6 +261,10 @@ li.is-lifted .desk-item::before, .desk-group.is-lifted::before { background: var
 .desk-coop-line { font-size: 12px; line-height: 20px; color: var(--ink-secondary); }
 .desk-credit { font-size: 12px; line-height: 20px; color: var(--ink-muted); }
 .desk-credit--verified { color: var(--status-ok); }
+/* Members checking each other's work, folded under the answer it led to. */
+.desk-fold { font-size: 12px; line-height: 20px; padding-left: 2px; }
+.msg-row--step { padding-left: 24px; border-left: 2px solid var(--border-hairline); }
+.msg-row--step .msg-card { background: var(--bg-elevated); }
 .desk-panel-works { display: flex; flex-direction: column; gap: 8px; }
 .desk-panel-work { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border: 1px solid var(--border-hairline); border-radius: var(--radius-sm); background: var(--bg-elevated); font-size: 12.5px; }
 .desk-kind { padding: 1px 8px; border-radius: var(--radius-pill); background: var(--status-neutral-bg); color: var(--status-neutral); font-size: 12px; }

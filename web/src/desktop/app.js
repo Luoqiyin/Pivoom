@@ -22,6 +22,7 @@ import { createVoice } from './voice.js'
 import { UNSURE, besideText, canReconnect, canWithdrawMessage, coreText, deliveryRows, directMemoryQuery, directMemorySyncText, errorText, inboxItems, indexDirectSharedMemories, memberProblem, memberState, pausedAttempt, routeText, starterPrompts, timeText, turnedTo } from './view.js'
 import { focusMemory } from './memory.js'
 import { deliveryCreditLine, workProgressLine } from './workbench-model.js'
+import { foldLabel, foldReviews } from './fold.js'
 
 const core = window.desktop.core
 const ALL = { member_id: '*', display_name: '所有人' }
@@ -1112,8 +1113,12 @@ export async function copyMessage(text) {
 }
 
 let flash = null
+// Members' checking steps folded under an answer; an answer listed here shows them.
+let folds = { hidden: new Map(), hosts: new Map() }
+const shownSteps = new Set()
 async function jump(messageId) {
   if (!await reach(messageId, false, PAGES * 2)) return say('那条消息太早了，没有直接找到。往上翻可以看到。')
+  if (folds.hidden.has(messageId)) shownSteps.add(folds.hidden.get(messageId))
   flash = { id: messageId, at: performance.now() }
   renderStream()
   $('stream').querySelector(`[data-message="${CSS.escape(messageId)}"]`)?.scrollIntoView({ block: 'center' })
@@ -1138,11 +1143,11 @@ async function withdrawDirectShared(items) {
   await load()
 }
 
-function messageRow(message) {
+function messageRow(message, fold = null) {
   const mine = message.author_id === ui.human.member_id
   const at = ui.messages.indexOf(message)
   // An answer right under its question needs no quote.
-  const quoted = message.reply_to_message_id && ui.messages.slice(0, mine ? at : at - 1).find((entry) => entry.message_id === message.reply_to_message_id)
+  const quoted = fold ? fold.quote : message.reply_to_message_id && ui.messages.slice(0, mine ? at : at - 1).find((entry) => entry.message_id === message.reply_to_message_id)
   const further = message.reply_to_message_id && ui.older && !loaded(message.reply_to_message_id)
   const opened = (message.room_ids || []).map((id) => spaceOf(id)).filter(Boolean)
   const synced = spaceOf()?.kind === 'direct' ? (ui.directShared.get(message.message_id) || []) : []
@@ -1254,7 +1259,24 @@ function renderStream() {
   drawn = ui.loaded ? ui.space : null
   const waiting = outbox.items.filter((entry) => entry.space_id === ui.space && !ui.messages.some((message) => message.client_request_id === entry.client_request_id))
   const origin = sourceBanner(spaceOf())
-  const items = [...ui.messages.flatMap((message) => (message.message_id === line ? [el('div', { className: 'desk-line', role: 'separator', data: { motion: 'line' } }, '以下是未读'), messageRow(message)] : [messageRow(message)])), ...waiting.map(pendingRow), ...(ui.loaded ? ui.waiting.filter((ask) => ask.space_id === ui.space) : []).map(approvalCard), ...(ui.loaded ? ui.inbox.filter((item) => item.kind === 'session_access' && item.space_id === ui.space) : []).map((item) => sessionCard(item.ask))]
+  folds = foldReviews(ui.messages, ui.works, { human: ui.human.member_id, space: ui.space })
+  const lineAt = folds.hidden.get(line) || line
+  const shown = ui.messages.filter((message) => !folds.hidden.has(message.message_id))
+  const rowsOf = (message) => {
+    const host = folds.hosts.get(message.message_id)
+    if (!host) return [messageRow(message)]
+    const open = shownSteps.has(message.message_id)
+    // With the steps folded, the answer stands under its question; quote that question only when something else is between them.
+    const before = shown[shown.indexOf(message) - 1]
+    const quote = before?.message_id === host.origin ? null : ui.messages.find((entry) => entry.message_id === host.origin) || null
+    const steps = open ? host.steps.map((step) => { const row = messageRow(step); row.classList.add('msg-row--step'); return row }) : []
+    // The line sits above the answer, where the steps happened; long answers would hide it at their foot.
+    const toggle = () => { if (open) shownSteps.delete(message.message_id); else shownSteps.add(message.message_id); renderStream() }
+    const bar = el('div', { className: 'msg-row desk-fold', data: { motion: 'fold:' + message.message_id } },
+      button(foldLabel(host, nameOf, open), toggle, 'desk-link', { data: { key: 'f:' + message.message_id }, 'aria-expanded': String(open) }))
+    return [bar, ...steps, messageRow(message, { quote })]
+  }
+  const items = [...shown.flatMap((message) => (message.message_id === lineAt ? [el('div', { className: 'desk-line', role: 'separator', data: { motion: 'line' } }, '以下是未读'), ...rowsOf(message)] : rowsOf(message))), ...waiting.map(pendingRow), ...(ui.loaded ? ui.waiting.filter((ask) => ask.space_id === ui.space) : []).map(approvalCard), ...(ui.loaded ? ui.inbox.filter((item) => item.kind === 'session_access' && item.space_id === ui.space) : []).map((item) => sessionCard(item.ask))]
   const rows = [...(origin ? [origin] : []), ...(items.length ? items : [emptyRow()])]
   const places = new Map(rows.filter((row) => row.dataset?.motion).map((row) => [row.dataset.motion, row]))
   const kept = [...$('rows').children].filter((row) => row.dataset.motion && row.dataset.motion !== 'line' && places.has(row.dataset.motion))
