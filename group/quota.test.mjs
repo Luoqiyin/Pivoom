@@ -3,7 +3,12 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { readQuota, recordClaudeQuota, resetQuotaCacheForTest } from './quota.mjs'
+import { readQuota as readQuotaImpl, recordClaudeQuota, resetQuotaCacheForTest } from './quota.mjs'
+
+// Omitted collectors must never fall back to a real platform in a fixture.
+const readQuota = (platform, options = {}) => readQuotaImpl(platform, {
+  ...options, collectFrames: options.collectFrames ?? noSpawn(),
+})
 
 // 零模型：假 fetch、假密钥、注入的时钟与订阅解析，不发任何真实网络请求。
 
@@ -262,6 +267,7 @@ test('codex 有 rate_limit_reached_type 或 100% 判 limited', async () => {
   ] })
   try {
     const quota = await readQuota('codex', { codexHome: root2, now: () => Date.parse('2026-12-07T13:10:00Z') })
+    assert.equal(quota.source, 'codex-local-session-record')
     assert.equal(quota.status, 'limited', 'rate_limit_reached_type 非空要判 limited')
   } finally { rmSync(root2, { recursive: true, force: true }) }
 })

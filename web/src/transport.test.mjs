@@ -20,14 +20,14 @@ test('live endpoint delta updates the two native members and removes revoked his
   ] })
   const next = applyV02ChangeFrame(current, {
     type: 'group.changed', cursor: 'next',
-    group: { data_mode: 'live', members: [{ member_id: 'mem_bizai', kind: 'native_agent', availability: 'available' }],
+    group: { data_mode: 'live', members: [{ member_id: 'mem_codex', kind: 'native_agent', availability: 'available' }],
       available_native_count: 1, readiness_level: 'degraded_single', unattended_proactive_enabled: true },
-    upsert_messages: [{ message_id: 'new', author: { member_id: 'mem_bizai' }, body: 'native reply' }],
+    upsert_messages: [{ message_id: 'new', author: { member_id: 'mem_codex' }, body: 'native reply' }],
     remove_message_ids: ['restricted'],
   })
   assert.equal(next.available_native_count, 1)
   assert.equal(next.unattended_proactive_enabled, true)
-  assert.equal(next.members[0].member_id, 'mem_bizai')
+  assert.equal(next.members[0].member_id, 'mem_codex')
   assert.deepEqual(next.messages.map(message => message.message_id), ['allowed', 'new'])
 })
 
@@ -40,7 +40,7 @@ test('public evidence reads the message envelope and the original delivery facts
   assert.equal(evidence.receipt.deliveries[0].native_evidence.native_seq, 21)
 })
 
-const restricted = { message_id: 'restricted', author: { member_id: 'mem_shenbai' }, body: 'restricted body' };
+const restricted = { message_id: 'restricted', author: { member_id: 'mem_dsh' }, body: 'restricted body' };
 
 function activeTransport(cursor) {
   const transport = new PublicGroupHttpTransport();
@@ -109,7 +109,7 @@ test('the merged frontend consumes the actual HTTP upsert and revocation frames'
     });
     return { status: result.status, data: await result.json() };
   };
-  await call('/lab/probe', { member_id: 'mem_shenbai' });
+  await call('/lab/probe', { member_id: 'mem_dsh' });
   const before = normalizeV02Snapshot((await call()).data);
   const send = await call('/messages', { client_request_id: 'same-frame-case', body: '合成正文' });
   assert.equal(send.status, 201);
@@ -149,10 +149,10 @@ function makeHostSnapshot({
     members: [
       { member_id: 'mem_jia', display_name: '甲', kind: 'human', platform_label: '本机人类入口', avatar_char: '甲' },
       {
-        member_id: 'mem_shenbai',
-        display_name: '深白',
+        member_id: 'mem_dsh',
+        display_name: '蓝莓',
         kind: 'native_agent',
-        avatar_char: '深',
+        avatar_char: '蓝',
         native_binding: {
           platform: 'dsh',
           platform_label: 'DSH 原生',
@@ -165,10 +165,10 @@ function makeHostSnapshot({
         last_observed_at: '2026-12-07T02:00:00Z',
       },
       {
-        member_id: 'mem_bizai',
-        display_name: '闭崽',
+        member_id: 'mem_codex',
+        display_name: '橙子',
         kind: 'native_agent',
-        avatar_char: '闭',
+        avatar_char: '橙',
         native_binding: {
           platform: 'codex',
           platform_label: 'Codex 原生',
@@ -195,7 +195,7 @@ test('applyV02ChangeFrame merges host.mjs group.changed upsert_messages, group a
     client_request_id: 'req-1',
     created_at: '2026-12-07T02:01:00Z',
     author: { member_id: 'mem_jia', display_name: '甲', kind: 'human', platform_label: '本机人类入口' },
-    audience: { scope: 'public_group', label: '唯一公共群', mentioned_member_ids: ['mem_shenbai'], visible_member_ids: ['mem_jia', 'mem_shenbai', 'mem_bizai'] },
+    audience: { scope: 'public_group', label: '唯一公共群', mentioned_member_ids: ['mem_dsh'], visible_member_ids: ['mem_jia', 'mem_dsh', 'mem_codex'] },
     reply_to: null,
     natural_followup_of_message_id: null,
     body: '原消息',
@@ -206,8 +206,8 @@ test('applyV02ChangeFrame merges host.mjs group.changed upsert_messages, group a
     message_id: 'msg_derived',
     client_request_id: null,
     created_at: '2026-12-07T02:01:05Z',
-    author: { member_id: 'mem_shenbai', display_name: '深白', kind: 'native_agent', platform_label: 'DSH 原生' },
-    audience: { scope: 'public_group', label: '唯一公共群', mentioned_member_ids: [], visible_member_ids: ['mem_jia', 'mem_shenbai', 'mem_bizai'] },
+    author: { member_id: 'mem_dsh', display_name: '蓝莓', kind: 'native_agent', platform_label: 'DSH 原生' },
+    audience: { scope: 'public_group', label: '唯一公共群', mentioned_member_ids: [], visible_member_ids: ['mem_jia', 'mem_dsh', 'mem_codex'] },
     reply_to: { message_id: 'msg_orig', author_name: '甲', excerpt: '原消息' },
     natural_followup_of_message_id: 'msg_orig',
     natural_followup_author: '甲',
@@ -220,10 +220,10 @@ test('applyV02ChangeFrame merges host.mjs group.changed upsert_messages, group a
     client_request_id: 'req-2',
     created_at: '2026-12-07T02:01:10Z',
     author: { member_id: 'mem_jia', display_name: '甲', kind: 'human', platform_label: '本机人类入口' },
-    audience: { scope: 'public_group', label: '唯一公共群', mentioned_member_ids: [], visible_member_ids: ['mem_jia', 'mem_shenbai', 'mem_bizai'] },
-    reply_to: { message_id: 'msg_derived', author_name: '深白', excerpt: '派生回复' },
+    audience: { scope: 'public_group', label: '唯一公共群', mentioned_member_ids: [], visible_member_ids: ['mem_jia', 'mem_dsh', 'mem_codex'] },
+    reply_to: { message_id: 'msg_derived', author_name: '蓝莓', excerpt: '派生回复' },
     natural_followup_of_message_id: 'msg_derived',
-    natural_followup_author: '深白',
+    natural_followup_author: '蓝莓',
     body: '应保留的独立消息',
     receipt: { host_status: 'accepted', authority_version: 2, deliveries: [] },
     guard_events: [],
@@ -301,7 +301,7 @@ test('LocalDraftStore stores id-only quote without caching author_name or excerp
   const store = new LocalDraftStore('test_group');
   store.save({
     text: '用户自写草稿',
-    mentionedIds: ['mem_shenbai'],
+    mentionedIds: ['mem_dsh'],
     replyTo: { message_id: 'msg_secret', author_name: '甲', excerpt: '受限原文不应落盘' },
     pendingClientRequestId: 'req-stable-1',
     explicitSaved: true,
@@ -324,14 +324,14 @@ test('normalizeV02Snapshot and applyV02ChangeFrame carry and update settings', (
     ...makeHostSnapshot(),
     settings: {
       autonomy: { hard_cap_percent: 80, budget_mode: 'cap_only' },
-      names: { human: '阿明', members: { mem_shenbai: '小白' } },
+      names: { human: '阿明', members: { mem_dsh: '小白' } },
     },
   });
   assert.equal(initial.settings.autonomy.hard_cap_percent, 80);
   assert.equal(initial.settings.autonomy.budget_mode, 'cap_only');
   assert.equal(initial.settings.autonomy.stale_minutes, 15);
   assert.equal(initial.settings.names.human, '阿明');
-  assert.equal(initial.settings.names.members.mem_shenbai, '小白');
+  assert.equal(initial.settings.names.members.mem_dsh, '小白');
 
   const updated = applyV02ChangeFrame(initial, {
     type: 'group.changed',
@@ -366,8 +366,8 @@ test('PublicGroupHttpTransport.setAutonomy and setNames PATCH /controls, update 
       if (payload.autonomy?.hard_cap_percent === 99) {
         return Response.json({ error: 'invalid_autonomy', field: 'autonomy.hard_cap_percent' }, { status: 400 });
       }
-      if (payload.names?.members?.mem_shenbai === '闭崽') {
-        return Response.json({ error: 'duplicate_name', field: 'names.members.mem_shenbai' }, { status: 400 });
+      if (payload.names?.members?.mem_dsh === '橙子') {
+        return Response.json({ error: 'duplicate_name', field: 'names.members.mem_dsh' }, { status: 400 });
       }
       if (payload.autonomy) {
         return Response.json({
@@ -405,13 +405,13 @@ test('PublicGroupHttpTransport.setAutonomy and setNames PATCH /controls, update 
 
   await assert.rejects(() => transport.setAutonomy({ hard_cap_percent: 99 }), /额度上限.*50–95%/);
 
-  const afterRename = await transport.setNames({ human: '小林', members: { mem_shenbai: '小白' } });
+  const afterRename = await transport.setNames({ human: '小林', members: { mem_dsh: '小白' } });
   assert.equal(afterRename.names.human, '小林');
   assert.equal(transport.snapshot.members.find((m) => m.member_id === 'mem_jia').display_name, '小林');
-  assert.equal(transport.snapshot.members.find((m) => m.member_id === 'mem_shenbai').display_name, '小白');
-  assert.equal(transport.snapshot.members.find((m) => m.member_id === 'mem_shenbai').avatar_char, '小');
+  assert.equal(transport.snapshot.members.find((m) => m.member_id === 'mem_dsh').display_name, '小白');
+  assert.equal(transport.snapshot.members.find((m) => m.member_id === 'mem_dsh').avatar_char, '小');
 
-  await assert.rejects(() => transport.setNames({ members: { mem_shenbai: '闭崽' } }), /重名/);
+  await assert.rejects(() => transport.setNames({ members: { mem_dsh: '橙子' } }), /重名/);
 });
 
 test('MockHubTransport.setAutonomy and setNames validate, reset defaults, and propagate renamed authors', () => {
@@ -436,27 +436,27 @@ test('MockHubTransport.setAutonomy and setNames validate, reset defaults, and pr
   assert.throws(() => mock.setAutonomy({ hard_cap_percent: 40 }), /50–95%/);
 
   // Rename human and member
-  mock.setNames({ human: '阿明', members: { mem_shenbai: '小白' } });
+  mock.setNames({ human: '阿明', members: { mem_dsh: '小白' } });
   const snap2 = mock.getSnapshot();
   assert.equal(snap2.members.find((m) => m.kind === 'human').display_name, '阿明');
   assert.equal(snap2.members.find((m) => m.kind === 'human').avatar_char, '阿');
-  assert.equal(snap2.members.find((m) => m.member_id === 'mem_shenbai').display_name, '小白');
-  assert.equal(snap2.members.find((m) => m.member_id === 'mem_shenbai').avatar_char, '小');
+  assert.equal(snap2.members.find((m) => m.member_id === 'mem_dsh').display_name, '小白');
+  assert.equal(snap2.members.find((m) => m.member_id === 'mem_dsh').avatar_char, '小');
 
   // Case-insensitive duplicate and @ rejected
-  assert.throws(() => mock.setNames({ members: { mem_bizai: '小白' } }), /重名/);
+  assert.throws(() => mock.setNames({ members: { mem_codex: '小白' } }), /重名/);
   assert.throws(() => mock.setNames({ human: '阿@明' }), /不能包含 @/);
 
   // Sending a message uses renamed human author
-  const sent = mock.sendMessage({ body: '你好小白', mentionedIds: ['mem_shenbai'] });
+  const sent = mock.sendMessage({ body: '你好小白', mentionedIds: ['mem_dsh'] });
   assert.equal(sent.ok, true);
   assert.equal(sent.message.author.display_name, '阿明');
   assert.equal(sent.message.author.avatar_char, '阿');
   mock.clearTimers();
 
   // null / empty restores default name
-  mock.setNames({ human: null, members: { mem_shenbai: '' } });
+  mock.setNames({ human: null, members: { mem_dsh: '' } });
   const snap3 = mock.getSnapshot();
-  assert.equal(snap3.members.find((m) => m.kind === 'human').display_name, '甲');
-  assert.equal(snap3.members.find((m) => m.member_id === 'mem_shenbai').display_name, '深白');
+  assert.equal(snap3.members.find((m) => m.kind === 'human').display_name, '我');
+  assert.equal(snap3.members.find((m) => m.member_id === 'mem_dsh').display_name, '蓝莓');
 });

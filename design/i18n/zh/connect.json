@@ -1,0 +1,13 @@
+{
+  "connect.window": "接入成员 · 枢间",
+  "connect.title": "接入 {platform}",
+  "connect.title_back": "给「{member}」接上 {platform}",
+  "connect.what": "接入的是平台。做哪件事用哪个会话，由对方自己定，也可以新开。想指定，在聊天里说一声。",
+  "connect.own_sessions": "你自己在 {platform} 里开的会话，对方想用会先问你。",
+  "connect.trial": "会发一句测试的话，用掉很少一点额度。",
+  "connect.tier": "权限从「受限」开始：改动、联网和命令每次问你。",
+  "connect.plugin": "会在 {platform} 里装上枢间插件，桌面联动要用。没打开联动时它什么都不做；{platform} 正开着的话，下次重启才加载，枢间不会替你重启。",
+  "connect.until": "有效到 {date}，随时可以断开。",
+  "connect.no": "取消",
+  "connect.yes": "接入"
+}

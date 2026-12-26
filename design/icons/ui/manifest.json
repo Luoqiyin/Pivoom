@@ -1,0 +1,277 @@
+{
+  "grid": 16,
+  "strokeWidth": 1.5,
+  "strokeLinecap": "round",
+  "strokeLinejoin": "round",
+  "count": 66,
+  "icons": [
+    {
+      "name": "monitor",
+      "file": "monitor.svg"
+    },
+    {
+      "name": "terminal",
+      "file": "terminal.svg"
+    },
+    {
+      "name": "grid",
+      "file": "grid.svg"
+    },
+    {
+      "name": "person",
+      "file": "person.svg"
+    },
+    {
+      "name": "bell",
+      "file": "bell.svg"
+    },
+    {
+      "name": "keyboard",
+      "file": "keyboard.svg"
+    },
+    {
+      "name": "plug",
+      "file": "plug.svg"
+    },
+    {
+      "name": "people",
+      "file": "people.svg"
+    },
+    {
+      "name": "mic",
+      "file": "mic.svg"
+    },
+    {
+      "name": "shield",
+      "file": "shield.svg"
+    },
+    {
+      "name": "database",
+      "file": "database.svg"
+    },
+    {
+      "name": "chevronLeft",
+      "file": "chevronLeft.svg"
+    },
+    {
+      "name": "chevronRight",
+      "file": "chevronRight.svg"
+    },
+    {
+      "name": "copy",
+      "file": "copy.svg"
+    },
+    {
+      "name": "reply",
+      "file": "reply.svg"
+    },
+    {
+      "name": "interject",
+      "file": "interject.svg"
+    },
+    {
+      "name": "undo",
+      "file": "undo.svg"
+    },
+    {
+      "name": "door",
+      "file": "door.svg"
+    },
+    {
+      "name": "enter",
+      "file": "enter.svg"
+    },
+    {
+      "name": "basis",
+      "file": "basis.svg"
+    },
+    {
+      "name": "quote",
+      "file": "quote.svg"
+    },
+    {
+      "name": "stop",
+      "file": "stop.svg"
+    },
+    {
+      "name": "flag",
+      "file": "flag.svg"
+    },
+    {
+      "name": "pencil",
+      "file": "pencil.svg"
+    },
+    {
+      "name": "check",
+      "file": "check.svg"
+    },
+    {
+      "name": "pause",
+      "file": "pause.svg"
+    },
+    {
+      "name": "play",
+      "file": "play.svg"
+    },
+    {
+      "name": "plus",
+      "file": "plus.svg"
+    },
+    {
+      "name": "close",
+      "file": "close.svg"
+    },
+    {
+      "name": "send",
+      "file": "send.svg"
+    },
+    {
+      "name": "chat",
+      "file": "chat.svg"
+    },
+    {
+      "name": "info",
+      "file": "info.svg"
+    },
+    {
+      "name": "star",
+      "file": "star.svg"
+    },
+    {
+      "name": "starOutline",
+      "file": "starOutline.svg"
+    },
+    {
+      "name": "inbox0",
+      "file": "inbox0.svg"
+    },
+    {
+      "name": "inbox1",
+      "file": "inbox1.svg"
+    },
+    {
+      "name": "inbox2",
+      "file": "inbox2.svg"
+    },
+    {
+      "name": "inbox3",
+      "file": "inbox3.svg"
+    },
+    {
+      "name": "lobby",
+      "file": "lobby.svg"
+    },
+    {
+      "name": "room",
+      "file": "room.svg"
+    },
+    {
+      "name": "roomPinned",
+      "file": "roomPinned.svg"
+    },
+    {
+      "name": "pinTop",
+      "file": "pinTop.svg"
+    },
+    {
+      "name": "workbench",
+      "file": "workbench.svg"
+    },
+    {
+      "name": "memory",
+      "file": "memory.svg"
+    },
+    {
+      "name": "search",
+      "file": "search.svg"
+    },
+    {
+      "name": "settings",
+      "file": "settings.svg"
+    },
+    {
+      "name": "sidebar",
+      "file": "sidebar.svg"
+    },
+    {
+      "name": "groupRooms",
+      "file": "groupRooms.svg"
+    },
+    {
+      "name": "groupPrivate",
+      "file": "groupPrivate.svg"
+    },
+    {
+      "name": "groupMembers",
+      "file": "groupMembers.svg"
+    },
+    {
+      "name": "groupArchive",
+      "file": "groupArchive.svg"
+    },
+    {
+      "name": "refresh",
+      "file": "refresh.svg"
+    },
+    {
+      "name": "pinChoice",
+      "file": "pinChoice.svg"
+    },
+    {
+      "name": "key",
+      "file": "key.svg"
+    },
+    {
+      "name": "toDesktop",
+      "file": "toDesktop.svg"
+    },
+    {
+      "name": "folder",
+      "file": "folder.svg"
+    },
+    {
+      "name": "importPack",
+      "file": "importPack.svg"
+    },
+    {
+      "name": "trash",
+      "file": "trash.svg"
+    },
+    {
+      "name": "globe",
+      "file": "globe.svg"
+    },
+    {
+      "name": "beside",
+      "file": "beside.svg"
+    },
+    {
+      "name": "whole",
+      "file": "whole.svg"
+    },
+    {
+      "name": "target",
+      "file": "target.svg"
+    },
+    {
+      "name": "tasks",
+      "file": "tasks.svg"
+    },
+    {
+      "name": "idea",
+      "file": "idea.svg"
+    },
+    {
+      "name": "clock",
+      "file": "clock.svg"
+    },
+    {
+      "name": "pulse",
+      "file": "pulse.svg"
+    },
+    {
+      "name": "more",
+      "file": "more.svg"
+    }
+  ]
+}

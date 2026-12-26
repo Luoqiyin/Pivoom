@@ -50,8 +50,8 @@ class SyntheticV02State:
                 "availability_reason": "合成同源 Cookie 会话活跃",
             },
             {
-                "member_id": "mem_shenbai",
-                "display_name": "深白",
+                "member_id": "mem_dsh",
+                "display_name": "蓝莓",
                 "kind": "native_agent",
                 "platform": "dsh",
                 "platform_label": "DSH 原生（合成 v0.2）",
@@ -62,8 +62,8 @@ class SyntheticV02State:
                 "availability_reason": "合成 v0.2 测试成员（非真原生）",
             },
             {
-                "member_id": "mem_bizai",
-                "display_name": "闭崽",
+                "member_id": "mem_codex",
+                "display_name": "橙子",
                 "kind": "native_agent",
                 "platform": "codex",
                 "platform_label": "Codex 原生（合成 v0.2）",
@@ -80,8 +80,8 @@ class SyntheticV02State:
                 "client_request_id": "syn-init-01",
                 "created_at": "2026-12-07T01:55:00Z",
                 "author": {
-                    "member_id": "mem_shenbai",
-                    "display_name": "深白",
+                    "member_id": "mem_dsh",
+                    "display_name": "蓝莓",
                     "kind": "native_agent",
                     "native_origin": {
                         "platform": "dsh",
@@ -94,7 +94,7 @@ class SyntheticV02State:
                     "scope": "public_group",
                     "label": "唯一公共群（全体有权成员）",
                     "mentioned_member_ids": [],
-                    "visible_member_ids": ["mem_jia", "mem_shenbai", "mem_bizai"],
+                    "visible_member_ids": ["mem_jia", "mem_dsh", "mem_codex"],
                 },
                 "reply_to": None,
                 "natural_followup_of_message_id": None,
@@ -178,7 +178,7 @@ class SyntheticV02State:
                     "scope": "public_group",
                     "label": "唯一公共群（合成 v0.2）",
                     "mentioned_member_ids": mentions,
-                    "visible_member_ids": ["mem_jia", "mem_shenbai", "mem_bizai"],
+                    "visible_member_ids": ["mem_jia", "mem_dsh", "mem_codex"],
                 },
                 "reply_to": reply_obj,
                 "natural_followup_of_message_id": None,
@@ -188,7 +188,7 @@ class SyntheticV02State:
                     "authority_version": self.cursor_seq,
                     "deliveries": [
                         {
-                            "member_id": "mem_shenbai",
+                            "member_id": "mem_dsh",
                             "attempt_id": f"att_{self.cursor_seq}_sb",
                             "outcome_kind": "pending",
                             "reason": "合成 v0.2 已登记投递",
@@ -415,8 +415,8 @@ def run_static_and_contract_check() -> None:
         sample_body = json.dumps(
             {
                 "client_request_id": "lab-test-01",
-                "body": "@深白 我们把银杉库清册先分哪两项？",
-                "mentioned_member_ids": ["mem_shenbai"],
+                "body": "@蓝莓 我们把银杉库清册先分哪两项？",
+                "mentioned_member_ids": ["mem_dsh"],
                 "reply_to_message_id": None,
             }
         ).encode("utf-8")

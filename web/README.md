@@ -1,5 +1,7 @@
 # AH-02 · 唯一公共群可运行前端原型（隔离目录）
 
+> **历史资料，不是当前桌面界面说明。** 下面的 MockHubTransport、单独打开 `web/index.html` 和首期浏览器原型属于早期阶段；`web/` 后来成为当前桌面应用的页面源，由 `web/src/desktop/` 构建并在 Electron 外壳中运行。现在请看 [docs/README.md](../docs/README.md)、[desktop/README.md](../desktop/README.md) 和 [design/README.md](../design/README.md)。
+
 > **分支**：`feat/ah02-public-group-ui`（起点 `1a459e37e5035042609b91afc898464053a3426b`，保留原有 REF-121 原型文件与 `evidence/` 不动）
 > **数据声明**：当前默认运行 `MockHubTransport`（明显标记的本地模拟样本），**仅用于验证界面、文案、交互与降级状态呈现，不代表真实原生 Agent 接入或产品验收通过**。
 

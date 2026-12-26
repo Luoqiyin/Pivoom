@@ -232,7 +232,7 @@ export function openGroup({ directory, adapter, dataMode, roster, quota = null, 
           author: row.author.display_name, body: row.body,
         }))
         // 明确告诉成员它自己在群里叫什么、群里还有谁、这条是谁发的、有没有点它的名，
-        // 免得把「成员名」误读成发消息的人（B 阶段 DSH 成员曾自称「我不是深白」）
+        // 免得把「成员名」误读成发消息的人（B 阶段 DSH 成员曾自称「我不是蓝莓」）
         const selfName = nameOf(state, member.member_id)   // 生效名（改过就用改的）
         const others = [nameOf(state, operator) + '（人类）',
           ...state.members.filter(record => record.member_id !== member.member_id).map(record => nameOf(state, record.member_id))]

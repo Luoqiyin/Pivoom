@@ -50,6 +50,7 @@ export class LocalDraftStore {
     }
   }
 
+  /** @param {{ text?: string | null, mentionedIds?: string[], replyTo?: string | { message_id: string } | null, pendingClientRequestId?: string | null, explicitSaved?: boolean }} draft */
   save({
     text,
     mentionedIds = [],

@@ -9,7 +9,7 @@ import { liveAdapter } from './native.mjs'
 const name = process.argv[2]
 if (!/^[a-z0-9][a-z0-9-]{0,49}$/.test(name ?? '')) throw Error('Usage: node group/verify-live.mjs <sample-name>')
 const directory = join(fileURLToPath(new URL('../.local/public-group/', import.meta.url)), name)
-const [dsh, codex] = ['mem_shenbai', 'mem_bizai']
+const [dsh, codex] = ['mem_dsh', 'mem_codex']
 const options = { directory, adapter: liveAdapter(join(directory, 'native'), {
   holdRequest: ({ memberId, prompt }) => memberId === codex && prompt.includes('U-17'),
 }) }
@@ -58,7 +58,7 @@ try {
   }
   const ready = (await request()).body
   assert.equal(ready.available_native_count, 2)
-  const firstText = '@深白 @闭崽 合成盘点：银杉库 14 件，河湾库 9 件。深白先说合计，闭崽再顺着深白的算法给一个核验建议。各用一句。'
+  const firstText = '@蓝莓 @橙子 合成盘点：银杉库 14 件，河湾库 9 件。蓝莓先说合计，橙子再顺着蓝莓的算法给一个核验建议。各用一句。'
   const first = await send('f1-first', firstText, [dsh, codex])
   const latest = (await request('/messages')).body.messages
   const dshReply = latest.find(message => message.message_id === first.receipt.deliveries.find(row => row.member_id === dsh).reply_message_id)
@@ -76,12 +76,12 @@ try {
   const budgetGuard = (await request('/lab/background', { source_message_id: first.message_id })).body
   assert.equal(budgetGuard.reason, 'unattended_budget_zero')
   assert.equal((await request('/controls', { unattended_proactive_enabled: false }, 'PATCH')).body.unattended_proactive_enabled, false)
-  const silence = await send('f2-silence', '@深白 只请你先确认银杉库是 14 件；闭崽如果已有足够依据、没有补充，可以自行选择保持安静。', [dsh], dshReply.message_id)
+  const silence = await send('f2-silence', '@蓝莓 只请你先确认银杉库是 14 件；橙子如果已有足够依据、没有补充，可以自行选择保持安静。', [dsh], dshReply.message_id)
   const unknown = await send('f2-unknown', '合成观察编号 U-17。请两位用一句话确认上文两库总数。', [codex])
   assert.equal(outcomes(unknown)[codex], 'unknown_outcome')
   await request('/lab/suspend', { member_id: codex })
   assert.equal((await request()).body.available_native_count, 1)
-  const single = await send('f3-one', '@深白 合成材料中的河湾库件数再说一遍即可。', [dsh])
+  const single = await send('f3-one', '@蓝莓 合成材料中的河湾库件数再说一遍即可。', [dsh])
   assert.equal(outcomes(single)[dsh], 'replied')
   await request('/lab/suspend', { member_id: dsh })
   assert.equal((await request()).body.available_native_count, 0)

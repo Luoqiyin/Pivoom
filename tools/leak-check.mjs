@@ -44,11 +44,23 @@ export const GENERIC_RULES = [
   { id: 'session-id', re: /\bsession-[0-9a-f]{8,}\b/gi },
   { id: 'uuid', re: /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi },
   // allow：只放行公开、非个人的固定地址（整串匹配，不分大小写）。
-  // noreply@anthropic.com 是提交说明里 AI 协作署名用的公开不收信地址（老大 12-10 定）。
+  // noreply@anthropic.com 是提交说明里 AI 协作署名用的公开不收信地址（12-10 定）。
   { id: 'email', re: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, allow: ['noreply@anthropic.com'] },
   { id: 'api-key-sk', re: /\bsk-[A-Za-z0-9_-]{16,}\b/g },
   { id: 'bearer-token', re: /\bBearer\s+[A-Za-z0-9._~+/=-]{20,}/gi },
 ];
+
+/**
+ * 命中是否在白名单里：整串相同（不分大小写），且前后紧邻的字符都不是 @。
+ * 防止用白名单地址拼出别的邮箱，比如在后面接一段「@某域名」，或者在前面加「某名字@」。
+ */
+function isAllowed(rule, line, m) {
+  if (!rule.allow) return false;
+  const allow = rule.allow.map((a) => a.toLowerCase());
+  if (!allow.includes(m[0].toLowerCase())) return false;
+  const before = line[m.index - 1], after = line[m.index + m[0].length];
+  return before !== '@' && after !== '@';
+}
 
 /** 读私有规则；返回 {patterns, missing}。片段本身永不打印。 */
 export function loadPrivatePatterns(path = PRIVATE_PATTERNS) {
@@ -68,9 +80,7 @@ export function scanText(text, { privatePatterns = [] } = {}) {
     const line = lines[i];
     for (const rule of GENERIC_RULES) {
       rule.re.lastIndex = 0;
-      const found = line.match(rule.re) || [];
-      const allow = rule.allow || [];
-      if (found.some((m) => !allow.includes(m.toLowerCase()))) hits.push({ rule: rule.id, line: i + 1 });
+      if ([...line.matchAll(rule.re)].some((m) => !isAllowed(rule, line, m))) hits.push({ rule: rule.id, line: i + 1 });
     }
     for (const frag of privatePatterns) {
       if (line.toLowerCase().includes(frag.toLowerCase())) {

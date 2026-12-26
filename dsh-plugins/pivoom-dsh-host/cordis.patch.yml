@@ -1,0 +1,4 @@
+- insert:
+    - id: pivoom-dsh-host
+      name: 'pivoom-dsh-host'
+      config: {}

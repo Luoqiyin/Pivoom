@@ -1,0 +1,14 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "lib": ["ES2023"],
+    "types": ["node"],
+    "typeRoots": ["./node_modules/@types"],
+    "allowJs": true,
+    "checkJs": false
+  },
+  "include": ["**/*.mts", "**/*.cts", "**/*.ts", "preload.cjs", "permission-preload.cjs", "connect-preload.cjs"],
+  "exclude": ["node_modules", "out", "dist", "approval/**", "connect/**"]
+}

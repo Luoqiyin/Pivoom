@@ -12,8 +12,8 @@ import { nativeMembers, rosterFor } from './state.mjs'
 
 test('roster defaults to the original pair and can name Claude for a new sample', () => {
   assert.deepEqual(rosterFor().map(member => member.member_id), nativeMembers.map(member => member.member_id))
-  assert.deepEqual(rosterFor('mem_shenbai, mem_claude').map(member => member.platform), ['dsh', 'claude'])
-  assert.throws(() => rosterFor('mem_shenbai,mem_unknown'), /Unknown group member/)
+  assert.deepEqual(rosterFor('mem_dsh, mem_claude').map(member => member.platform), ['dsh', 'claude'])
+  assert.throws(() => rosterFor('mem_dsh,mem_unknown'), /Unknown group member/)
   assert.throws(() => rosterFor(','), /Unknown group member/)
 })
 
@@ -24,10 +24,10 @@ test('a group created with Claude routes audience and mentions to its own roster
     const session = sessionRef ?? 'session-' + memberId
     turns.push({ memberId, purpose, prompt })
     return { session, received: true, terminal: true, evidence: { event: 'injected_test' },
-      text: purpose === 'probe' ? 'READY' : memberId === 'mem_claude' ? 'Claude 接话' : '深白接话' }
+      text: purpose === 'probe' ? 'READY' : memberId === 'mem_claude' ? 'Claude 接话' : '蓝莓接话' }
   }
   const options = { directory, token: 'claude-roster-key', adapter, dataMode: 'injected_test',
-    roster: rosterFor('mem_shenbai,mem_claude') }
+    roster: rosterFor('mem_dsh,mem_claude') }
   let host = await openGroupHost(options)
   t.after(async () => {
     await host.close()
@@ -42,34 +42,34 @@ test('a group created with Claude routes audience and mentions to its own roster
     return { status: response.status, data: await response.json() }
   }
   const natives = (await call()).data.members.filter(member => member.kind === 'native_agent')
-  assert.deepEqual(natives.map(member => member.member_id), ['mem_shenbai', 'mem_claude'])
+  assert.deepEqual(natives.map(member => member.member_id), ['mem_dsh', 'mem_claude'])
   assert.equal(natives[1].native_binding.platform, 'claude')
   for (const member of natives) assert.equal((await call('/lab/probe', { member_id: member.member_id })).status, 200)
   assert.equal((await call()).data.available_native_count, 2)
 
   assert.equal((await call('/messages', { client_request_id: 'not-member', body: '点名不在群里的成员',
-    mentioned_member_ids: ['mem_bizai'] })).status, 400)
+    mentioned_member_ids: ['mem_codex'] })).status, 400)
   const sent = await call('/messages', { client_request_id: 'claude-1', body: '请 Claude 先说', mentioned_member_ids: ['mem_claude'] })
   assert.equal(sent.status, 201)
-  assert.deepEqual(sent.data.message.audience.visible_member_ids, ['mem_jia', 'mem_shenbai', 'mem_claude'])
+  assert.deepEqual(sent.data.message.audience.visible_member_ids, ['mem_jia', 'mem_dsh', 'mem_claude'])
 
   for (let i = 0; i < 50 && turns.filter(turn => turn.purpose === 'chat').length < 2; i++) await new Promise(r => setTimeout(r, 20))
-  assert.deepEqual(turns.filter(turn => turn.purpose === 'chat').map(turn => turn.memberId), ['mem_claude', 'mem_shenbai'])
+  assert.deepEqual(turns.filter(turn => turn.purpose === 'chat').map(turn => turn.memberId), ['mem_claude', 'mem_dsh'])
 
   // 每个成员都被明确告知自己在群里的名字和是否被点名，不会把成员名误读成发消息的人
   const chats = turns.filter(turn => turn.purpose === 'chat')
   const input = prompt => JSON.parse(prompt.slice(prompt.indexOf('\n') + 1))
-  assert.match(chats[0].prompt, /^你是本机公共群里的成员「Claude」，群里其他人是：甲（人类）、深白。/)
+  assert.match(chats[0].prompt, /^你是本机公共群里的成员「Claude」，群里其他人是：甲（人类）、蓝莓。/)
   assert.deepEqual(input(chats[0].prompt), { your_name_in_group: 'Claude', from: '甲', message: '请 Claude 先说',
     mentioned_members: ['Claude'], mentions_you: true, visible_earlier_messages: [] })
-  assert.match(chats[1].prompt, /^你是本机公共群里的成员「深白」/)
+  assert.match(chats[1].prompt, /^你是本机公共群里的成员「蓝莓」/)
   assert.equal(input(chats[1].prompt).mentions_you, false)
 
   // 已有样本沿用自己的成员，重开时给出别的名册也不换人
   await host.close()
   host = await openGroupHost({ ...options, roster: rosterFor() })
   const reopened = (await call()).data.members.filter(member => member.kind === 'native_agent').map(member => member.member_id)
-  assert.deepEqual(reopened, ['mem_shenbai', 'mem_claude'])
+  assert.deepEqual(reopened, ['mem_dsh', 'mem_claude'])
 })
 
 function claudeHome(t) {

@@ -137,7 +137,10 @@ export function planInlineNotices({
       tone: 'demo',
       compact: true,
       title: '本地演示模式',
-      desc: '当前为模拟数据，不连接真实成员；可在抽屉底部「工程详情」切换。',
+      // 桌面应用的普通模式里没有模式切换（只在开发模式出现），就不提「去哪切换」。
+      desc: (typeof window !== 'undefined' && window.desktop && window.desktop.devMode !== true)
+        ? '当前为模拟数据，不连接真实成员。'
+        : '当前为模拟数据，不连接真实成员；可在抽屉底部「工程详情」切换。',
       secondaryTag: '',
       action: null,
     };

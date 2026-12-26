@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title data-t="chat.page.title"></title>
+  <link rel="icon" type="image/svg+xml" href="./assets/app-icon.svg" />
+  <link rel="stylesheet" href="./styles/tokens.css" />
+  <link rel="stylesheet" href="./styles/app.css" />
+  <link rel="stylesheet" href="./styles/desktop.css" />
+</head>
+<body>
+  <!-- 桌面应用的界面，走本机核心的 v2 接口；浏览器版仍是 index.html -->
+  <div class="desk" id="desk">
+    <nav class="desk-nav is-away" id="nav-column" data-t-label="chat.page.nav">
+      <div class="desk-nav__inner" id="nav-inner">
+      <div class="desk-brand">
+            <div class="space-mark is-opening" aria-hidden="true">
+              <!-- 内联图标：门扇（.door-leaf）单独做启动推门、悬停微张、连接中呼吸动画；源文件 assets/app-icon.svg -->
+              <svg class="space-mark__icon" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+              <defs>
+              <linearGradient id="bg_p2" x1="16" y1="12" x2="240" y2="244" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#163566"/>
+              <stop offset="100%" stop-color="#0C1A36"/>
+              </linearGradient>
+              <radialGradient id="tg_p2" cx="48" cy="40" r="170" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.18"/>
+              <stop offset="100%" stop-color="#0C1A36" stop-opacity="0"/>
+              </radialGradient>
+              <radialGradient id="gw_p2" cx="136" cy="134" r="96" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#FFB347" stop-opacity="0.20"/>
+              <stop offset="100%" stop-color="#0C1A36" stop-opacity="0"/>
+              </radialGradient>
+              <linearGradient id="fr_p2" x1="300" y1="120" x2="465" y2="470" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#FFFFFF"/>
+              <stop offset="100%" stop-color="#E2E8F0"/>
+              </linearGradient>
+              <linearGradient id="dr_p2" x1="461" y1="170" x2="599" y2="450" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#FFBE55"/>
+              <stop offset="100%" stop-color="#F97316"/>
+              </linearGradient>
+              </defs>
+              <rect width="256" height="256" rx="58" fill="url(#bg_p2)"/>
+              <rect width="256" height="256" rx="58" fill="url(#tg_p2)"/>
+              <rect width="256" height="256" rx="58" fill="url(#gw_p2)"/>
+              <rect x="1.5" y="1.5" width="253" height="253" rx="56.5" fill="none" stroke="rgba(125,211,252,0.26)" stroke-width="3"/>
+              <g transform="scale(0.523517382413088) translate(-199 -46)">
+              <path d="M300 176 C300 126 320 104 352 116 L458 160 Q469 165 469 178 L469 196 L390 228 Q377 234 377 248 L377 404 Q377 418 391 417 L449 411 Q462 410 462 422 Q462 430 452 434 L352 476 C322 489 300 470 300 426 Z" fill="url(#fr_p2)"/>
+              <path class="door-leaf" d="M461 210 Q461 201 471 197 L572 158 C587 153 599 163 599 180 L599 432 C599 450 586 462 568 455 L472 416 Q461 411 461 401 Z" fill="url(#dr_p2)"/>
+              </g>
+              </svg>
+            </div>
+            <strong data-t="chat.page.title"></strong>
+      </div>
+      <div class="desk-nav__scroll"><div class="desk-pick hidden" id="pick"></div><div id="nav"></div></div>
+      <div class="desk-nav__foot">
+        <div id="nav-foot"></div>
+        <p class="desk-core" id="core-status" role="status"><span class="desk-light"></span><span class="desk-core__text" id="core-text"></span></p>
+      </div>
+      </div>
+    </nav>
+    <main class="chat-stage" id="stage">
+      <header class="topbar">
+        <button type="button" class="btn-secondary desk-menu" id="menu" data-t="chat.page.menu"></button>
+        <button type="button" class="btn-secondary desk-back hidden" id="back-inbox"></button>
+        <div class="desk-heading" id="heading">
+          <h1 class="topbar__title" id="space-title" data-t="chat.page.lobby"></h1>
+          <p class="topbar__subtitle" id="space-subtitle"></p>
+        </div>
+        <button type="button" class="desk-icon desk-origin hidden" id="space-origin" data-key="space-origin"></button>
+      </header>
+      <div class="inline-notices" id="notices" aria-live="polite"></div>
+      <section class="desk-view hidden" id="view"></section>
+      <div class="desk-talk" id="talk">
+        <section class="message-stream" id="stream" data-t-label="chat.page.stream" tabindex="0"><div class="desk-rows" id="rows"></div></section>
+        <footer class="composer-wrap" id="composer-wrap">
+          <div class="desk-column" id="composer">
+          <button type="button" class="desk-jump hidden" id="jump"></button>
+          <ul class="desk-picker hidden" id="picker" role="listbox" data-t-label="chat.page.pick_member"></ul>
+          <div class="desk-quote hidden" id="quote"></div>
+          <div class="composer-box">
+            <div class="desk-atts hidden" id="attachments"></div>
+            <textarea id="input" class="composer-input" rows="2" maxlength="4000" data-t-label="chat.page.input" role="combobox" aria-autocomplete="list" aria-controls="picker" aria-expanded="false"></textarea>
+            <div class="composer-footer">
+              <button type="button" class="desk-composer-icon" id="btn-plus" data-t-title="chat.page.more_input" data-t-label="chat.page.more_input" aria-haspopup="menu">+</button>
+              <button type="button" class="desk-private-toggle hidden" id="btn-private" aria-pressed="false" data-t-title="chat.page.private_hint"><svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M5 7V5a3 3 0 1 1 6 0v2h1a1.5 1.5 0 0 1 1.5 1.5v4A1.5 1.5 0 0 1 12 14H4a1.5 1.5 0 0 1-1.5-1.5v-4A1.5 1.5 0 0 1 4 7h1Zm1.3 0h3.4V5a1.7 1.7 0 1 0-3.4 0v2Z" fill="currentColor"/></svg><span data-t="chat.page.private"></span></button>
+              <span class="draft-indicator" id="hint" role="status"></span>
+              <div class="desk-composer-acts">
+                <span class="desk-voice hidden" id="voice-bar" role="status"></span>
+                <button type="button" class="desk-composer-icon hidden" id="btn-voice" data-t-title="chat.page.voice" data-t-label="chat.page.voice"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M8 1.5a2.5 2.5 0 0 0-2.5 2.5v3.5a2.5 2.5 0 0 0 5 0V4A2.5 2.5 0 0 0 8 1.5Zm-4.2 5.4a.65.65 0 0 1 1.3 0 2.9 2.9 0 0 0 5.8 0 .65.65 0 1 1 1.3 0A4.2 4.2 0 0 1 8.65 11v1.85h1.95a.65.65 0 1 1 0 1.3H5.4a.65.65 0 1 1 0-1.3h1.95V11A4.2 4.2 0 0 1 3.8 6.9Z" fill="currentColor"/></svg></button>
+                <button type="button" class="btn-primary" id="btn-send" data-t="chat.page.send"></button>
+              </div>
+            </div>
+          </div>
+          </div>
+        </footer>
+      </div>
+    </main>
+    <div class="desk-shade hidden" id="shade"></div>
+    <!-- One button for opening and closing, always in the same place, above the panel -->
+    <button type="button" class="desk-toggle" id="panel-toggle" data-key="panel" aria-controls="panel"><span class="desk-side desk-side--right"></span></button>
+    <aside class="desk-panel hidden" id="panel" aria-labelledby="panel-title">
+      <header class="desk-panel__head"><h2 id="panel-title"></h2></header>
+      <div class="desk-panel__body" id="panel-body"></div>
+    </aside>
+  </div>
+  <div class="desk-veil hidden" id="veil"></div>
+  <section class="desk-dialog set-center hidden" id="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title">
+    <header class="set-head">
+      <button type="button" class="set-back" id="dialog-close" data-t="chat.page.back"></button>
+      <h2 id="dialog-title" data-t="chat.page.settings"></h2>
+      <label class="set-search"><span class="set-search__icon" id="set-search-icon" aria-hidden="true"></span><input type="search" id="set-search" data-t-hint="chat.page.search_settings" data-t-label="chat.page.search_label" autocomplete="off" /><kbd>Ctrl+K</kbd></label>
+      <button type="button" class="set-pill" id="set-changed" aria-pressed="false"><span data-t="chat.page.changed_only"></span><span class="set-pill__count"></span></button>
+      <p class="desk-note set-head__note" id="dialog-note" aria-live="polite"></p>
+    </header>
+    <div class="desk-dialog__body set-body" id="dialog-body"></div>
+  </section>
+  <div class="desk-toast hidden" id="toast" role="alert"></div>
+  <script type="module" src="./dist/desktop.js"></script>
+</body>
+</html>

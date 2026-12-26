@@ -87,7 +87,7 @@ try {
   const streamContains = text => js("document.querySelector('#message-stream')?.textContent.includes(" + JSON.stringify(text) + ")")
   const enter = body => js("(()=>{const e=document.querySelector('#composer-input');e.value=" + JSON.stringify(body) +
     ";e.dispatchEvent(new Event('input',{bubbles:true}))})()")
-  const [dsh, codex] = ['mem_shenbai', 'mem_bizai']
+  const [dsh, codex] = ['mem_dsh', 'mem_codex']
   await cdp('Network.enable')
   await cdp('Page.navigate', { url: host.url + '/lab/open?key=' + host.token })
   await until('UI initialization', () => js(readyDom))
@@ -99,7 +99,7 @@ try {
     assert.equal(probe.received && probe.terminal, true)
   }
   await until('SSE availability enables send', () => js("!document.querySelector('#inline-notices').textContent.includes('当前 0 名')"))
-  const body = '隔离浏览器联调：请深白先报银杉库 14 件加河湾库 9 件的合计，闭崽接一句给出核对办法。'
+  const body = '隔离浏览器联调：请蓝莓先报银杉库 14 件加河湾库 9 件的合计，橙子接一句给出核对办法。'
   await enter(body)
   assert.equal(await js("!document.querySelector('#btn-send').disabled"), true)
   await click('#btn-send')

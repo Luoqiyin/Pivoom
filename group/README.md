@@ -1,5 +1,7 @@
 # AH-01 公共群隔离联调
 
+> **历史资料，不是当前运行说明。** `group/` 是首期公共群原型的后端与取证环境，不是桌面应用的启动器；其中的样本命令、端口和默认成员不应当作现在安装枢间的方法。当前入口见 [docs/README.md](../docs/README.md)，现行后端见 [core/README.md](../core/README.md)。
+
 2026-12-07 北京时间。联调协议见 [共同接口 v0.2](../ah01/CONTRACT.md)，本轮工程取证构建为 `f4997b9bf3d43b9cb9d89e96ca7ae9adf9aff339`。旧单 Agent E1–E3 构建仍可在原工程目录复验。
 
 ## 同源入口
@@ -8,7 +10,7 @@
 node --disable-warning=ExperimentalWarning group/serve.mjs <隔离样本名> <端口> '<同源 UI 目录>'
 ```
 
-服务只监听本机环回地址，启动时输出此实例的浏览器入口。脚本用同一实例的 Bearer，浏览器由入口换取同源 Cookie。 `POST /lab/probe` 接受 `{"member_id":"mem_shenbai"}` 或 `{"member_id":"mem_bizai"}`，使用该样本的现有运行绑定取一次原生收件和结果。 `/lab/suspend` 模拟在中枢侧停用一条具名入口，`/lab/hide` 用于当前查看权限变化，`/lab/background` 走同一后台派发入口的权限和预算判定。这些操作用于具名隔离用例。
+服务只监听本机环回地址，启动时输出此实例的浏览器入口。脚本用同一实例的 Bearer，浏览器由入口换取同源 Cookie。 `POST /lab/probe` 接受 `{"member_id":"mem_dsh"}` 或 `{"member_id":"mem_codex"}`，使用该样本的现有运行绑定取一次原生收件和结果。 `/lab/suspend` 模拟在中枢侧停用一条具名入口，`/lab/hide` 用于当前查看权限变化，`/lab/background` 走同一后台派发入口的权限和预算判定。这些操作用于具名隔离用例。
 
 群快照的 `cursor` 随当前可见投影变化。普通 SSE 帧 `group.changed` 包含 `group`、`upsert_messages`、`remove_message_ids` 和 `cursor`。`group` 是去掉 `messages` 和 `cursor` 的群快照。 `snapshot.reset.snapshot` 携完整快照。在本机主机重启、旧游标被淘汰或新查看者进入时可以重取。回执下钻的返回形状为 `{message: {..., receipt: {deliveries: [...]}}}`，其中各交付的 `native_evidence` 和 `native_binding` 追到实际来源。
 
@@ -44,12 +46,12 @@ node group/verify-evidence.mjs .local/public-group/f1-f3-02
 
 ## 可选的 Claude 成员
 
-新样本可以按名册建群，第四个参数给成员标识，逗号分隔。可用的有 `mem_shenbai`（DSH）、`mem_bizai`（Codex）、`mem_claude`（Claude Code）。不给时沿用深白和闭崽。名册只在新建样本时生效，已有样本沿用自己文档里的成员，不会换人。
+新样本可以按名册建群，第四个参数给成员标识，逗号分隔。可用的有 `mem_dsh`（DSH）、`mem_codex`（Codex）、`mem_claude`（Claude Code）。不给时沿用DeepSeek Harness和Codex。名册只在新建样本时生效，已有样本沿用自己文档里的成员，不会换人。
 
 ```powershell
 $env:HUB_CLAUDE_BIN = '<Claude Code 命令行可执行文件>'
-node --disable-warning=ExperimentalWarning group/serve.mjs <新隔离样本名> 0 web mem_shenbai,mem_claude
-node --disable-warning=ExperimentalWarning group/probe.mjs <新隔离样本名> mem_shenbai,mem_claude
+node --disable-warning=ExperimentalWarning group/serve.mjs <新隔离样本名> 0 web mem_dsh,mem_claude
+node --disable-warning=ExperimentalWarning group/probe.mjs <新隔离样本名> mem_dsh,mem_claude
 ```
 
 Claude 成员使用本机已登录的 Claude Code，在样本的 `native/claude-session` 目录下按默认配置建会话，所以会话保存在 Claude Code 默认的项目记录里，便于在 Claude 桌面应用查看；能否在桌面应用列表中看到，以实测为准。这也意味着它沿用本机的 Claude 登录和默认记录目录，与使用者自己的 Claude Code 记录放在一起，不是隔离环境。运行时不加载任何设置来源（用户、项目、本地设置及其中的钩子都不读），也不加载 MCP、CLAUDE.md、自动记忆和内置技能，内置工具全部关闭，权限提示一律拒绝；初始化时报告了任何工具或 MCP 服务，或回复中出现工具调用，该回合都不算完成。收件以该会话转录里命中的那条用户行为证：会话号、提示逐字一致，且该行工作目录就是样本的 `native/claude-session`；转录被压缩变短时改为在全文中查找。缺 `HUB_CLAUDE_BIN` 时在建目录和启动进程之前报错。

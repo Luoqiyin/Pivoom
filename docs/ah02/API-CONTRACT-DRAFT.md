@@ -1,5 +1,7 @@
 # AH-02 · 唯一公共群前端最小接口契约草案（供 Codex / Work 对齐）
 
+> **历史资料，不是当前 API。** 下文为首期公共群前端的早期草案和合成示例，现核心使用受信任父进程协议及 `/api/v2`，字段与授权已变化；当前说明见 [docs/README.md](../README.md) 和 [core/README.md](../../core/README.md)。
+
 > **状态**：接口需求草案 v0.1（由 Gemini 依 `N03/N04/N06/N08/N19/N20` 及 `14 §二` 提出，待工程 Codex 结合 AH-01 实际后端架构评审与定稿，经 Work 协调跨组同步）
 > **原则**：只约定前端需要消费的**最小产品事实、状态分层与操作语义**，不限制 Codex 的底层语言、数据库表结构、传输协议实现（HTTP+SSE / WebSocket / 本地 IPC 桥均可）。前端 `web/src/transport.js` 已通过 `HubTransport` 抽象接口解耦，后端就绪后仅需对接 `HttpHubTransport`。
 
@@ -26,8 +28,8 @@
 
 ```json
 {
-  "member_id": "mem_shenbai",
-  "display_name": "深白",
+  "member_id": "mem_dsh",
+  "display_name": "DeepSeek Harness",
   "kind": "native_agent",
   "role_label": "辅助研发与持续运营",
   "native_binding": {
@@ -85,16 +87,16 @@
   "audience": {
     "scope": "public_group",
     "label": "唯一公共群（全体有权成员）",
-    "mentioned_member_ids": ["mem_shenbai"],
-    "visible_member_ids": ["mem_jia", "mem_shenbai", "mem_bizai"]
+    "mentioned_member_ids": ["mem_dsh"],
+    "visible_member_ids": ["mem_jia", "mem_dsh", "mem_codex"]
   },
   "reply_to": {
     "message_id": "msg_1000",
-    "author_name": "闭崽",
+    "author_name": "Codex",
     "excerpt": "先把单 Agent 本地任务闭环跑通..."
   },
   "natural_followup_of_message_id": null,
-  "body": "@深白 顺便帮我看一下这两条边界测试用例。",
+  "body": "@DeepSeek Harness 顺便帮我看一下这两条边界测试用例。",
   "visibility_state": "visible",
   "receipt": {
     "host_status": "accepted",
@@ -102,7 +104,7 @@
     "authority_version": 12,
     "deliveries": [
       {
-        "member_id": "mem_shenbai",
+        "member_id": "mem_dsh",
         "attempt_id": "att_1001_sb",
         "delivery_state": "replied",
         "outcome_kind": "replied",
@@ -111,12 +113,12 @@
         "observed_at": "2026-12-07T00:36:14+08:00"
       },
       {
-        "member_id": "mem_bizai",
+        "member_id": "mem_codex",
         "attempt_id": "att_1001_bz",
         "delivery_state": "delivered",
         "outcome_kind": "legitimate_silence",
         "reply_message_id": null,
-        "reason": "本轮已被点名给深白，闭崽确认已阅后保持安静",
+        "reason": "本轮已被点名给DeepSeek Harness，Codex确认已阅后保持安静",
         "observed_at": "2026-12-07T00:36:15+08:00"
       }
     ]

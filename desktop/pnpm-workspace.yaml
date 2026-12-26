@@ -1,0 +1,5 @@
+allowBuilds:
+  electron: true
+  electron-winstaller: false
+  # Its program comes as a package of its own; the script would only save a little start-up time.
+  esbuild: false

@@ -7,8 +7,8 @@ import { openGroupHost } from './host.mjs'
 const prefix = '/api/v1/public-group'
 const parent = resolve(tmpdir())
 const directory = mkdtempSync(join(parent, 'agent-hub-ah03-'))
-const member = 'mem_shenbai'
-const other = 'mem_bizai'
+const member = 'mem_dsh'
+const other = 'mem_codex'
 const results = []
 const calls = []
 // H-09 中间态用：挂住一次派发，让投递停在初始 pending，读完再放行终态。

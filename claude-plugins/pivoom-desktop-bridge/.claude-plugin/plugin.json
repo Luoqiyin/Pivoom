@@ -1,0 +1,6 @@
+{
+  "name": "pivoom-desktop-bridge",
+  "version": "0.1.9",
+  "description": "Lets Pivoom deliver a member's text into a Claude desktop conversation you allowed, and read the reply. Does nothing while Pivoom's Claude desktop link is off.",
+  "author": { "name": "Pivoom" }
+}

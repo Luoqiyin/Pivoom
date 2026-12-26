@@ -33,13 +33,13 @@ async function setup(t, { script, quota = allowed, enabled = true, idle = { firs
     const text = await script(memberId, purpose, prompt, index)
     return { session, received: true, terminal: true, text: text ?? 'SILENCE: 这个话题我没有要补充的', evidence: { event: 'injected_test' } }
   }
-  const group = openGroup({ directory, adapter, dataMode: 'injected_test', roster: rosterFor('mem_shenbai,mem_claude'),
+  const group = openGroup({ directory, adapter, dataMode: 'injected_test', roster: rosterFor('mem_dsh,mem_claude'),
     quota, idle })
   t.after(async () => {
     await group.close()
     rmSync(directory, { recursive: true, force: true })
   })
-  await group.probe('mem_shenbai')
+  await group.probe('mem_dsh')
   await group.probe('mem_claude')
   if (enabled) group.controls(true)
   let requests = 0
@@ -58,9 +58,9 @@ test('with unattended chat on, members keep talking with no turn cap until they 
   await wait(50)
   const spoken = messages().filter(message => message.author.kind === 'native_agent').map(message => message.body)
   assert.deepEqual(spoken, ['第 1 句', '第 2 句', '第 3 句', '第 4 句', '第 5 句', '第 6 句', '第 7 句'])
-  // 每一句之后都轮到另一位：深白、Claude 交替，而不是同一人连说
+  // 每一句之后都轮到另一位：蓝莓、Claude 交替，而不是同一人连说
   assert.deepEqual(turns.slice(0, 7).map(turn => turn.memberId),
-    ['mem_shenbai', 'mem_claude', 'mem_shenbai', 'mem_claude', 'mem_shenbai', 'mem_claude', 'mem_shenbai'])
+    ['mem_dsh', 'mem_claude', 'mem_dsh', 'mem_claude', 'mem_dsh', 'mem_claude', 'mem_dsh'])
   // 成员之间的回合告诉对方这是自由交流、可以换话题或结束
   assert.match(turns[2].prompt, /成员之间的自由交流/)
   // 没话说就不回，不要宣布收尾（甲 12-08：真人不会说「这个话题聊到这」）
@@ -242,11 +242,11 @@ test('during quiet hours nobody opens a topic, but the human still gets answers 
 })
 
 test('a member repeating its own last line is treated as a technical fault and the chain stops', async t => {
-  const { turns, say } = await setup(t, { script: member => (member === 'mem_shenbai' ? '同一句话' : '好的') })
+  const { turns, say } = await setup(t, { script: member => (member === 'mem_dsh' ? '同一句话' : '好的') })
   say('开始')
   await until(() => turns.length >= 3)
   await wait(120)
-  // 深白答人类「同一句话」、Claude「好的」、深白再说「同一句话」→ 判为重复，停止
+  // 蓝莓答人类「同一句话」、Claude「好的」、蓝莓再说「同一句话」→ 判为重复，停止
   assert.equal(turns.length, 3)
 })
 
@@ -388,7 +388,7 @@ test('订阅已结束的账号被排除出 N 与合计，成员卡上标出「�
   say('大家好')
   await until(() => group.snapshot().members.some(member => member.quota?.accounts_ended === 1))
 
-  const card = group.snapshot().members.find(member => member.member_id === 'mem_shenbai').quota
+  const card = group.snapshot().members.find(member => member.member_id === 'mem_dsh').quota
   assert.equal(card.accounts_detected, 1, 'N 不含订阅已结束的账号')
   assert.equal(card.accounts_in_config, 2, '但要让人知道配置里识别到 2 个')
   assert.equal(card.accounts_ended, 1)
@@ -433,7 +433,7 @@ test('成员卡的窗口标出起点来源：接口给的写「起点来自接�
   const { group, say } = await setup(t, { quota: { readQuota: async () => reading }, script: () => '回复' })
   say('大家好')
   await until(() => group.snapshot().members.some(member => member.quota?.windows?.length === 2))
-  const card = group.snapshot().members.find(member => member.member_id === 'mem_shenbai').quota
+  const card = group.snapshot().members.find(member => member.member_id === 'mem_dsh').quota
   assert.equal(card.windows[0].start_source_label, '起点为推算')
   assert.equal(card.windows[1].start_source_label, '起点来自接口')
 })
@@ -546,17 +546,17 @@ test('改名字立即生效：快照、群聊提示词、点名解析都用新�
   const beforeIds = messages().map(message => message.author.member_id)
   const beforeNames = messages().map(message => message.author.display_name)
   const promptsBefore = turns.map(turn => turn.prompt).join('\n')
-  assert.match(promptsBefore, /深白/, '默认名进提示词')
+  assert.match(promptsBefore, /蓝莓/, '默认名进提示词')
 
-  group.controls({ names: { human: '我', members: { mem_shenbai: '小白' } } })
+  group.controls({ names: { human: '我', members: { mem_dsh: '小白' } } })
   const snapshot = group.snapshot()
-  const shenbai = snapshot.members.find(member => member.member_id === 'mem_shenbai')
-  assert.equal(shenbai.display_name, '小白')
-  assert.equal(shenbai.avatar_char, '小', '头像取新名字第一个字')
+  const dsh = snapshot.members.find(member => member.member_id === 'mem_dsh')
+  assert.equal(dsh.display_name, '小白')
+  assert.equal(dsh.avatar_char, '小', '头像取新名字第一个字')
   const humanCard = snapshot.members.find(member => member.member_id === 'mem_jia')
   assert.equal(humanCard.display_name, '我')
   assert.equal(snapshot.settings.names.human, '我')
-  assert.deepEqual(snapshot.settings.names.members, { mem_shenbai: '小白' }, '只放改过的')
+  assert.deepEqual(snapshot.settings.names.members, { mem_dsh: '小白' }, '只放改过的')
 
   // 历史消息：作者 ID 与当时存下的名字都不变
   assert.deepEqual(messages().map(message => message.author.member_id), beforeIds)
@@ -568,39 +568,39 @@ test('改名字立即生效：快照、群聊提示词、点名解析都用新�
   await until(() => turns.length > seen)
   const newPrompts = turns.slice(seen).map(turn => turn.prompt).join('\n')
   assert.match(newPrompts, /小白/, '改名后提示词用新名字')
-  assert.doesNotMatch(newPrompts, /「深白」/, '旧名字不再出现在称呼里')
+  assert.doesNotMatch(newPrompts, /「蓝莓」/, '旧名字不再出现在称呼里')
 
   // 改动才加 revision
   const rev = group.snapshot().authority_version
-  group.controls({ names: { members: { mem_shenbai: '小白' } } })
+  group.controls({ names: { members: { mem_dsh: '小白' } } })
   assert.equal(group.snapshot().authority_version, rev, '值没变不动 revision')
 })
 
 test('重名被拒（不分大小写，人类与成员之间也算），null 恢复默认名', async t => {
   const { group } = await setup(t, { script: () => '回复' })
-  assert.throws(() => group.controls({ names: { members: { mem_shenbai: 'Claude' } } }), (error) => {
-    assert.equal(error.message, 'duplicate_name'); assert.equal(error.field, 'names.members.mem_shenbai'); return true
+  assert.throws(() => group.controls({ names: { members: { mem_dsh: 'Claude' } } }), (error) => {
+    assert.equal(error.message, 'duplicate_name'); assert.equal(error.field, 'names.members.mem_dsh'); return true
   }, '与 Claude 重名')
   assert.throws(() => group.controls({ names: { human: 'claude' } }), (error) => {
     assert.equal(error.message, 'duplicate_name'); assert.equal(error.field, 'names.human'); return true
   }, '大小写不敏感')
-  assert.throws(() => group.controls({ names: { members: { mem_shenbai: ' 小白 ' , mem_claude: '小白'} } }), (error) => {
+  assert.throws(() => group.controls({ names: { members: { mem_dsh: ' 小白 ' , mem_claude: '小白'} } }), (error) => {
     assert.equal(error.message, 'duplicate_name'); return true
   }, '去掉首尾空格后仍重名')
-  assert.throws(() => group.controls({ names: { members: { mem_shenbai: 'a@b' } } }), (error) => {
-    assert.equal(error.message, 'invalid_name'); assert.equal(error.field, 'names.members.mem_shenbai'); return true
+  assert.throws(() => group.controls({ names: { members: { mem_dsh: 'a@b' } } }), (error) => {
+    assert.equal(error.message, 'invalid_name'); assert.equal(error.field, 'names.members.mem_dsh'); return true
   }, '不能含 @')
-  assert.throws(() => group.controls({ names: { members: { mem_shenbai: '一二三四五六七八九十一二三四五六七八九十一' } } }), (error) => {
+  assert.throws(() => group.controls({ names: { members: { mem_dsh: '一二三四五六七八九十一二三四五六七八九十一' } } }), (error) => {
     assert.equal(error.message, 'invalid_name'); return true
   }, '超过 20 个字')
   assert.throws(() => group.controls({ names: { members: { mem_ghost: '谁' } } }), (error) => {
     assert.equal(error.message, 'invalid_name'); assert.equal(error.field, 'names.members.mem_ghost'); return true
   }, '不存在的成员')
 
-  group.controls({ names: { members: { mem_shenbai: '小白' } } })
-  assert.equal(group.snapshot().members.find(m => m.member_id === 'mem_shenbai').display_name, '小白')
-  group.controls({ names: { members: { mem_shenbai: null } } })
-  assert.equal(group.snapshot().members.find(m => m.member_id === 'mem_shenbai').display_name, '深白',
+  group.controls({ names: { members: { mem_dsh: '小白' } } })
+  assert.equal(group.snapshot().members.find(m => m.member_id === 'mem_dsh').display_name, '小白')
+  group.controls({ names: { members: { mem_dsh: null } } })
+  assert.equal(group.snapshot().members.find(m => m.member_id === 'mem_dsh').display_name, '蓝莓',
     'null 恢复默认名')
   assert.deepEqual(group.snapshot().settings.names.members, {}, '恢复后不留在改名表里')
 })

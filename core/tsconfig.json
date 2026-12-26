@@ -1,0 +1,14 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "lib": ["ES2023"],
+    "types": ["node"],
+    "typeRoots": ["../desktop/node_modules/@types"],
+    "allowJs": true,
+    "checkJs": false
+  },
+  "include": ["**/*.mts", "**/*.cts", "**/*.ts"],
+  "exclude": ["node_modules", "out", "dist"]
+}

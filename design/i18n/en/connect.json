@@ -1,0 +1,13 @@
+{
+  "connect.window": "Add a member · Pivoom",
+  "connect.title": "Add {platform}",
+  "connect.title_back": "Connect {platform} to {member}",
+  "connect.what": "You are adding the platform. The member decides which session to use for what, and can start new ones. To pick one yourself, just say so in the chat.",
+  "connect.own_sessions": "To use a session you started in {platform} yourself, the member asks you first.",
+  "connect.trial": "Sends one short test message, which uses very little quota.",
+  "connect.tier": "Permission starts at Limited: changes, network access and commands ask you every time.",
+  "connect.plugin": "Installs the Pivoom plugin in {platform}, needed for desktop linking. It does nothing until you turn linking on. If {platform} is open, the plugin loads at its next restart; Pivoom never restarts it for you.",
+  "connect.until": "Valid until {date}. You can disconnect at any time.",
+  "connect.no": "Cancel",
+  "connect.yes": "Add"
+}

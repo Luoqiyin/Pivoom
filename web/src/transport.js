@@ -337,7 +337,7 @@ export class PublicGroupHttpTransport {
       headers: { Accept: 'application/json' },
     });
     if (res.status === 404) {
-      const err = new Error('同源公共群服务未就位或当前会话无权访问（HTTP 404）');
+      const err = new Error('本机公共群服务暂未启动或当前会话无权访问（HTTP 404）');
       err.code = 'not_found';
       throw err;
     }
@@ -941,7 +941,7 @@ export class MockHubTransport {
           : '唯一公共群（全体有权成员）';
 
     const deliveries = nativeAgents.map((agent) => {
-      const attId = `att_${messageId.replace('msg_', '')}_${agent.member_id === 'mem_shenbai' ? 'sb' : 'bz'}`;
+      const attId = `att_${messageId.replace('msg_', '')}_${agent.member_id === 'mem_dsh' ? 'sb' : 'bz'}`;
       if (agent.availability !== AVAILABILITY.AVAILABLE) {
         return {
           member_id: agent.member_id,
@@ -1011,15 +1011,15 @@ export class MockHubTransport {
   _scheduleSimulatedResponses(humanMsg, availableAgents, mentionedIds) {
     const wantsUnknownDemo = /超时|未知|卡住|断连/.test(humanMsg.body);
     const hasMention = mentionedIds.length > 0;
-    const shenbaiAvail = availableAgents.find((m) => m.member_id === 'mem_shenbai');
-    const bizaiAvail = availableAgents.find((m) => m.member_id === 'mem_bizai');
+    const dshAvail = availableAgents.find((m) => m.member_id === 'mem_dsh');
+    const codexAvail = availableAgents.find((m) => m.member_id === 'mem_codex');
 
     const primaryAgent =
-      hasMention && mentionedIds.includes('mem_shenbai') && shenbaiAvail
-        ? shenbaiAvail
-        : hasMention && mentionedIds.includes('mem_bizai') && bizaiAvail
-          ? bizaiAvail
-          : bizaiAvail || shenbaiAvail;
+      hasMention && mentionedIds.includes('mem_dsh') && dshAvail
+        ? dshAvail
+        : hasMention && mentionedIds.includes('mem_codex') && codexAvail
+          ? codexAvail
+          : codexAvail || dshAvail;
 
     const secondaryAgent = availableAgents.find((a) => a.member_id !== primaryAgent?.member_id);
 
@@ -1101,8 +1101,8 @@ export class MockHubTransport {
               if (secDelivery) {
                 secDelivery.outcome_kind = OUTCOME_KIND.LEGITIMATE_SILENCE;
                 secDelivery.reason = mentionedOnlyPrimary
-                  ? `本轮已点名 ${primaryAgent.display_name} 且已回复，${secondaryAgent.display_name}确认已阅后合法保持安静`
-                  : `${primaryAgent.display_name}已给出完整回应，${secondaryAgent.display_name}避免重复发言，合法保持安静`;
+                  ? `本轮已点名 ${primaryAgent.display_name} 且已回复，${secondaryAgent.display_name}确认已阅后保持安静`
+                  : `${primaryAgent.display_name}已给出完整回应，${secondaryAgent.display_name}避免重复发言，保持安静`;
                 secDelivery.observed_at = new Date().toISOString();
               }
               this.emit();
@@ -1171,12 +1171,12 @@ export class MockHubTransport {
   _composeReply(agent, humanMsg, prevAgent) {
     const snippet = humanMsg.body.length > 26 ? `${humanMsg.body.slice(0, 26)}…` : humanMsg.body;
     if (prevAgent) {
-      if (agent.member_id === 'mem_shenbai') {
+      if (agent.member_id === 'mem_dsh') {
         return `接一下${prevAgent.display_name}的话（模拟样本）：围绕「${snippet}」，我这边会顺手把相关边界用例和断点记录补齐，保持同一公共群上下文可查。`;
       }
       return `补一句${prevAgent.display_name}的看法（模拟样本）：关于「${snippet}」，工程侧我会按最小接口和原尝试留证先跑通验证，避免过度设计。`;
     }
-    if (agent.member_id === 'mem_shenbai') {
+    if (agent.member_id === 'mem_dsh') {
       return `收到（模拟样本 · DSH 原生）：关于「${snippet}」，我先按当前有权历史核对要点，有需要补测试反例的随时说。`;
     }
     return `收到（模拟样本 · Codex 原生）：关于「${snippet}」，我已按本机公共群上下文接住，具体实现和验证边界可以继续展开聊。`;
@@ -1215,7 +1215,7 @@ export function mapAh01EvidenceToSnapshot(envelope) {
     },
     {
       member_id: 'ah01-isolated-dsh',
-      display_name: '深白（隔离 DSH 实测）',
+      display_name: '蓝莓（隔离 DSH 实测）',
       kind: 'native_agent',
       role_label: `单原生实证成员 · ${dshModel}`,
       avatar_key: 'dsh',
@@ -1237,7 +1237,7 @@ export function mapAh01EvidenceToSnapshot(envelope) {
       kind: 'native_agent',
       role_label: '本机探测候选 · Codex CLI 0.174.0-alpha.17',
       avatar_key: 'codex',
-      avatar_char: '闭',
+      avatar_char: '橙',
       native_binding: {
         platform: 'codex',
         platform_label: 'Codex 原生（未实测）',
@@ -1286,7 +1286,7 @@ export function mapAh01EvidenceToSnapshot(envelope) {
         deliveries: [
           {
             member_id: 'ah01-isolated-dsh',
-            display_name: '深白（隔离 DSH 实测）',
+            display_name: '蓝莓（隔离 DSH 实测）',
             attempt_id: posProduce?.attemptId,
             delivery_state: 'effect_committed',
             outcome_kind: OUTCOME_KIND.EFFECT_COMMITTED,
@@ -1331,7 +1331,7 @@ export function mapAh01EvidenceToSnapshot(envelope) {
         deliveries: [
           {
             member_id: 'ah01-isolated-dsh',
-            display_name: '深白（隔离 DSH 实测）',
+            display_name: '蓝莓（隔离 DSH 实测）',
             attempt_id: negProduce?.attemptId,
             delivery_state: 'effect_blocked',
             outcome_kind: OUTCOME_KIND.EFFECT_BLOCKED,
@@ -1368,7 +1368,7 @@ export function mapAh01EvidenceToSnapshot(envelope) {
     pending_verification: [
       '第二原生 Agent（Codex CLI 0.174.0-alpha.17）真实往返尚未执行，当前为 1/2 单成员实证、双成员 F1 待验',
       '普通公共群的“有据沉默（legitimate_silence）”在 e1-e3.json 中未取证，本模式绝不伪造该信号',
-      '公共群同源 HTTP/SSE 服务（CONTRACT v0.2）就位后，点击顶栏「v0.2 同源接驳」即可通过 Cookie 实时接入',
+      '本机公共群服务就位后，在工程详情点击「本地实时连接」即可实时接入',
       '真实原生回合取消/停止、跨主机/跨账户及非原作者独立验收仍待后续取证',
     ],
   };

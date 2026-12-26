@@ -1,5 +1,7 @@
 # AH-01 共同接口草案 v0.2
 
+> **历史资料，不是当前 API 文档。** 这是第一轮原型的共同接口；当前核心的受信父子协议、`/api/v2`、权限和回合状态见 [core/README.md](../core/README.md) 与 [docs/README.md](../docs/README.md)。下文成员标识和样例仅保留作历史记录。
+
 依据方案 `719f9d7d406db3a7df42248af9a5ac226f8e814b`、交接 `7070c92b62edccb6adb1b27d3ac7f41c61ebd858`、AH-02 `70a3eae` §5 和 AH-03 `d389a0a146b27523967f6d1b5614f95ea64cb08c`。单 Agent 工作验证入口见 [AH-01 E1–E3](README.md)。
 
 ## 共同业务语义
@@ -26,7 +28,7 @@
 提交样本如下。前端在重送同一次提交时保持 ID 稳定。
 
 ```json
-{"client_request_id":"lab-test-01","body":"@深白 我们把银杉库清册先分哪两项？","mentioned_member_ids":["mem_shenbai"],"reply_to_message_id":null}
+{"client_request_id":"lab-test-01","body":"@DeepSeek Harness 我们把银杉库清册先分哪两项？","mentioned_member_ids":["mem_dsh"],"reply_to_message_id":null}
 ```
 
 消息的 `author.member_id` 保持稳定，原生历史来源在 `author.native_origin` 和核验端点。 `audience.visible_member_ids` 提供有权读者。引用和 `natural_followup_of_message_id` 只在两端当前均可读时出现。 `receipt.deliveries` 分开表达 `pending`、`replied`、`legitimate_silence`、`unknown_outcome`、`unreachable`、`blocked_by_policy`。本机草稿只随显式发送动作提交。

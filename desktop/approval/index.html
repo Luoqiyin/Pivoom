@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title data-t="approve.window"></title>
+  <link rel="stylesheet" href="./approval.css" />
+</head>
+<body>
+  <main id="card" hidden>
+    <h1 id="heading"></h1>
+    <p class="count" id="count"></p>
+    <p class="count" id="notice" role="status"></p>
+    <dl>
+      <dt data-t="approve.what"></dt><dd id="title" tabindex="0"></dd>
+      <dt id="command-label" data-t="approve.command"></dt><dd id="command" tabindex="0"></dd>
+      <dt data-t="approve.type"></dt><dd id="tool"></dd>
+      <dt data-t="approve.impact"></dt><dd id="impact" tabindex="0"></dd>
+    </dl>
+    <p class="more" id="more" data-t="approve.more" hidden></p>
+    <p class="note" data-t="approve.note"></p>
+    <label class="say"><span data-t="approve.message"></span><textarea id="words" rows="2" maxlength="2000" data-t-hint="approve.message_example"></textarea></label>
+    <p class="error" id="error" role="alert"></p>
+    <div class="actions">
+      <button type="button" id="deny" data-t="approve.deny"></button>
+      <button type="button" id="allow" data-t="approve.allow_once" disabled></button>
+    </div>
+  </main>
+  <script type="module" src="./dist/approval.js"></script>
+</body>
+</html>

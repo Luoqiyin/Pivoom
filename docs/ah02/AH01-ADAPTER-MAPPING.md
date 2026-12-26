@@ -1,5 +1,7 @@
 # AH-02 × AH-01 契约配接与实证范围对照
 
+> **历史资料，不是当前接口或测试说明。** 本文对照首期浏览器原型与旧 AH-01 适配器；其中的分支、提交、接口与「实证范围」只属于当时阶段。当前架构和运行方式从 [docs/README.md](../README.md) 开始。
+
 > **AH-01 依据**：分支 `ah-01/native-roundtrip`，提交 `3a788193305950479f92c9b41e51b3323f173ded`，契约 `ah01/CONTRACT.md`（Blob `583e26b5769c023571475abb91b653c374d01199`），脱敏实证读数 `ah01/evidence/e1-e3.json`。
 > **AH-02 位置**：分支 `feat/ah02-public-group-ui`，核心适配文件 `web/src/transport.js`。
 
@@ -27,7 +29,7 @@
 1. **双原生同群与自然承接（`F1`）待验**：第二原生（Codex CLI 或其他合格原生 Agent）尚未完成真实往返取证。
 2. **有据沉默（`F2` `legitimate_silence`）未取证**：`e1-e3.json` 为单成员任务样本，不含群聊有据沉默事件；真实模式中不渲染任何模拟沉默标签。
 3. **公共群实时 HTTP/SSE 接口与生产认证待集成**：AH-01 当前为本机 CLI；`web/src/transport.js` 中的 `HttpHubTransport` 已按 `CONTRACT.md` 逻辑字段预置（`requestId / actorId / spaceId / mentions / replyTo / viewerId`），待 Codex 公布服务端接口后直接联调。
-4. **桌面悬浮窗（`REQ-f8m4`）**：是否与首期公共群主界面同期交付仍留甲决定。
+4. **桌面悬浮窗（`REQ-f8m4`）**：是否与首期公共群主界面同期交付仍留用户决定。
 5. **非原作者独立验收**：待真实双成员联通后另行安排。
 
 ---

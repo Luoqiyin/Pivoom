@@ -141,4 +141,18 @@ test('email 规则只放行 AI 协作署名用的公开地址', () => {
   assert.equal(scanText(sig + ' ' + synth.email).length, 1);
   assert.equal(scanText('x' + '@' + 'anthropic.com').length, 1);
   assert.equal(scanText('noreply' + '@' + 'anthropic.com.evil.io').length, 1);
+  // 12-10 评审指出：后面再接一段 @ 域名、前面加「名字@」都不能放行
+  assert.equal(scanText('noreply' + '@' + 'anthropic.com' + '@' + 'evil.com').length, 1);
+  assert.equal(scanText('zhang' + '@' + 'noreply' + '@' + 'anthropic.com').length, 1);
+});
+
+test('email 白名单本身大小写不敏感', () => {
+  const rule = GENERIC_RULES.find((r) => r.id === 'email');
+  const saved = rule.allow;
+  rule.allow = ['Noreply' + '@' + 'Anthropic.com'];
+  try {
+    assert.deepEqual(scanText('noreply' + '@' + 'anthropic.com'), []);
+  } finally {
+    rule.allow = saved;
+  }
 });

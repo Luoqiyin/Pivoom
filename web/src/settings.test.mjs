@@ -11,15 +11,15 @@ import {
 
 const sampleMembers = [
   { member_id: 'mem_jia', display_name: '甲', kind: 'human' },
-  { member_id: 'mem_shenbai', display_name: '深白', kind: 'native_agent' },
-  { member_id: 'mem_bizai', display_name: 'Codex', kind: 'native_agent' },
+  { member_id: 'mem_dsh', display_name: '蓝莓', kind: 'native_agent' },
+  { member_id: 'mem_codex', display_name: 'Codex', kind: 'native_agent' },
 ];
 
 test('normalizeSettings fills defaults and keeps custom overrides', () => {
   const s = normalizeSettings(
     {
       autonomy: { hard_cap_percent: 85, budget_mode: 'cap_only' },
-      names: { human: '阿明', members: { mem_shenbai: '小白' } },
+      names: { human: '阿明', members: { mem_dsh: '小白' } },
     },
     sampleMembers,
   );
@@ -31,7 +31,7 @@ test('normalizeSettings fills defaults and keeps custom overrides', () => {
   assert.equal(s.autonomy.idle_max_minutes, 240);
   assert.deepEqual(s.autonomy_defaults, AUTONOMY_DEFAULTS);
   assert.equal(s.names.human, '阿明');
-  assert.deepEqual(s.names.members, { mem_shenbai: '小白' });
+  assert.deepEqual(s.names.members, { mem_dsh: '小白' });
 });
 
 test('validateAutonomyField enforces integer bounds and idle_first <= idle_max', () => {
@@ -74,27 +74,27 @@ test('validateAutonomyPatch validates multi-field changes together', () => {
 });
 
 test('validateMemberName rejects @, >20 chars, case-insensitive duplicates, and resets on empty', () => {
-  const withAt = validateMemberName('小@白', { targetId: 'mem_shenbai', members: sampleMembers, defaultName: '深白' });
+  const withAt = validateMemberName('小@白', { targetId: 'mem_dsh', members: sampleMembers, defaultName: '蓝莓' });
   assert.equal(withAt.ok, false);
   assert.equal(withAt.code, 'invalid_name');
 
   const tooLong = validateMemberName('一二三四五六七八九十一二三四五六七八九十一', {
-    targetId: 'mem_shenbai',
+    targetId: 'mem_dsh',
     members: sampleMembers,
-    defaultName: '深白',
+    defaultName: '蓝莓',
   });
   assert.equal(tooLong.ok, false);
   assert.equal(tooLong.code, 'invalid_name');
 
   const dupCase = validateMemberName('codex', {
-    targetId: 'mem_shenbai',
+    targetId: 'mem_dsh',
     members: sampleMembers,
-    defaultName: '深白',
+    defaultName: '蓝莓',
   });
   assert.equal(dupCase.ok, false);
   assert.equal(dupCase.code, 'duplicate_name');
 
-  const dupHuman = validateMemberName('深白', {
+  const dupHuman = validateMemberName('蓝莓', {
     targetId: 'mem_jia',
     members: sampleMembers,
     defaultName: '甲',
@@ -103,21 +103,21 @@ test('validateMemberName rejects @, >20 chars, case-insensitive duplicates, and 
   assert.equal(dupHuman.code, 'duplicate_name');
 
   const trimmed = validateMemberName('  阿白  ', {
-    targetId: 'mem_shenbai',
+    targetId: 'mem_dsh',
     members: sampleMembers,
-    defaultName: '深白',
+    defaultName: '蓝莓',
   });
   assert.equal(trimmed.ok, true);
   assert.equal(trimmed.value, '阿白');
 
   const reset = validateMemberName('   ', {
-    targetId: 'mem_shenbai',
+    targetId: 'mem_dsh',
     members: sampleMembers,
-    defaultName: '深白',
+    defaultName: '蓝莓',
   });
   assert.equal(reset.ok, true);
   assert.equal(reset.value, null);
-  assert.equal(reset.effectiveName, '深白');
+  assert.equal(reset.effectiveName, '蓝莓');
 });
 
 test('friendlySettingsError translates backend error codes to plain Chinese', () => {
@@ -126,5 +126,5 @@ test('friendlySettingsError translates backend error codes to plain Chinese', ()
     /额度上限.*50–95%/,
   );
   assert.match(friendlySettingsError({ error: 'invalid_name', field: 'names.human' }, 400), /1–20.*@/);
-  assert.match(friendlySettingsError({ error: 'duplicate_name', field: 'names.members.mem_shenbai' }, 400), /重名/);
+  assert.match(friendlySettingsError({ error: 'duplicate_name', field: 'names.members.mem_dsh' }, 400), /重名/);
 });

@@ -5,8 +5,8 @@ import { planInlineNotices } from './notices.js';
 
 const twoMembers = [
   { member_id: 'mem_a', display_name: '甲', kind: 'human', availability: 'available' },
-  { member_id: 'mem_b', display_name: '深白', kind: 'native_agent', availability: 'available' },
-  { member_id: 'mem_c', display_name: '闭崽', kind: 'native_agent', availability: 'unreachable' },
+  { member_id: 'mem_b', display_name: '蓝莓', kind: 'native_agent', availability: 'available' },
+  { member_id: 'mem_c', display_name: '橙子', kind: 'native_agent', availability: 'unreachable' },
 ];
 
 test('offline + degraded_single + briefing merges degradation into primary bar and compacts briefing', () => {

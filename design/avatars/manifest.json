@@ -1,0 +1,187 @@
+{
+  "grid": 32,
+  "groups": [
+    {
+      "id": "art",
+      "label": "小伙伴和小物件",
+      "count": 12,
+      "items": [
+        {
+          "id": "cat",
+          "label": "小猫",
+          "file": "art/cat.svg"
+        },
+        {
+          "id": "bear",
+          "label": "小熊",
+          "file": "art/bear.svg"
+        },
+        {
+          "id": "owl",
+          "label": "猫头鹰",
+          "file": "art/owl.svg"
+        },
+        {
+          "id": "rabbit",
+          "label": "小兔",
+          "file": "art/rabbit.svg"
+        },
+        {
+          "id": "penguin",
+          "label": "企鹅",
+          "file": "art/penguin.svg"
+        },
+        {
+          "id": "puppy",
+          "label": "小狗",
+          "file": "art/puppy.svg"
+        },
+        {
+          "id": "mug",
+          "label": "热茶杯",
+          "file": "art/mug.svg"
+        },
+        {
+          "id": "lamp",
+          "label": "小台灯",
+          "file": "art/lamp.svg"
+        },
+        {
+          "id": "moon",
+          "label": "弯月",
+          "file": "art/moon.svg"
+        },
+        {
+          "id": "boat",
+          "label": "纸船",
+          "file": "art/boat.svg"
+        },
+        {
+          "id": "mountain",
+          "label": "远山",
+          "file": "art/mountain.svg"
+        },
+        {
+          "id": "books",
+          "label": "书叠",
+          "file": "art/books.svg"
+        }
+      ]
+    },
+    {
+      "id": "agents",
+      "label": "各家 Agent",
+      "count": 18,
+      "items": [
+        {
+          "id": "agent-claude",
+          "label": "Claude",
+          "file": "agents/agent-claude.svg",
+          "defaultHue": 10
+        },
+        {
+          "id": "agent-openai",
+          "label": "OpenAI",
+          "file": "agents/agent-openai.svg",
+          "defaultHue": 160
+        },
+        {
+          "id": "agent-codex",
+          "label": "Codex",
+          "file": "agents/agent-codex.svg",
+          "defaultHue": 250
+        },
+        {
+          "id": "agent-gemini",
+          "label": "Gemini",
+          "file": "agents/agent-gemini.svg",
+          "defaultHue": 210
+        },
+        {
+          "id": "agent-antigravity",
+          "label": "Antigravity",
+          "file": "agents/agent-antigravity.svg",
+          "defaultHue": 250
+        },
+        {
+          "id": "agent-deepseek",
+          "label": "DeepSeek",
+          "file": "agents/agent-deepseek.svg",
+          "defaultHue": 210
+        },
+        {
+          "id": "agent-opencode",
+          "label": "OpenCode",
+          "file": "agents/agent-opencode.svg",
+          "defaultHue": 210
+        },
+        {
+          "id": "agent-kimi",
+          "label": "Kimi",
+          "file": "agents/agent-kimi.svg",
+          "defaultHue": 250
+        },
+        {
+          "id": "agent-qwen",
+          "label": "通义千问",
+          "file": "agents/agent-qwen.svg",
+          "defaultHue": 290
+        },
+        {
+          "id": "agent-glm",
+          "label": "智谱 Z.ai",
+          "file": "agents/agent-glm.svg",
+          "defaultHue": 210
+        },
+        {
+          "id": "agent-chatglm",
+          "label": "智谱清言",
+          "file": "agents/agent-chatglm.svg",
+          "defaultHue": 250
+        },
+        {
+          "id": "agent-doubao",
+          "label": "豆包",
+          "file": "agents/agent-doubao.svg",
+          "defaultHue": 210
+        },
+        {
+          "id": "agent-minimax",
+          "label": "MiniMax",
+          "file": "agents/agent-minimax.svg",
+          "defaultHue": 330
+        },
+        {
+          "id": "agent-grok",
+          "label": "Grok",
+          "file": "agents/agent-grok.svg",
+          "defaultHue": 35
+        },
+        {
+          "id": "agent-cursor",
+          "label": "Cursor",
+          "file": "agents/agent-cursor.svg",
+          "defaultHue": 210
+        },
+        {
+          "id": "agent-copilot",
+          "label": "Copilot",
+          "file": "agents/agent-copilot.svg",
+          "defaultHue": 290
+        },
+        {
+          "id": "agent-ollama",
+          "label": "Ollama",
+          "file": "agents/agent-ollama.svg",
+          "defaultHue": 35
+        },
+        {
+          "id": "agent-windsurf",
+          "label": "Windsurf",
+          "file": "agents/agent-windsurf.svg",
+          "defaultHue": 160
+        }
+      ]
+    }
+  ]
+}

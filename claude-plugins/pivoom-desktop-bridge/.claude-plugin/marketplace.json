@@ -1,0 +1,6 @@
+{
+  "name": "pivoom",
+  "owner": { "name": "Pivoom" },
+  "description": "Pivoom's own bridge for linking desktop conversations.",
+  "plugins": [{ "name": "pivoom-desktop-bridge", "source": "./" }]
+}

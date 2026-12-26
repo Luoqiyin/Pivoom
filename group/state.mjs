@@ -6,8 +6,8 @@ export const operator = 'mem_jia'
 export const groupId = 'public_group_main'
 // 可接入的原生成员。新样本按名册建群，已有样本沿用其文档里的成员，不因名册改变而换人。
 export const memberCatalog = [
-  { member_id: 'mem_shenbai', display_name: '深白', platform: 'dsh', platform_label: 'DSH 原生', avatar_char: '深' },
-  { member_id: 'mem_bizai', display_name: '闭崽', platform: 'codex', platform_label: 'Codex 原生', avatar_char: '闭' },
+  { member_id: 'mem_dsh', display_name: '蓝莓', platform: 'dsh', platform_label: 'DSH 原生', avatar_char: '蓝' },
+  { member_id: 'mem_codex', display_name: '橙子', platform: 'codex', platform_label: 'Codex 原生', avatar_char: '橙' },
   { member_id: 'mem_claude', display_name: 'Claude', platform: 'claude', platform_label: 'Claude Code 原生', avatar_char: 'C' },
 ]
 export const nativeMembers = memberCatalog.slice(0, 2)

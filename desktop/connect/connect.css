@@ -1,0 +1,28 @@
+/* Colours of the app's own light and dark theme; the shell puts those of the theme in use over them. */
+:root { color-scheme: light dark; font: 14px/1.6 "Microsoft YaHei UI", "Segoe UI", sans-serif; --surface: #ffffff; --ink: #1d2024; --soft: #535962; --line: #d5d0c4; --strong: #1d2024; --on-strong: #ffffff; --warn: #9b5c10; --focus: #1f4d3f; }
+@media (prefers-color-scheme: dark) { :root { --surface: #1c1f24; --ink: #e9eaec; --soft: #adb2ba; --line: #3a3f47; --strong: #e9eaec; --on-strong: #1c1f24; --warn: #e6b06a; --focus: #8fc4ae; } }
+body { margin: 0; background: var(--surface); color: var(--ink); }
+form { box-sizing: border-box; max-height: 100vh; padding: 22px 24px 20px; display: flex; flex-direction: column; border: 1px solid var(--line); -webkit-app-region: drag; }
+[hidden] { display: none !important; }
+h1 { margin: 0 0 10px; font-size: 16px; line-height: 1.45; font-weight: 600; overflow-wrap: anywhere; }
+ul, #detail { margin: 0 0 18px; color: var(--soft); font-size: 13px; overflow-y: auto; -webkit-app-region: no-drag; }
+#field { flex: none; box-sizing: border-box; width: 100%; margin: 0 0 18px; padding: 8px 10px; font: inherit; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 8px; -webkit-app-region: no-drag; }
+ul { padding-left: 18px; }
+li + li { margin-top: 6px; }
+#detail { white-space: pre-line; overflow-wrap: anywhere; }
+.care, .grave .calm { display: none; }
+.grave .care { display: inline; }
+#sign { position: absolute; top: 22px; left: 24px; display: grid; width: 36px; height: 36px; place-items: center; border-radius: 10px; color: var(--focus); background: color-mix(in srgb, currentColor 12%, transparent); }
+.grave #sign { color: var(--warn); }
+#sign:not([hidden]) ~ h1 { margin: 4px 0 8px 50px; line-height: 28px; }
+#sign:not([hidden]) ~ #detail { margin: 0 0 20px 50px; line-height: 1.7; }
+.more { display: inline-flex; vertical-align: -2px; margin-left: 2px; border-radius: 4px; color: var(--soft); -webkit-app-region: no-drag; }
+.actions { flex: none; display: flex; justify-content: flex-end; gap: 10px; -webkit-app-region: no-drag; }
+button { font: inherit; font-size: 13px; min-width: 76px; padding: 7px 16px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: inherit; cursor: pointer; }
+#yes { background: var(--strong); border-color: var(--strong); color: var(--on-strong); }
+#no:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
+#yes:hover { opacity: .88; }
+.grave #yes { background: var(--warn); border-color: var(--warn); color: var(--surface); }
+#no:focus-visible { outline: 1px solid var(--focus); outline-offset: 0; border-color: var(--focus); }
+button:disabled { opacity: .5; cursor: default; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }

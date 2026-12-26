@@ -1,1 +1,5 @@
 .local/
+# Built by desktop/tools/build-ui.cjs
+web/dist/
+desktop/approval/dist/
+desktop/connect/dist/

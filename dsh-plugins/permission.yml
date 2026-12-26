@@ -1,0 +1,4 @@
+# Given to DSH with --patch when Pivoom starts it; the user's own DSH settings stay as they are.
+- insert:
+    - id: pivoom-permission
+      name: ./pivoom-permission.js

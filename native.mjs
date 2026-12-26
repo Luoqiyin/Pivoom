@@ -197,7 +197,7 @@ function claudeRuntime(cwd, session) {
     '--tools', '', '--strict-mcp-config', '--setting-sources', '', '--disable-slash-commands',
     '--permission-mode', 'dontAsk', '--permission-prompts', 'none',
     ...(session ? ['--resume', session] : [])]
-  // 会话目录在仓库工作树之内：关掉 CLAUDE.md、自动记忆和内置技能，成员不会读到项目或总控说明
+  // 会话目录在仓库工作树之内：关掉 CLAUDE.md、自动记忆和内置技能，成员不会读到项目说明
   Object.assign(env, { CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
     CLAUDE_CODE_DISABLE_BUNDLED_SKILLS: '1', DISABLE_TELEMETRY: '1' })
   return { file: requireClaudeConfig(), args, env, runtime: { account: 'existing-claude-login' } }

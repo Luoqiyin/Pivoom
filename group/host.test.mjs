@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { openGroupHost } from './host.mjs'
 
-const members = ['mem_shenbai', 'mem_bizai']
+const members = ['mem_dsh', 'mem_codex']
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 
 test('public HTTP contract preserves request identity, receipts, and cursor semantics', async t => {

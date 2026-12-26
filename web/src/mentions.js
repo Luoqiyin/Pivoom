@@ -3,7 +3,7 @@
  *
  * 只认「@名字」后面接的是边界：名字以英文字母或数字结尾时，后面不能紧跟英文字母、数字或下划线，
  * 所以「@Claude2」不会被当成点名 Claude。同一位置能对上多个名字时取最长的，
- * 群里同时有 Claude 与 Claude2 时「@Claude2」只点名 Claude2。中文名后面直接接话（「@深白你好」）仍算点名。
+ * 群里同时有 Claude 与 Claude2 时「@Claude2」只点名 Claude2。中文名后面直接接话（「@蓝莓你好」）仍算点名。
  *
  * @param {string} text
  * @param {Array<{member_id: string, display_name: string}>} agents
