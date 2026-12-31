@@ -30,6 +30,12 @@ img, video { display: block; width: 100%; height: auto; image-rendering: pixelat
 .title { display: grid; justify-items: start; line-height: 1.1; margin-bottom: 14px; } .title .fold { margin: 0; } .book { font-size: 48px; line-height: 1.25; } .whole { white-space: nowrap; }
 .en .fold { font-size: 72px; } .en .book { font-size: 36px; }
 .hero { background: var(--deep); padding: 44px 0; } .hero .wrap { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: 44px; align-items: center; } .hero .box > p:first-of-type { font-size: 19px; } .hero .box .small { text-wrap: balance; }
+/* The first screen: the key art from edge to edge, the title and the way in where the picture is dark. */
+.cover { position: relative; display: grid; align-items: center; height: clamp(460px, min(56.25vw, 100svh - 108px), 900px); overflow: hidden; background: #141d49; }
+.cover picture { position: absolute; inset: 0; } .cover img { width: 100%; height: 100%; object-fit: cover; object-position: 62% 45%; background: #141d49; image-rendering: auto; }
+.cover::before { content: ''; position: absolute; z-index: 1; inset: 0 52% 0 0; background: linear-gradient(90deg, rgb(14 14 48 / .78), rgb(14 14 48 / .5) 55%, transparent); pointer-events: none; }
+.cover .wrap { position: relative; z-index: 1; width: min(1760px, 100% - 10vw); } .cover .box { width: min(31%, 420px); text-shadow: 0 2px 0 rgb(10 12 34 / .8), 0 0 18px rgb(10 12 34 / .7); } .cover .box > p:first-of-type { font-size: 19px; } .cover .box .small { color: var(--ink); text-wrap: balance; } .cover .button { text-shadow: none; } .cover .fold::after { text-shadow: none; }
+.arts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; margin-top: 24px; } .arts img { image-rendering: auto; box-shadow: 0 0 0 3px var(--edge); } .arts figcaption { font-size: 15px; line-height: 1.65; margin-top: 12px; } .arts b { color: var(--ink); font-weight: 600; } .arts .tag { margin-right: 6px; }
 figure { margin: 0; } figcaption { font-size: 14px; color: var(--soft); margin-top: 8px; } .film video { box-shadow: 0 0 0 3px var(--edge); } .film figcaption { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 44px; margin-top: 10px; padding-right: 3px; }
 section { padding: 76px 0; } section.dark { background: var(--deep); }
 
@@ -91,6 +97,17 @@ details { margin-top: 6px; } summary { cursor: pointer; color: var(--cyan); }
   .hero .wrap { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 24px; } .hero .film figcaption { min-height: 0; } .half { grid-template-columns: minmax(0, 1fr); } .parts .part { flex-basis: min(46%, 420px); }
   .gate { grid-template-columns: auto minmax(0, 20em); grid-template-rows: 1fr auto auto auto 1fr; gap: 4px 28px; padding: 14px 18px; text-align: left; justify-items: start; } .gate img { grid-column: 1; grid-row: 1 / -1; align-self: center; width: min(46vw, (100dvh - 116px) * 16 / 9); } .gate > :not(img) { grid-column: 2; } .gate h1 { grid-row: 2; font-size: 36px; } .gate #start { grid-row: 3; } .gate #start + p { grid-row: 4; } .gate > :nth-last-child(-n + 2) { grid-row: 5; } .playing .gate { padding-left: max(18px, env(safe-area-inset-left, 0px)); }
 }
+/* On an upright phone the art has a composition of its own: the title in the sky, the way in on the stones. */
+@media (max-width: 1000px) { .cover .wrap { width: calc(100% - 36px); } .cover .box { width: 36%; } .cover .box > p:first-of-type { font-size: 16.5px; } }
+@media (max-width: 700px) { .arts { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 700px) and (orientation: portrait) {
+  .cover { height: clamp(430px, min(178vw, 100svh - 100px), 1100px); align-items: stretch; } .cover::before { display: none; } .cover img { object-position: 50% 62%; }
+  .cover .wrap { display: grid; } .cover .box { width: auto; display: flex; flex-direction: column; padding: 18px 0 20px; } .cover .box > p:first-of-type { font-size: 16px; line-height: 1.55; margin: auto 0 12px; } .cover .acts { margin: 0 0 10px; } .cover .acts .main { flex: 1; text-align: center; } .cover .box .small { margin: 0; font-size: 14px; }
+  .cover::after { content: ''; position: absolute; inset: auto 0 0; height: 56%; background: linear-gradient(transparent, rgb(14 12 40 / .72) 45%, rgb(14 12 40 / .9)); pointer-events: none; }
+}
+/* The smallest phones: the art keeps its shape, or the words would lie on the figure. */
+@media (max-width: 340px) and (orientation: portrait) { .cover { height: 167vw; } }
+@media (max-width: 1000px) and (max-height: 500px) and (orientation: landscape) { .cover { height: max(270px, 100svh - 64px); } .cover img { object-position: 60% 40%; } .cover .box { width: 40%; } .cover .box > p:first-of-type { font-size: 15.5px; line-height: 1.55; } .cover .acts { margin: 10px 0 8px; } }
 @media (max-width: 560px) { .en .top .long { display: none; } }
 @media (max-width: 380px) { .top .side a:last-child { display: none; } }
 @media (max-width: 700px) and (pointer: coarse) { .pc { display: none; } }

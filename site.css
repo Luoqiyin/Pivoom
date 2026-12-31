@@ -338,3 +338,4 @@ tbody th { font-weight: 650; }
 :lang(zh) thead th { white-space: nowrap; }
 .ways { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px; margin-top: 22px; }
 .ways a { display: inline-flex; align-items: center; min-height: 44px; }
+.project .cover { display: block; margin: -26px -28px 22px; } .project .cover img { display: block; width: 100%; height: auto; border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
