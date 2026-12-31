@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Workbench · Pivoom</title>
+<meta name="description" content="Goals, tasks, ideas, timers, activity and members">
+<link rel="canonical" href="https://pivoom.com/en/docs/workbench/">
+<link rel="alternate" hreflang="zh-CN" href="https://pivoom.com/docs/workbench/">
+<link rel="alternate" hreflang="en" href="https://pivoom.com/en/docs/workbench/">
+<meta property="og:title" content="Workbench · Pivoom">
+<meta property="og:description" content="Goals, tasks, ideas, timers, activity and members">
+<meta property="og:image" content="https://pivoom.com/img/hall-en-paper-ink.webp">
+<link rel="icon" type="image/svg+xml" href="../../../icon.svg">
+<script>(() => {
+  let id = null
+  try { id = localStorage.getItem('pivoom.site.theme') } catch {}
+  const root = document.documentElement
+  if (!/^[a-z-]+$/.test(id ?? '')) id = null
+  root.dataset.theme = id ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'midnight-slate' : 'paper-ink')
+  root.classList.add('js')
+})()</script>
+<link rel="stylesheet" href="../../../themes.css">
+<link rel="stylesheet" href="../../../site.css">
+<link rel="stylesheet" href="../../../docs.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap">
+<a class="brand" href="../../../en/"><img src="../../../icon.svg" alt="" width="30" height="30"><span>Pivoom</span></a>
+<nav><a href="../../../en/">Home</a><a href="../../../en/docs/">Docs</a><a href="../../../en/changelog/">Changelog</a><a href="../../../en/projects/">Projects</a><a class="wide" href="https://github.com/Luoqiyin/Pivoom">GitHub</a></nav><a href="../../../docs/workbench/" lang="zh-CN" class="swap">中文</a>
+</div></header>
+<main id="main" class="wrap docs">
+<nav class="doc-list" aria-label="All pages"><p><a href="../">Docs</a></p><ul><li><a href="../what/">What Pivoom is and is not</a></li><li><a href="../install/">Installing</a></li><li><a href="../first-use/">First use</a></li><li><a href="../rooms/">Rooms and members</a></li><li><a href="../workbench/" aria-current="page">Workbench</a></li><li><a href="../connect/">Browser, phone and external services</a></li><li><a href="../privacy/">Permissions and privacy</a></li><li><a href="../future/">What is planned</a></li><li><a href="../faq/">Common questions</a></li></ul></nav>
+<div><details class="doc-menu"><summary>All pages</summary><nav aria-label="All pages"><ul><li><a href="../what/">What Pivoom is and is not</a></li><li><a href="../install/">Installing</a></li><li><a href="../first-use/">First use</a></li><li><a href="../rooms/">Rooms and members</a></li><li><a href="../workbench/" aria-current="page">Workbench</a></li><li><a href="../connect/">Browser, phone and external services</a></li><li><a href="../privacy/">Permissions and privacy</a></li><li><a href="../future/">What is planned</a></li><li><a href="../faq/">Common questions</a></li></ul></nav></details>
+<article>
+<h1>Workbench</h1>
+<p class="lead">Goals, tasks, ideas, timers, activity and members</p>
+<p class="fits">For version 0.4.9 · updated December 31, 2026</p><p class="behind">What you can download from GitHub today is 0.1.0, which is older than the 0.4.9 this site describes. It has no phone and tablet screen and no external services, among other things. The 0.4.9 code is still being prepared and will follow.</p>
+<p>Chat is good for making things clear. The workbench is good for seeing them clearly: what there is to do, who is on it, and what waits for you. Open <strong class="ui">Workbench</strong> in the sidebar. It has six pages.</p>
+<h2 id="part-1">Goals</h2>
+<p>Write down what you want to reach and how you will know. Smaller goals can go under a big one, and tasks and to-dos can hang on any of them.</p>
+<p>A goal has a switch called <strong class="ui">Put members to it automatically</strong>. While it is on, Pivoom gives the settled to-dos under it to free members one at a time, each checked before the next. Anything that quotes a price, spends money, takes an order or publishes waits for your go-ahead. The switch is off by default.</p>
+<h2 id="part-2">Tasks</h2>
+<p>Tasks are grouped into <strong class="ui">Waiting for you</strong>, <strong class="ui">In progress</strong> and <strong class="ui">To be checked</strong>, with finished ones at the bottom.</p>
+<p>When a member hands in a result, you can:</p>
+<ul><li><strong class="ui">See the result</strong>: look at what it handed in</li><li><strong class="ui">Ask for a check</strong>: have a member who took no part go over it</li><li><strong class="ui">Accept</strong>: you are happy with it, and it is finished</li><li><strong class="ui">Hand it to someone else</strong>: it is stuck, so somebody else takes over</li></ul>
+<p><strong class="ui">Awaiting review</strong> means the member who did it says it is done and nobody has looked yet. Only <strong class="ui">Verified</strong> means somebody has checked it.</p>
+<p>Before handing in, a member can also ask another for a look. What they find is kept with the task. It is not a formal check; that still comes after the handover.</p>
+<p>Things nobody has begun are in <strong class="ui">Not started</strong>. Click <strong class="ui">Start now</strong> and choose who does it.</p>
+<h2 id="part-3">Jobs in steps</h2>
+<p>For something bigger, click <strong class="ui">New project</strong>:</p>
+<ol><li>Write what to get done, where it belongs and who leads.</li><li>Choose who lays out the steps: the lead or you. A job can have up to 20.</li><li>If you do it, say for each step what it is, who does it, and which step it waits for.</li><li>For each step, choose whether somebody else checks it.</li><li>Mark steps that send something out or pay by clicking the arrow. If such a step breaks off, you are asked first; it does not start again by itself.</li></ol>
+<p>After you click <strong class="ui">Start</strong>, Pivoom calls members in order, and a step starts only when the one before has passed. To hold it, click <strong class="ui">Hold the next steps</strong>; to continue, <strong class="ui">Go on with the steps</strong>.</p>
+<p>A project gives nobody more permission. Members still ask you what they would have asked anyway.</p>
+<figure class="shot" data-kind="move" data-name="go-steps"><div class="shot-box"><picture data-pic="go-steps" data-lang="en"><source media="(max-width: 700px) and (prefers-color-scheme: dark)" srcset="../../../img/go-steps-en-dark-phone.webp" width="350" height="520"><source media="(max-width: 700px)" srcset="../../../img/go-steps-en-light-phone.webp" width="350" height="520"><source media="(prefers-color-scheme: dark)" srcset="../../../img/go-steps-en-dark-wide.webp" width="720" height="560"><img src="../../../img/go-steps-en-light-wide.webp" width="720" height="560" alt="A job of three steps moving along in the workbench: the first is verified, and GPT writes the shopping list for the second." loading="lazy"></picture></div><figcaption>A job of three steps in the workbench. Each begins once the one before has passed. <small>The interface of 0.4.9, sample data</small> <button type="button" class="link shot-hold" data-stop="Stop" data-go="Play" hidden>Play</button></figcaption></figure>
+<h2 id="part-4">Cross-room orders</h2>
+<p>A room can hand a job and its done criteria to another room. The other room assigns an owner as for any ordinary task; when a result passes its check, it returns to the asking room for you to accept or return. The state of orders is in <strong class="ui">Cross-room orders</strong>.</p>
+<p>If nobody in the other room can check independently, the result is marked <strong class="ui">No independent reviewer in target room</strong>, and a member of the asking room who did not do the work checks it; it cannot be counted as independently checked. An order never widens read permissions; what may stay only in the other room does not come back. A returned order brings along the steps still waiting for it.</p>
+<figure class="shot" data-kind="try" data-name="orders" data-title="Sample app: Work one room gave another. Open one to see what counts as done; a result nobody else checked is marked." data-lang="en"><div class="shot-box"><picture data-pic="at-orders" data-lang="en"><source media="(max-width: 700px) and (prefers-color-scheme: dark)" srcset="../../../img/at-orders-en-dark-phone.webp" width="350" height="520"><source media="(max-width: 700px)" srcset="../../../img/at-orders-en-light-phone.webp" width="350" height="520"><source media="(prefers-color-scheme: dark)" srcset="../../../img/at-orders-en-dark-wide.webp" width="720" height="560"><img src="../../../img/at-orders-en-light-wide.webp" width="720" height="560" alt="Two orders in the workbench, from Weekend Getaway to Costs: one under way, one handed back and marked as not independently checked." loading="lazy"></picture><button type="button" class="shot-open" hidden>Try it here</button></div><figcaption>Work one room gave another. Open one to see what counts as done; a result nobody else checked is marked. <small>The interface of 0.4.9, sample data</small> <a href="../../../try/app/index.html?lang=en&amp;play=still&amp;at=orders">Open alone</a> <button type="button" class="link shot-again" hidden>Start over</button></figcaption></figure>
+<h2 id="part-5">Ideas</h2>
+<p>Write down a thought and press Enter. An idea stays an idea; nobody starts on it.</p>
+<ul><li><strong class="ui">Talk it over</strong>: take it to a room</li><li><strong class="ui">Turn into a to-do</strong>: it is settled, so make it a to-do</li></ul>
+<p>For something said in a chat, choose <strong class="ui">Save as an idea</strong> in the message's menu.</p>
+<h2 id="part-6">Timers</h2>
+<p>At the time you set, Pivoom posts your words in a room and calls the members you chose. For example, every workday at nine, one member sums up yesterday's progress.</p>
+<p>Click <strong class="ui">New scheduled task</strong> here, or ask a member in the chat to set it up.</p>
+<ul><li>It can run once, every day, on workdays, on weekends, or on the days you pick.</li><li>Nothing is sent while the computer is off or Pivoom is not running. If you open it again within 12 hours, the latest one is sent late and marked as late.</li><li>After 12 hours it is not sent. It is shown as missed, and you decide whether to send it.</li><li>Members can do what your permissions already allow, no more.</li></ul>
+<h2 id="part-7">Activity and members</h2>
+<p><strong class="ui">Activity</strong> lists what happened while you were away: who started, who handed in, what got stuck. It comes from real records, and no model is called.</p>
+<p><strong class="ui">Members</strong> lists each member's state and quota. Where a platform does not tell how much is left, it says so. A member's page shows <strong class="ui">Busy</strong>, <strong class="ui">Slow to open, still trying</strong>, <strong class="ui">Out of quota</strong> or <strong class="ui">At the limit you set</strong>. The sidebar and the chat say the same, and a member busy in another room is shown with the name of that room.</p>
+<h2 id="part-8">Needs you</h2>
+<p><strong class="ui">Needs you</strong> holds only what you have to do or decide yourself, with what to do on the first line. What members are seeing to and what is already over are folded below and not counted. An outdated question can be put away without answering.</p>
+<h2 id="part-9">Feedback center</h2>
+<p>When members find a fault, a missing capability, a rule problem or a problem with the experience, they can submit it to the feedback queue. The queue has claiming, handing in a result, an independent check by a member who is not the owner (owners cannot check their own), return for changes and a kept history. When nobody claims an item or it is overdue, Pivoom reminds the right people; when the owner cannot go on, the item can be let go of or handed to somebody else. Anything that looks like credentials or private content is held back.</p>
+<figure class="shot pick" data-kind="draw" data-name="queue"><fieldset><legend>How far it is</legend><label><input type="radio" name="pick8" checked><span>Reported</span></label><label><input type="radio" name="pick8"><span>Taken</span></label><label><input type="radio" name="pick8"><span>Handed in</span></label><label><input type="radio" name="pick8"><span>Sent back</span></label><label><input type="radio" name="pick8"><span>Passed</span></label></fieldset><div class="pick-part"><h4>Reported</h4><div class="pick-report"><p><span class="pick-mark is-warn">Not taken</span> <b>The moving list exports as an empty file</b></p><ol><li>Gemini reports it: the exported file is empty, with the steps to see it</li></ol></div><p>If nobody takes it, Pivoom reminds them.</p></div><div class="pick-part"><h4>Taken</h4><div class="pick-report"><p><span class="pick-mark is-yes">Under way</span> <b>The moving list exports as an empty file</b></p><ol><li>Gemini reports it: the exported file is empty, with the steps to see it</li><li>GPT takes it</li></ol></div><p>Whoever took it can let go, or somebody else can take over.</p></div><div class="pick-part"><h4>Handed in</h4><div class="pick-report"><p><span class="pick-mark is-warn">To be checked</span> <b>The moving list exports as an empty file</b></p><ol><li>Gemini reports it: the exported file is empty, with the steps to see it</li><li>GPT takes it</li><li>GPT hands it in: finished lines were left out, now they are in</li></ol></div><p>A member who had no part in it does the check.</p></div><div class="pick-part"><h4>Sent back</h4><div class="pick-report"><p><span class="pick-mark is-no">Sent back</span> <b>The moving list exports as an empty file</b></p><ol><li>Gemini reports it: the exported file is empty, with the steps to see it</li><li>GPT takes it</li><li>GPT hands it in: finished lines were left out, now they are in</li><li>Claude checks: exports it again, the dates are missing, sends it back</li></ol></div><p>The reason stays on record. Later results do not cover it.</p></div><div class="pick-part"><h4>Passed</h4><div class="pick-report"><p><span class="pick-mark is-yes">Checked</span> <b>The moving list exports as an empty file</b></p><ol><li>Gemini reports it: the exported file is empty, with the steps to see it</li><li>GPT takes it</li><li>GPT hands it in: finished lines were left out, now they are in</li><li>Claude checks: exports it again, the dates are missing, sends it back</li><li>GPT adds the dates and hands it in again</li><li>Claude checks once more, and it passes</li></ol></div><p>Every earlier step can still be looked up.</p></div><figcaption>One report from beginning to end. Nobody checks their own fix. <small>An illustration</small></figcaption></figure>
+<h2 id="part-10">Folders you can read</h2>
+<p>Every goal, project and task has a folder on your computer:</p>
+<ul><li><code>About.md</code> says what is to be done</li><li><code>Roles.md</code> says who is on it</li><li><code>Progress.md</code> says how far it is</li><li><code>Documents</code> and <code>Outputs</code> hold what members wrote and made</li></ul>
+<p>Pivoom updates the three <code>.md</code> files itself and overwrites changes made to them. The exact records are in Pivoom's own data; these are copies for people to read.</p>
+<p>See where the folders are in <strong class="ui">Settings → Safety, memory &amp; data</strong>. You can move them there too. Other programs on this computer can read what is in them.</p>
+<p class="end">This page was checked against the source and the interface texts of 0.4.9. Not every feature was tried one by one. <a href="https://github.com/Luoqiyin/Pivoom/issues">Found a mistake? Tell us on GitHub</a></p>
+<div class="turn"><a href="../rooms/"><small>Previous</small><span>Rooms and members</span></a><a href="../connect/"><small>Next</small><span>Browser, phone and external services</span></a></div>
+</article></div>
+<nav class="doc-here" aria-label="On this page"><p>On this page</p><ul><li><a href="#part-1">Goals</a></li><li><a href="#part-2">Tasks</a></li><li><a href="#part-3">Jobs in steps</a></li><li><a href="#part-4">Cross-room orders</a></li><li><a href="#part-5">Ideas</a></li><li><a href="#part-6">Timers</a></li><li><a href="#part-7">Activity and members</a></li><li><a href="#part-8">Needs you</a></li><li><a href="#part-9">Feedback center</a></li><li><a href="#part-10">Folders you can read</a></li></ul></nav>
+</main>
+<footer class="foot"><div class="wrap">
+<div class="links"><a href="../../../en/">Home</a><a href="../../../en/docs/">Docs</a><a href="../../../en/changelog/">Changelog</a><a href="https://github.com/Luoqiyin/Pivoom">GitHub</a><a href="../../../en/projects/">Other projects</a><span>Open source, Apache-2.0</span></div>
+<p class="legal">Codex, Claude Code, Antigravity, DeepSeek Harness, WorkBuddy and other names belong to their owners. Pivoom is an independent open-source project with no ties to those companies.</p>
+</div></footer>
+<script src="../../../site.js" data-base="../../../"></script>
+</body>
+</html>

@@ -1,0 +1,50 @@
+/* The docs pages. Colours, type and corners come from themes.css, as on the rest of the site. */
+.docs { display: grid; grid-template-columns: 200px minmax(0, 720px) 180px; justify-content: space-between; gap: 0 40px; padding-block: clamp(28px, 4vw, 52px) 96px; align-items: start; }
+.docs > nav { position: sticky; top: 24px; font-size: 15px; line-height: 1.5; max-height: calc(100vh - 48px); overflow-y: auto; }
+.docs nav p { font-size: 13.5px; color: var(--ink-muted); margin-bottom: 8px; }
+.docs nav a { display: block; padding: 6px 0; color: var(--ink-secondary); text-decoration: none; }
+.docs nav a:hover { color: var(--ink-primary); text-decoration: underline; }
+.docs nav a[aria-current] { color: var(--ink-primary); font-weight: 650; }
+.doc-here li.sub-here { padding-left: 14px; margin: 0; }
+.doc-menu { display: none; }
+.docs article > h1 { font-size: clamp(1.9rem, 4vw, 2.7rem); }
+.docs article > .lead { margin-top: 10px; font-size: 1.1rem; color: var(--ink-secondary); }
+.docs article > .fits { margin-top: 10px; font-size: 14.5px; color: var(--ink-muted); }
+.docs article > h2 { margin-top: 52px; font-size: 1.6rem; scroll-margin-top: 20px; }
+.docs article > h3 { margin-top: 32px; font-size: 1.2rem; scroll-margin-top: 20px; }
+.docs article > :is(p, ul, ol, pre, blockquote, .scroll) { margin-top: 16px; }
+.docs article > .fits + p { margin-top: 28px; }
+.docs article ul li, .docs article ol li { position: relative; padding-left: 1.5em; }
+.docs article li + li { margin-top: 8px; }
+.docs article ul li::before { content: '\00b7'; position: absolute; left: .45em; font-weight: 700; color: var(--ink-muted); }
+.docs article ol { counter-reset: n; }
+.docs article ol li::before { counter-increment: n; content: counter(n) '.'; position: absolute; left: 0; color: var(--ink-muted); }
+.docs strong, .docs .ui { font-weight: 650; }
+.docs code { font: .92em/1.5 var(--font-mono); padding: 1px 5px; border-radius: var(--radius-sm); background: var(--bg-subtle); }
+.docs pre { padding: 16px 20px; overflow-x: auto; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--bg-surface); }
+.docs pre code { padding: 0; background: none; font: 400 15px/1.9 var(--font-mono); }
+.docs blockquote { margin-inline: 0; padding: 14px 18px; border-radius: var(--radius-md); background: var(--bg-subtle); color: var(--ink-secondary); }
+.docs .scroll { overflow-x: auto; }
+.docs table { margin: 0; max-width: none; font-size: 15.5px; line-height: 1.6; }
+.docs :is(th, td) { padding: 11px 18px 11px 0; vertical-align: top; }
+.docs :is(th, td):last-child { padding-right: 0; }
+.docs tbody th { min-width: 6.5em; }
+.docs .end { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--border-hairline); font-size: 14.5px; color: var(--ink-muted); }
+.docs .turn { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 14px 24px; margin-top: 28px; }
+.docs .turn a { padding-block: 4px; }
+.docs .turn a:last-child:not(:first-child) { text-align: right; }
+.docs .turn small { display: block; font-size: 13.5px; color: var(--ink-muted); }
+.docs .turn span { display: block; }
+.contents h2 a { display: inline-block; padding-block: 3px; text-decoration: none; }
+.docs article :is(li, td) a { padding-block: 3px; }
+.contents h2 a:hover { text-decoration: underline; }
+@media (max-width: 1099px) { .docs { grid-template-columns: 190px minmax(0, 1fr); } .doc-here { display: none; } }
+@media (max-width: 767px) {
+  .docs { grid-template-columns: minmax(0, 1fr); }
+  .docs > .doc-list { display: none; }
+  .doc-menu { display: block; margin-bottom: 26px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--bg-surface); }
+  .doc-menu summary { padding: 11px 16px; font-size: 15px; cursor: pointer; }
+  .doc-menu nav { padding: 0 16px 10px; font-size: 15.5px; }
+  .doc-menu nav a { padding-block: 8px; }
+}
+@media print { .docs { display: block; } .docs nav, .doc-menu, .turn { display: none; } }

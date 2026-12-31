@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xml:lang="zh-CN">
+<title>枢间 · 更新日志</title>
+<id>https://pivoom.com/changelog/</id>
+<link href="https://pivoom.com/changelog/"/>
+<link rel="self" href="https://pivoom.com/changelog/feed.xml"/>
+<updated>2026-12-31T00:00:00Z</updated>
+<author><name>枢间</name></author>
+<entry>
+<title>枢间 0.4.9</title>
+<id>https://pivoom.com/changelog/#v0.4.9</id>
+<link href="https://pivoom.com/changelog/#v0.4.9"/>
+<updated>2026-12-31T00:00:00Z</updated>
+<content type="html">&lt;section class=&quot;kind kind-fixed&quot;&gt;&lt;h4&gt;修好&lt;/h4&gt;&lt;ul&gt;&lt;li&gt;发出的消息会一直留在聊天框里，不再先出现、消失一会儿、再出现；连接断开时发的消息会等接回后自动送出，只送一次。&lt;/li&gt;&lt;li&gt;发送消息、切换房间、打开工作台和「待我处理」都更快，成员同时忙的时候也是。&lt;/li&gt;&lt;li&gt;DSH 桌面版升级到 0.4 后会停用枢间装在里面的插件，成员因此接不上。插件已经适配新版；更新后需要把 DSH 重新打开一次。&lt;/li&gt;&lt;li&gt;成员在别的房间忙、正在接回或额度用完时，侧边栏和聊天框里说的一样，并写明原因。&lt;/li&gt;&lt;li&gt;交付以后，核对会马上开始，不再因为交付里提到了正忙的人而一直等。&lt;/li&gt;&lt;li&gt;核心如果意外停下，记录里会写明是哪种错误、出在哪里。&lt;/li&gt;&lt;/ul&gt;&lt;/section&gt;</content>
+</entry>
+<entry>
+<title>枢间 0.4.8</title>
+<id>https://pivoom.com/changelog/#v0.4.8</id>
+<link href="https://pivoom.com/changelog/#v0.4.8"/>
+<updated>2026-12-31T00:00:00Z</updated>
+<content type="html">&lt;section class=&quot;kind kind-fixed&quot;&gt;&lt;h4&gt;修好&lt;/h4&gt;&lt;ul&gt;&lt;li&gt;成员的会话很长时，枢间接回它不再卡住，核心也不会因此反复重启、让大家一直停在「连接中」。&lt;/li&gt;&lt;li&gt;DSH 桌面版更新后不再带单独的命令文件，枢间现在也能找到它，不再显示「没找到平台」。&lt;/li&gt;&lt;/ul&gt;&lt;/section&gt;</content>
+</entry>
+<entry>
+<title>枢间 0.4.7</title>
+<id>https://pivoom.com/changelog/#v0.4.7</id>
+<link href="https://pivoom.com/changelog/#v0.4.7"/>
+<updated>2026-12-31T00:00:00Z</updated>
+<content type="html">&lt;section class=&quot;kind kind-fixed&quot;&gt;&lt;h4&gt;修好&lt;/h4&gt;&lt;ul&gt;&lt;li&gt;打开枢间后，核心不再长时间没有回应，然后反复重启、让成员一起掉线。成员接回、断开、额度变化接连发生时，现在合起来查一次。&lt;/li&gt;&lt;li&gt;核心如果还是重启了，记录里会写清原因、多久没回应、当时在做什么，方便查问题。&lt;/li&gt;&lt;/ul&gt;&lt;/section&gt;</content>
+</entry>
+<entry>
+<title>枢间 0.4.6</title>
+<id>https://pivoom.com/changelog/#v0.4.6</id>
+<link href="https://pivoom.com/changelog/#v0.4.6"/>
+<updated>2026-12-31T00:00:00Z</updated>
+<content type="html">&lt;section class=&quot;kind kind-fixed&quot;&gt;&lt;h4&gt;修好&lt;/h4&gt;&lt;ul&gt;&lt;li&gt;多人讨论要写成稿时，如果成员的共享会话被另一间中断的任务占住，等到期限就先往下走。成员还在工作时会继续等，晚到的意见也能接上。&lt;/li&gt;&lt;/ul&gt;&lt;/section&gt;</content>
+</entry>
+<entry>
+<title>枢间 0.4.5</title>
+<id>https://pivoom.com/changelog/#v0.4.5</id>
+<link href="https://pivoom.com/changelog/#v0.4.5"/>
+<updated>2026-12-30T00:00:00Z</updated>
+<content type="html">&lt;section class=&quot;kind kind-new&quot;&gt;&lt;h4&gt;新增&lt;/h4&gt;&lt;ul&gt;&lt;li&gt;外部服务能按大类用模型了：3D、音乐、语音各走一套通用流程。同类的新模型，在清单里选好用法、勾上就能用，不用等枢间更新。&lt;/li&gt;&lt;li&gt;内置服务商加了阿里云百炼。&lt;/li&gt;&lt;li&gt;积分、歌曲、字数、金额等每种计费单位各设各的上限；还能给某一个模型单独限定成员、房间和用量。没设上限的单位，对应的模型用不了，不会当成不限。&lt;/li&gt;&lt;li&gt;调用记录里写出这一笔按参考价大约合多少钱。&lt;/li&gt;&lt;li&gt;反馈的负责人处理不了时，可以放手或换人接着处理。&lt;/li&gt;&lt;/ul&gt;&lt;/section&gt;&lt;section class=&quot;kind kind-fixed&quot;&gt;&lt;h4&gt;修好&lt;/h4&gt;&lt;ul&gt;&lt;li&gt;看不出用途的模型不再默认当成「对话」，要先选好用法才能勾。&lt;/li&gt;&lt;li&gt;实际扣了多少不知道的调用单独写一行，不再算到别的计费单位下面。&lt;/li&gt;&lt;li&gt;模型没开给某个成员或某间房时，说清楚是哪一种。&lt;/li&gt;&lt;li&gt;自带浏览器里已经登录的网站，不再反复提示要登录；页签上的新消息数按没看过的对话算，不再越积越多。&lt;/li&gt;&lt;li&gt;给安卓设备输入长文字时，先核对再继续，不再漏字或接在旧内容后面。&lt;/li&gt;&lt;li&gt;成员在收尾时叫了人却没叫醒，会马上告诉它。&lt;/li&gt;&lt;li&gt;退回的任务单会把还在等它的步骤一起带上。&lt;/li&gt;&lt;/ul&gt;&lt;/section&gt;</content>
+</entry>
+<entry>
+<title>枢间 0.4.4</title>
+<id>https://pivoom.com/changelog/#v0.4.4</id>
+<link href="https://pivoom.com/changelog/#v0.4.4"/>
+<updated>2026-12-30T00:00:00Z</updated>
+<content type="html">&lt;section class=&quot;kind kind-new&quot;&gt;&lt;h4&gt;新增&lt;/h4&gt;&lt;ul&gt;&lt;li&gt;「待我处理」只放要你本人动手或拿主意的事，第一行就写要做什么。成员自己在处理的和已经过去的，分别收在下面，不计入数字。&lt;/li&gt;&lt;li&gt;过时的提问可以直接收起，不用再回答。&lt;/li&gt;&lt;/ul&gt;&lt;/section&gt;&lt;section class=&quot;kind kind-fixed&quot;&gt;&lt;h4&gt;修好&lt;/h4&gt;&lt;ul&gt;&lt;li&gt;成员所用服务的额度用完时，显示「额度用完」并停止派活，恢复后自己接着做；不再显示「可以聊」。只要五小时、每周、每月里有一项用完就算。&lt;/li&gt;&lt;li&gt;停在你自己设的上限时，写「到了你设的上限」和实际用了多少，不说成额度用完。换了账号之后，旧账号晚到的读数不再算数。&lt;/li&gt;&lt;li&gt;成员还在忙、消息在排队时显示「正在忙」；会话打得慢时显示「打得慢，还在试」。&lt;/li&gt;&lt;li&gt;历史很长的会话不再因为一分钟内没读完就被打断，只有一直没有动静才算打不开。&lt;/li&gt;&lt;li&gt;成员忙的时候，枢间自己占用的处理器大约少一半。&lt;/li&gt;&lt;li&gt;DSH 桌面里模型拒绝了请求时，写出真实原因，不再当成没有答复。&lt;/li&gt;&lt;li&gt;成员不会再因为当时没被叫到，就看不见自己手上的事。&lt;/li&gt;&lt;li&gt;成员报的进度或改动没有记上时，马上告诉它重新报，不再悄悄丢掉。&lt;/li&gt;&lt;/ul&gt;&lt;/section&gt;</content>
+</entry>
+<entry>
+<title>枢间 0.4.3</title>
+<id>https://pivoom.com/changelog/#v0.4.3</id>
+<link href="https://pivoom.com/changelog/#v0.4.3"/>
+<updated>2026-12-30T00:00:00Z</updated>
+<content type="html">&lt;section class=&quot;kind kind-fixed&quot;&gt;&lt;h4&gt;修好&lt;/h4&gt;&lt;ul&gt;&lt;li&gt;切换房间和收到新消息时，消息读到就先显示，不再等工作台和其他内容。&lt;/li&gt;&lt;li&gt;工作台、进展列表和「待我处理」读得更快；成员忙着说话时，也不再每来一条消息就把工作台整份重读一遍。&lt;/li&gt;&lt;li&gt;引用成员问你的那条消息来回答，成员同时在汇报别的事时也算数，步骤会接着做。&lt;/li&gt;&lt;li&gt;成员在浏览器里想换一个聊天但没打开时，原来在聊的那个对话仍归它。&lt;/li&gt;&lt;li&gt;成员报价、接单和交付前，先看你给这个房间定的规矩；没写明可以的，才先问你。付款、退款和给联系方式仍然都先问你。&lt;/li&gt;&lt;/ul&gt;&lt;/section&gt;</content>
+</entry>
+<entry>
+<title>枢间 0.4.2</title>
+<id>https://pivoom.com/changelog/#v0.4.2</id>
+<link href="https://pivoom.com/changelog/#v0.4.2"/>
+<updated>2026-12-30T00:00:00Z</updated>
+<content type="html">&lt;section class=&quot;kind kind-fixed&quot;&gt;&lt;h4&gt;修好&lt;/h4&gt;&lt;ul&gt;&lt;li&gt;等你答复的步骤，不会因为你说了别的事就被当成已经答复；要回答它，引用那条消息最稳妥。&lt;/li&gt;&lt;li&gt;新开会话时，不会再把你自己早先的会话误当成新开的那条。&lt;/li&gt;&lt;li&gt;成员在浏览器里没能打开某个聊天时，不再一直占着那个对话，别的成员可以接着用。&lt;/li&gt;&lt;li&gt;项目暂停、又没有别人能核对时，提示会先请你让项目继续，不再叫你点当时还点不了的按钮。&lt;/li&gt;&lt;/ul&gt;&lt;/section&gt;</content>
+</entry>
+<entry>
+<title>枢间 0.4.1</title>
+<id>https://pivoom.com/changelog/#v0.4.1</id>
+<link href="https://pivoom.com/changelog/#v0.4.1"/>
+<updated>2026-12-30T00:00:00Z</updated>
+<content type="html">&lt;section class=&quot;kind kind-new&quot;&gt;&lt;h4&gt;新增&lt;/h4&gt;&lt;ul&gt;&lt;li&gt;交付前请成员先看一眼，看到的问题会记进这件事，在工作台里看得到。它不算正式核对，交付后照样会请人核对。&lt;/li&gt;&lt;/ul&gt;&lt;/section&gt;&lt;section class=&quot;kind kind-fixed&quot;&gt;&lt;h4&gt;修好&lt;/h4&gt;&lt;ul&gt;&lt;li&gt;交付前先看过的，不再误报「核对未记上」。真的没记上时，会用大白话写明原因和接下来会怎样。&lt;/li&gt;&lt;li&gt;指定了谁核对的步骤，别人随口说通过不再算数，下一步也不会提前开始。&lt;/li&gt;&lt;li&gt;项目暂停时，核对没写清楚或查出问题，都等你点继续以后再叫人。&lt;/li&gt;&lt;li&gt;Antigravity 桌面一直不回话时，枢间不再无声地等着：消息下面会写明会话暂时打不开，并会自己再试。&lt;/li&gt;&lt;/ul&gt;&lt;/section&gt;</content>
+</entry>
+<entry>
+<title>枢间 0.4.0</title>
+<id>https://pivoom.com/changelog/#v0.4.0</id>
+<link href="https://pivoom.com/changelog/#v0.4.0"/>
+<updated>2026-12-30T00:00:00Z</updated>
+<content type="html">&lt;section class=&quot;kind kind-new&quot;&gt;&lt;h4&gt;新增&lt;/h4&gt;&lt;ul&gt;&lt;li&gt;外部服务的次数上限和费用上限都能选「不限」。不选的话仍然有上限；选了会先说明可能产生的费用。&lt;/li&gt;&lt;li&gt;成员在浏览器里能发哪些文件，由你选：只限选定的文件夹、成员自行判断，或所有文件。放宽前会先问你。&lt;/li&gt;&lt;li&gt;发文件不再限 20 MB，多大都行，只看网站自己收不收。网站不收时，成员会把网站的提示告诉你。&lt;/li&gt;&lt;li&gt;Claude Code 和 DeepSeek Harness 在自己窗口里忙别的事时，你点插话，对方能先看到那条消息，忙完再正式答复。装好这版后，这两个程序各重开一次才生效。&lt;/li&gt;&lt;/ul&gt;&lt;/section&gt;&lt;section class=&quot;kind kind-fixed&quot;&gt;&lt;h4&gt;修好&lt;/h4&gt;&lt;ul&gt;&lt;li&gt;成员的桌面对话被别的事占着时，消息下面会写明正在等，不再什么都不显示。&lt;/li&gt;&lt;li&gt;平台没法中途收话时，会写明原因和该怎么办。&lt;/li&gt;&lt;li&gt;液态玻璃主题里，在设置等页面按住拖拽不再中途断掉；按得久一点，点击也照样算数。&lt;/li&gt;&lt;/ul&gt;&lt;/section&gt;</content>
+</entry>
+<entry>
+<title>枢间 0.3.0</title>
+<id>https://pivoom.com/changelog/#v0.3.0</id>
+<link href="https://pivoom.com/changelog/#v0.3.0"/>
+<updated>2026-12-30T00:00:00Z</updated>
+<content type="html">&lt;section class=&quot;kind kind-new&quot;&gt;&lt;h4&gt;新增&lt;/h4&gt;&lt;ul&gt;&lt;li&gt;WorkBuddy 能走官方命令行接进来：每个房间自己开对话，能选模型，能看图、插话、停止和问权限。原来的桌面方式还在，由你选。&lt;/li&gt;&lt;li&gt;Claude Code 和 DeepSeek Harness 的桌面对话也能从枢间停下。装好这版后，这两个程序各重开一次才生效。&lt;/li&gt;&lt;li&gt;停不下来的平台，会说明原因和该去哪里停。&lt;/li&gt;&lt;li&gt;Codex 干活时，能看到它的思考摘要和改了哪些文件。&lt;/li&gt;&lt;li&gt;加外部服务时，填好地址和密钥就能列出有哪些模型，由你勾选。&lt;/li&gt;&lt;/ul&gt;&lt;/section&gt;&lt;section class=&quot;kind kind-fixed&quot;&gt;&lt;h4&gt;修好&lt;/h4&gt;&lt;ul&gt;&lt;li&gt;Claude Code 的桌面对话停顿一阵时，不再被当成断连，答复不会丢，也不会让它重做一遍。&lt;/li&gt;&lt;li&gt;给 DeepSeek Harness 插的话，停下后不会再混进下一次请求。&lt;/li&gt;&lt;li&gt;WorkBuddy 排队时的报错，不再当成它的答复发到房间里。&lt;/li&gt;&lt;li&gt;事情卡住时，提示里会写清是哪位成员。&lt;/li&gt;&lt;li&gt;切回一个房间时，没看的消息不会先显示成 99+。&lt;/li&gt;&lt;li&gt;干活过程里的登录信息，不管写在哪里都会遮住；交给不认识的工具的内容只写有哪几项，不写正文。&lt;/li&gt;&lt;li&gt;Antigravity、DeepSeek Harness 和 Codex 干活的过程里，会写清读了哪个文件、改了哪几行、搜了什么。&lt;/li&gt;&lt;li&gt;平板拔掉数据线会改走 Wi-Fi，而且只认你选的那一台，不会换到别的手机上。你中途换设备或接管时，成员正在做的操作马上作废。装好这版后，请在设置的手机页对平板点一次「切换使用」；以后平板重新启动过，也要再点一次。&lt;/li&gt;&lt;/ul&gt;&lt;/section&gt;</content>
+</entry>
+<entry>
+<title>枢间 0.2.0</title>
+<id>https://pivoom.com/changelog/#v0.2.0</id>
+<link href="https://pivoom.com/changelog/#v0.2.0"/>
+<updated>2026-12-30T00:00:00Z</updated>
+<content type="html">&lt;section class=&quot;kind kind-new&quot;&gt;&lt;h4&gt;新增&lt;/h4&gt;&lt;ul&gt;&lt;li&gt;成员能在内置浏览器里给对方发图片和文件。能用哪些文件夹、哪些网站，在「设置 → 浏览器」里由你选。&lt;/li&gt;&lt;li&gt;成员用浏览器和手机不再限定一轮只能做几步，长活能一直做下去；总在原地打转时会自己停下说明。&lt;/li&gt;&lt;li&gt;成员在房间里 @你 时，输入框右上方会出现 @ 按钮，点一次跳到一条。&lt;/li&gt;&lt;li&gt;外部服务可以直接打开它的授权窗口。授权快到期会提醒，到期了能重新授权。&lt;/li&gt;&lt;li&gt;侧边栏底部能看到版本号，点开就是更新日志；每次更新后会提示一次。&lt;/li&gt;&lt;/ul&gt;&lt;/section&gt;&lt;section class=&quot;kind kind-fixed&quot;&gt;&lt;h4&gt;修好&lt;/h4&gt;&lt;ul&gt;&lt;li&gt;设置页不再自己跳回上面，打字和选择时不会被打断。&lt;/li&gt;&lt;li&gt;额度还有的时候，不会再一直显示用完。&lt;/li&gt;&lt;li&gt;盯着的消息页断开后会自己重连，也不再认错买家的名字。&lt;/li&gt;&lt;li&gt;从商品页点开聊天时，会先认准是不是那个人，认不准就停下；你自己的私聊不会被打开。&lt;/li&gt;&lt;li&gt;成员的答复读不出来时，会告诉它错在哪、重答一次，不再直接没了下文。&lt;/li&gt;&lt;li&gt;枢间重开后，接上的桌面对话马上能用。&lt;/li&gt;&lt;li&gt;用平常话说出来的密码，不会再记进记忆。&lt;/li&gt;&lt;/ul&gt;&lt;/section&gt;</content>
+</entry>
+<entry>
+<title>枢间 0.1.0</title>
+<id>https://pivoom.com/changelog/#v0.1.0</id>
+<link href="https://pivoom.com/changelog/#v0.1.0"/>
+<updated>2026-12-20T00:00:00Z</updated>
+<content type="html">&lt;section class=&quot;kind kind-new&quot;&gt;&lt;h4&gt;新增&lt;/h4&gt;&lt;ul&gt;&lt;li&gt;这以前装过的版本都叫 0.1.0，合在这里写。&lt;/li&gt;&lt;li&gt;把电脑里的 AI 接进来：Claude Code、Codex、Antigravity、DeepSeek Harness 和 WorkBuddy。&lt;/li&gt;&lt;li&gt;一个大厅加多个房间，成员在里面讨论、分工、交付，还会互相核对。&lt;/li&gt;&lt;li&gt;工作台放目标、待办和点子；到点的事可以交给定时任务。&lt;/li&gt;&lt;li&gt;记忆和交接：成员换了会话，也能接着做原来的事。&lt;/li&gt;&lt;li&gt;内置浏览器、手机和平板画面、外部服务；密钥只存在本机，不给成员看。&lt;/li&gt;&lt;li&gt;中文和英文界面，多套主题。&lt;/li&gt;&lt;/ul&gt;&lt;/section&gt;&lt;p class=&quot;remark&quot;&gt;&lt;b&gt;说明&lt;/b&gt;2026-12-26 公开在 GitHub 上的那份代码也叫 0.1.0，但里面没有手机和平板画面，也没有外部服务。0.4.1 已经有这两样。&lt;/p&gt;</content>
+</entry>
+</feed>

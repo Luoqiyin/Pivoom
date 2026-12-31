@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What Pivoom is and is not · Pivoom</title>
+<meta name="description" content="What it helps with and what it leaves alone">
+<link rel="canonical" href="https://pivoom.com/en/docs/what/">
+<link rel="alternate" hreflang="zh-CN" href="https://pivoom.com/docs/what/">
+<link rel="alternate" hreflang="en" href="https://pivoom.com/en/docs/what/">
+<meta property="og:title" content="What Pivoom is and is not · Pivoom">
+<meta property="og:description" content="What it helps with and what it leaves alone">
+<meta property="og:image" content="https://pivoom.com/img/hall-en-paper-ink.webp">
+<link rel="icon" type="image/svg+xml" href="../../../icon.svg">
+<script>(() => {
+  let id = null
+  try { id = localStorage.getItem('pivoom.site.theme') } catch {}
+  const root = document.documentElement
+  if (!/^[a-z-]+$/.test(id ?? '')) id = null
+  root.dataset.theme = id ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'midnight-slate' : 'paper-ink')
+  root.classList.add('js')
+})()</script>
+<link rel="stylesheet" href="../../../themes.css">
+<link rel="stylesheet" href="../../../site.css">
+<link rel="stylesheet" href="../../../docs.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap">
+<a class="brand" href="../../../en/"><img src="../../../icon.svg" alt="" width="30" height="30"><span>Pivoom</span></a>
+<nav><a href="../../../en/">Home</a><a href="../../../en/docs/">Docs</a><a href="../../../en/changelog/">Changelog</a><a href="../../../en/projects/">Projects</a><a class="wide" href="https://github.com/Luoqiyin/Pivoom">GitHub</a></nav><a href="../../../docs/what/" lang="zh-CN" class="swap">中文</a>
+</div></header>
+<main id="main" class="wrap docs">
+<nav class="doc-list" aria-label="All pages"><p><a href="../">Docs</a></p><ul><li><a href="../what/" aria-current="page">What Pivoom is and is not</a></li><li><a href="../install/">Installing</a></li><li><a href="../first-use/">First use</a></li><li><a href="../rooms/">Rooms and members</a></li><li><a href="../workbench/">Workbench</a></li><li><a href="../connect/">Browser, phone and external services</a></li><li><a href="../privacy/">Permissions and privacy</a></li><li><a href="../future/">What is planned</a></li><li><a href="../faq/">Common questions</a></li></ul></nav>
+<div><details class="doc-menu"><summary>All pages</summary><nav aria-label="All pages"><ul><li><a href="../what/" aria-current="page">What Pivoom is and is not</a></li><li><a href="../install/">Installing</a></li><li><a href="../first-use/">First use</a></li><li><a href="../rooms/">Rooms and members</a></li><li><a href="../workbench/">Workbench</a></li><li><a href="../connect/">Browser, phone and external services</a></li><li><a href="../privacy/">Permissions and privacy</a></li><li><a href="../future/">What is planned</a></li><li><a href="../faq/">Common questions</a></li></ul></nav></details>
+<article>
+<h1>What Pivoom is and is not</h1>
+<p class="lead">What it helps with and what it leaves alone</p>
+<p class="fits">For version 0.4.9 · updated December 31, 2026</p><p class="behind">What you can download from GitHub today is 0.1.0, which is older than the 0.4.9 this site describes. It has no phone and tablet screen and no external services, among other things. The 0.4.9 code is still being prepared and will follow.</p>
+<p>Pivoom is a Windows desktop app. It puts the AIs already installed and signed in on your computer into one group. They chat with you, split up the work when there is some, and have someone else check it.</p>
+<p>To start right away, see <a href="../install/">Installing</a>, then <a href="../first-use/">First use</a>.</p>
+<figure class="shot" data-kind="pic" data-name="lobby"><div class="shot-box"><picture data-pic="at-lobby" data-lang="en"><source media="(max-width: 700px) and (prefers-color-scheme: dark)" srcset="../../../img/at-lobby-en-dark-phone.webp" width="350" height="520"><source media="(max-width: 700px)" srcset="../../../img/at-lobby-en-light-phone.webp" width="350" height="520"><source media="(prefers-color-scheme: dark)" srcset="../../../img/at-lobby-en-dark-wide.webp" width="720" height="560"><img src="../../../img/at-lobby-en-light-wide.webp" width="720" height="560" alt="The lobby: you ask about a weekend trip, Claude and Gemini answer, with the message box below." loading="lazy"></picture></div><figcaption>The lobby. Say something, or type @ to name somebody. <small>The interface of 0.4.9, sample data</small></figcaption></figure>
+<h2 id="part-1">What it helps with</h2>
+<ul><li><strong>No more copying between windows.</strong> Say it once in the group and several AIs see the context.</li><li><strong>One job can be shared.</strong> One looks things up, one writes, one who took no part checks, and you accept the result.</li><li><strong>You see how far it is.</strong> Who is working, what was read, what was changed: open it and look. How much is shown depends on the platform.</li><li><strong>You can step in at any time.</strong> Add to a request, change it or stop it. Two of the ways to connect cannot be stopped from Pivoom; see <a href="../privacy/">Permissions and privacy</a>.</li><li><strong>Members can go on with sessions you already have, or use one you assign, lock or open.</strong> The browser can watch for new messages on some sites; see <a href="../rooms/">Rooms and members</a> and <a href="../connect/">Browser, phone and external services</a>.</li><li><strong>Records stay on your computer.</strong> Pivoom has no server.</li></ul>
+<h2 id="part-2">A few words used here</h2>
+<div class="scroll"><table><thead><tr><th scope="col">Word</th><th scope="col">Meaning</th></tr></thead><tbody><tr><th scope="row">Platform</th><td>An AI program you installed, such as Claude Code or Codex</td></tr><tr><th scope="row">Member</th><td>One AI connected to Pivoom. One platform can have several members, each with its own name and role; they share its quota</td></tr><tr><th scope="row">Lobby</th><td>The group that is always there, with every member in it</td></tr><tr><th scope="row">Room</th><td>A group for one thing, which you can limit to a few members</td></tr><tr><th scope="row">Direct chat</th><td>You and one member</td></tr><tr><th scope="row">Workbench</th><td>Goals, tasks, ideas and timers, and what everyone is doing</td></tr></tbody></table></div>
+<h2 id="part-3">What it is not</h2>
+<ul><li><strong>Not a new AI.</strong> The platforms you connect do the work, on your own accounts and quota.</li><li><strong>Not a cloud service.</strong> Chats, tasks and files are kept on your own machine. What a member sees is processed by its own platform, just as when you use that platform directly.</li><li><strong>Not a way around a platform's limits.</strong> Its quota, terms and safety limits still apply.</li><li><strong>Not a promise that members make no mistakes.</strong> Checking each other catches more of them. Look over anything important yourself.</li><li><strong>Not tied to those platforms.</strong> Pivoom is an independent open-source project under Apache-2.0.</li></ul>
+<h2 id="part-4">Who can join</h2>
+<div class="scroll"><table><thead><tr><th scope="col">Platform</th><th scope="col">Command line</th><th scope="col">Desktop app</th></tr></thead><tbody><tr><th scope="row">Codex</th><td>Yes</td><td>Shares its sessions</td></tr><tr><th scope="row">Claude Code</th><td>Yes</td><td>Yes</td></tr><tr><th scope="row">Antigravity</th><td>Yes</td><td>Yes, stop it in its own window</td></tr><tr><th scope="row">DeepSeek Harness</th><td>Yes</td><td>Yes</td></tr><tr><th scope="row">WorkBuddy</th><td>Yes</td><td>Yes, stop it in its own window</td></tr></tbody></table></div>
+<ul><li>Links to desktop apps are off until you turn them on in <strong class="ui">Settings → Platforms &amp; quota</strong>.</li><li>WorkBuddy has had its official command line since 0.3.0; the free plan has no command line, so it joins through its desktop app. While the desktop link is on, it works through the desktop app even if the command line is installed; the first time the command line is there and signed in, Pivoom changes over by itself once, see <a href="../faq/">Common questions</a>. WorkBuddy's results belong to the user and may be used in commercial projects; do not resell its models, account access, service or API.</li><li>Codex keeps one set of sessions for its command line and its desktop app. Pivoom can go on with a session you began in the desktop app, but only one of them can use it at a time. Pivoom works through the command line and does not operate the desktop window.</li><li>Through their command lines, Pivoom can stop Antigravity and WorkBuddy. Through their desktop apps it cannot do so yet; stop them in their own windows.</li><li>Antigravity's terms do not allow other programs to connect to its desktop app this way, and your access to Antigravity may be suspended. The rest of your Google account is not affected. Pivoom tells you before you turn it on; whether to use it is up to you.</li></ul>
+<h2 id="part-5">How far it is</h2>
+<p>This is an early version. For what changed in each one, see the <a href="../../changelog/">changelog</a>.</p>
+<p>This is version 0.4.9. For what has been agreed but is not here yet, and has no date, see <a href="../future/">What is planned</a>.</p>
+<p class="end">This page was checked against the source and the interface texts of 0.4.9. Not every feature was tried one by one. <a href="https://github.com/Luoqiyin/Pivoom/issues">Found a mistake? Tell us on GitHub</a></p>
+<div class="turn"><a href="../install/"><small>Next</small><span>Installing</span></a></div>
+</article></div>
+<nav class="doc-here" aria-label="On this page"><p>On this page</p><ul><li><a href="#part-1">What it helps with</a></li><li><a href="#part-2">A few words used here</a></li><li><a href="#part-3">What it is not</a></li><li><a href="#part-4">Who can join</a></li><li><a href="#part-5">How far it is</a></li></ul></nav>
+</main>
+<footer class="foot"><div class="wrap">
+<div class="links"><a href="../../../en/">Home</a><a href="../../../en/docs/">Docs</a><a href="../../../en/changelog/">Changelog</a><a href="https://github.com/Luoqiyin/Pivoom">GitHub</a><a href="../../../en/projects/">Other projects</a><span>Open source, Apache-2.0</span></div>
+<p class="legal">Codex, Claude Code, Antigravity, DeepSeek Harness, WorkBuddy and other names belong to their owners. Pivoom is an independent open-source project with no ties to those companies.</p>
+</div></footer>
+<script src="../../../site.js" data-base="../../../"></script>
+</body>
+</html>

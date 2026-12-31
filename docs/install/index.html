@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>安装 · 枢间</title>
+<meta name="description" content="要准备什么，怎么从源码运行">
+<link rel="canonical" href="https://pivoom.com/docs/install/">
+<link rel="alternate" hreflang="zh-CN" href="https://pivoom.com/docs/install/">
+<link rel="alternate" hreflang="en" href="https://pivoom.com/en/docs/install/">
+<meta property="og:title" content="安装 · 枢间">
+<meta property="og:description" content="要准备什么，怎么从源码运行">
+<meta property="og:image" content="https://pivoom.com/img/hall-zh-paper-ink.webp">
+<link rel="icon" type="image/svg+xml" href="../../icon.svg">
+<script>(() => {
+  let id = null
+  try { id = localStorage.getItem('pivoom.site.theme') } catch {}
+  const root = document.documentElement
+  if (!/^[a-z-]+$/.test(id ?? '')) id = null
+  root.dataset.theme = id ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'midnight-slate' : 'paper-ink')
+  root.classList.add('js')
+})()</script>
+<link rel="stylesheet" href="../../themes.css">
+<link rel="stylesheet" href="../../site.css">
+<link rel="stylesheet" href="../../docs.css">
+</head>
+<body>
+<a class="skip" href="#main">跳到正文</a>
+<header class="top"><div class="wrap">
+<a class="brand" href="../../"><img src="../../icon.svg" alt="" width="30" height="30"><span>枢间</span></a>
+<nav><a href="../../">首页</a><a href="../../docs/">文档</a><a href="../../changelog/">更新日志</a><a href="../../projects/">其他项目</a><a class="wide" href="https://github.com/Luoqiyin/Pivoom">GitHub</a></nav><a href="../../en/docs/install/" lang="en" class="swap">English</a>
+</div></header>
+<main id="main" class="wrap docs">
+<nav class="doc-list" aria-label="文档目录"><p><a href="../">文档</a></p><ul><li><a href="../what/">枢间是什么，不是什么</a></li><li><a href="../install/" aria-current="page">安装</a></li><li><a href="../first-use/">第一次使用</a></li><li><a href="../rooms/">房间和成员</a></li><li><a href="../workbench/">工作台</a></li><li><a href="../connect/">浏览器、手机和外部服务</a></li><li><a href="../privacy/">权限和隐私</a></li><li><a href="../future/">以后要做的</a></li><li><a href="../faq/">常见问题</a></li></ul></nav>
+<div><details class="doc-menu"><summary>文档目录</summary><nav aria-label="文档目录"><ul><li><a href="../what/">枢间是什么，不是什么</a></li><li><a href="../install/" aria-current="page">安装</a></li><li><a href="../first-use/">第一次使用</a></li><li><a href="../rooms/">房间和成员</a></li><li><a href="../workbench/">工作台</a></li><li><a href="../connect/">浏览器、手机和外部服务</a></li><li><a href="../privacy/">权限和隐私</a></li><li><a href="../future/">以后要做的</a></li><li><a href="../faq/">常见问题</a></li></ul></nav></details>
+<article>
+<h1>安装</h1>
+<p class="lead">要准备什么，怎么从源码运行</p>
+<p class="fits">适用于 0.4.9 · 更新于 2026 年 12 月 31 日</p><p class="behind">GitHub 上现在能下载的是 0.1.0，比这个网站介绍的 0.4.9 旧，手机和平板画面、外部服务等还没有。0.4.9 的代码还在整理，整理好会放上去。</p>
+<p>现在没有现成的安装包，要从源码运行，或者自己打一个安装程序。</p>
+<figure class="shot pick" data-kind="draw" data-name="terminal"><fieldset><legend>要做的事</legend><label><input type="radio" name="pick2" checked><span>第一次运行</span></label><label><input type="radio" name="pick2"><span>更新</span></label><label><input type="radio" name="pick2"><span>做安装程序</span></label></fieldset><div class="pick-part"><h4>第一次运行</h4><pre class="pick-term"><code><span class="cmd">git clone https://github.com/Luoqiyin/Pivoom.git</span><span class="say"># 把源码下载到当前文件夹</span><span class="cmd">cd Pivoom\desktop</span><span class="cmd">pnpm install</span><span class="say"># 装需要的东西，要等一会儿</span><span class="cmd">pnpm run start</span><span class="say"># 第一次会下载 Electron，然后窗口打开</span></code></pre></div><div class="pick-part"><h4>更新</h4><pre class="pick-term"><code><span class="say"># 先从托盘退出枢间，再到 Pivoom\desktop 里</span><span class="cmd">git pull</span><span class="cmd">pnpm install</span><span class="cmd">pnpm run start</span><span class="say"># 聊天和设置都在，左下角会提示一次新版本</span></code></pre></div><div class="pick-part"><h4>做安装程序</h4><pre class="pick-term"><code><span class="say"># 在 Pivoom\desktop 里</span><span class="cmd">pnpm run pack</span><span class="say"># 第一次会下载 NSIS</span><span class="say"># 做好的在 desktop/out/dist 里：Pivoom-Setup-版本号.exe</span></code></pre></div><figcaption>三件事各要哪几条命令。<code>#</code> 后面是说明，不用输。 <small>示意</small></figcaption></figure>
+<h2 id="part-1">要准备什么</h2>
+<ul><li>Windows 10 或 11，64 位</li><li><a href="https://git-scm.com/">Git</a>，用来下载源码</li><li><a href="https://nodejs.org/">Node.js</a> 24 以上</li><li><a href="https://pnpm.io/">pnpm</a> 10 或 11</li><li>至少一个 AI 平台，已经装好并登录：Codex、Claude Code、Antigravity、DeepSeek Harness 或 WorkBuddy</li></ul>
+<p>不确定装没装好，在 PowerShell 里运行下面两行，能看到版本号就行：</p>
+<pre tabindex="0"><code>node --version
+pnpm --version</code></pre>
+<h2 id="part-2">下载并运行</h2>
+<p>打开 PowerShell，进到你想放源码的文件夹，依次运行：</p>
+<pre tabindex="0"><code>git clone https://github.com/Luoqiyin/Pivoom.git
+cd Pivoom\desktop
+pnpm install
+pnpm run start</code></pre>
+<p>第一次运行会联网下载 Electron，要等一会儿。下载断了，把刚才那条命令再运行一次。</p>
+<p>看到<span class="ui">「欢迎来到枢间」</span>就好了，接着看<a href="../first-use/">第一次使用</a>。</p>
+<h2 id="part-3">想要安装程序</h2>
+<p>在 <code>Pivoom\desktop</code> 里运行：</p>
+<pre tabindex="0"><code>pnpm run pack</code></pre>
+<p>做好的安装程序在 <code>desktop/out/dist</code> 里，名字是 <code>Pivoom-Setup-版本号.exe</code>。第一次打包还会下载 NSIS。</p>
+<p>它没有代码签名，Windows 可能会提示「未知发布者」。只安装你自己从官方仓库打出来的，别人转发的不要装。</p>
+<p>只要一个不用安装的文件夹，就运行 <code>node tools/pack.mjs --dir</code>。</p>
+<h2 id="part-4">更新到新版本</h2>
+<p>先从托盘退出枢间，再在 <code>Pivoom\desktop</code> 里运行：</p>
+<pre tabindex="0"><code>git pull
+pnpm install
+pnpm run start</code></pre>
+<p>用安装程序装的，更新源码后重新运行 <code>pnpm run pack</code>，再装一次新的。聊天和设置不在源码文件夹里，更新不会动它们。</p>
+<p>更新后第一次打开，左边目录底部会提示一次。点版本号能看到更新日志。</p>
+<h2 id="part-5">卸载</h2>
+<p>用安装程序装的，在 Windows 的「已安装的应用」里卸载。卸载时会问你要不要一起删掉聊天和设置，默认留着。</p>
+<p>从源码运行的，删掉源码文件夹就行，聊天和设置还留在电脑上。它们在哪里，删之前先到<span class="ui">「设置 → 安全、记忆与数据」</span>里看一眼。</p>
+<h2 id="part-6">还没验过的</h2>
+<ul><li>在全新的电脑上从头装一遍</li><li>英文版 Windows</li><li>完整的卸载过程</li><li>macOS 和 Linux：没有做，也没有试过</li></ul>
+<p class="end">这一页按 0.4.9 的源码和界面文字核对过，没有把每个功能都逐项点过一遍。 <a href="https://github.com/Luoqiyin/Pivoom/issues">发现写错了，请到 GitHub 上告诉我们</a></p>
+<div class="turn"><a href="../what/"><small>上一页</small><span>枢间是什么，不是什么</span></a><a href="../first-use/"><small>下一页</small><span>第一次使用</span></a></div>
+</article></div>
+<nav class="doc-here" aria-label="本页内容"><p>本页内容</p><ul><li><a href="#part-1">要准备什么</a></li><li><a href="#part-2">下载并运行</a></li><li><a href="#part-3">想要安装程序</a></li><li><a href="#part-4">更新到新版本</a></li><li><a href="#part-5">卸载</a></li><li><a href="#part-6">还没验过的</a></li></ul></nav>
+</main>
+<footer class="foot"><div class="wrap">
+<div class="links"><a href="../../">首页</a><a href="../../docs/">文档</a><a href="../../changelog/">更新日志</a><a href="https://github.com/Luoqiyin/Pivoom">GitHub</a><a href="../../projects/">其他项目</a><span>Apache-2.0 开源</span></div>
+<p class="legal">Codex、Claude Code、Antigravity、DeepSeek Harness、WorkBuddy 等名称归各自的公司所有。枢间是独立的开源项目，和它们没有隶属或合作关系。</p>
+</div></footer>
+<script src="../../site.js" data-base="../../"></script>
+</body>
+</html>

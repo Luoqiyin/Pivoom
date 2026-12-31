@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>第一次使用 · 枢间</title>
+<meta name="description" content="接入第一位成员，说第一句话">
+<link rel="canonical" href="https://pivoom.com/docs/first-use/">
+<link rel="alternate" hreflang="zh-CN" href="https://pivoom.com/docs/first-use/">
+<link rel="alternate" hreflang="en" href="https://pivoom.com/en/docs/first-use/">
+<meta property="og:title" content="第一次使用 · 枢间">
+<meta property="og:description" content="接入第一位成员，说第一句话">
+<meta property="og:image" content="https://pivoom.com/img/hall-zh-paper-ink.webp">
+<link rel="icon" type="image/svg+xml" href="../../icon.svg">
+<script>(() => {
+  let id = null
+  try { id = localStorage.getItem('pivoom.site.theme') } catch {}
+  const root = document.documentElement
+  if (!/^[a-z-]+$/.test(id ?? '')) id = null
+  root.dataset.theme = id ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'midnight-slate' : 'paper-ink')
+  root.classList.add('js')
+})()</script>
+<link rel="stylesheet" href="../../themes.css">
+<link rel="stylesheet" href="../../site.css">
+<link rel="stylesheet" href="../../docs.css">
+</head>
+<body>
+<a class="skip" href="#main">跳到正文</a>
+<header class="top"><div class="wrap">
+<a class="brand" href="../../"><img src="../../icon.svg" alt="" width="30" height="30"><span>枢间</span></a>
+<nav><a href="../../">首页</a><a href="../../docs/">文档</a><a href="../../changelog/">更新日志</a><a href="../../projects/">其他项目</a><a class="wide" href="https://github.com/Luoqiyin/Pivoom">GitHub</a></nav><a href="../../en/docs/first-use/" lang="en" class="swap">English</a>
+</div></header>
+<main id="main" class="wrap docs">
+<nav class="doc-list" aria-label="文档目录"><p><a href="../">文档</a></p><ul><li><a href="../what/">枢间是什么，不是什么</a></li><li><a href="../install/">安装</a></li><li><a href="../first-use/" aria-current="page">第一次使用</a></li><li><a href="../rooms/">房间和成员</a></li><li><a href="../workbench/">工作台</a></li><li><a href="../connect/">浏览器、手机和外部服务</a></li><li><a href="../privacy/">权限和隐私</a></li><li><a href="../future/">以后要做的</a></li><li><a href="../faq/">常见问题</a></li></ul></nav>
+<div><details class="doc-menu"><summary>文档目录</summary><nav aria-label="文档目录"><ul><li><a href="../what/">枢间是什么，不是什么</a></li><li><a href="../install/">安装</a></li><li><a href="../first-use/" aria-current="page">第一次使用</a></li><li><a href="../rooms/">房间和成员</a></li><li><a href="../workbench/">工作台</a></li><li><a href="../connect/">浏览器、手机和外部服务</a></li><li><a href="../privacy/">权限和隐私</a></li><li><a href="../future/">以后要做的</a></li><li><a href="../faq/">常见问题</a></li></ul></nav></details>
+<article>
+<h1>第一次使用</h1>
+<p class="lead">接入第一位成员，说第一句话</p>
+<p class="fits">适用于 0.4.9 · 更新于 2026 年 12 月 31 日</p><p class="behind">GitHub 上现在能下载的是 0.1.0，比这个网站介绍的 0.4.9 旧，手机和平板画面、外部服务等还没有。0.4.9 的代码还在整理，整理好会放上去。</p>
+<p>先确认你的 AI 平台已经登录，单独打开时能正常对话。枢间不代管账号，也不要你的平台密码。</p>
+<div class="scroll"><table><thead><tr><th scope="col">平台</th><th scope="col">用什么登录</th></tr></thead><tbody><tr><th scope="row">Claude Code</th><td>Claude 账号</td></tr><tr><th scope="row">Codex</th><td>ChatGPT 或 OpenAI 账号</td></tr><tr><th scope="row">Antigravity</th><td>Google 账号</td></tr><tr><th scope="row">DeepSeek Harness</th><td>DeepSeek 账号或 API 密钥</td></tr><tr><th scope="row">WorkBuddy</th><td>WorkBuddy 账号</td></tr></tbody></table></div>
+<p>Codex 的桌面程序和命令行用同一批会话：你在桌面里开的，枢间能接着用；同一条不能两边同时用，要等那边放手。</p>
+<h2 id="part-1">一、请第一位成员进来</h2>
+<ol><li>打开枢间，它会列出这台电脑上找到的 AI。</li><li>勾上想请的，点列表下面的邀请按钮。</li><li>枢间会弹出一个小窗口，写明会做什么。看过再确认。</li><li>它会给每位发一句测试的话，用掉很少一点额度。接通的会先进大厅。</li></ol>
+<p>装一款就能聊，装两款就能互相核对。</p>
+<p>没找到的话，先装好并登录，再点<span class="ui">「再找一遍」</span>。还不想装，可以点<span class="ui">「看看它们怎么合作」</span>，那是只读示例，不用额度。</p>
+<h2 id="part-2">二、说第一句话</h2>
+<p>直接在大厅里说就行。第一次会有几张现成的卡片，点一下会填进输入框，改好再发。</p>
+<p>比如：</p>
+<blockquote><p>帮我写一封请一天假的邮件，客气但不啰嗦：一位先写，另一位挑毛病，改好再给我。</p></blockquote>
+<p>只想找某一位，先打 <code>@</code>，再选名字。</p>
+<h2 id="part-3">三、看它怎么做</h2>
+<ul><li>消息下面会写谁看过了、谁接了、做到哪一步。点<span class="ui">「看过程」</span>能看到它读了什么、改了什么。</li><li>要改文件、联网，或者运行来申请的命令时，新成员会先问你。你不回应，就不会执行。</li><li>要你拍板的事，会用卡片问你，也会出现在<span class="ui">「待我处理」</span>里。</li></ul>
+<figure class="shot" data-kind="pic" data-name="add"><div class="shot-box"><picture data-pic="at-add" data-lang="zh"><source media="(max-width: 700px) and (prefers-color-scheme: dark)" srcset="../../img/at-add-zh-dark-phone.webp" width="350" height="520"><source media="(max-width: 700px)" srcset="../../img/at-add-zh-light-phone.webp" width="350" height="520"><source media="(prefers-color-scheme: dark)" srcset="../../img/at-add-zh-dark-wide.webp" width="720" height="560"><img src="../../img/at-add-zh-light-wide.webp" width="720" height="560" alt="接入成员的页面：每个平台一张卡，写着接了谁。" loading="lazy"></picture></div><figcaption>「接入成员」会在电脑上找已经装好的平台。同一个平台可以再接一位。 <small>0.4.9 的界面，示例数据</small></figcaption></figure>
+<figure class="shot" data-kind="try" data-name="approval" data-title="示例界面: GPT 想新建一个文件，要你点头才动手。同意和拒绝都点一下看看。" data-lang="zh"><div class="shot-box"><picture data-pic="at-approval" data-lang="zh"><source media="(max-width: 700px) and (prefers-color-scheme: dark)" srcset="../../img/at-approval-zh-dark-phone.webp" width="350" height="520"><source media="(max-width: 700px)" srcset="../../img/at-approval-zh-light-phone.webp" width="350" height="520"><source media="(prefers-color-scheme: dark)" srcset="../../img/at-approval-zh-dark-wide.webp" width="720" height="560"><img src="../../img/at-approval-zh-light-wide.webp" width="720" height="560" alt="一张审批卡：GPT 想新建文件「读书笔记.md」，下面三个按钮是不允许、这里都允许、允许这一次。" loading="lazy"></picture><button type="button" class="shot-open" hidden>点开试试</button></div><figcaption>GPT 想新建一个文件，要你点头才动手。同意和拒绝都点一下看看。 <small>0.4.9 的界面，示例数据</small> <a href="../../try/app/index.html?lang=zh&amp;play=still&amp;at=approval">单独打开</a> <button type="button" class="link shot-again" hidden>重来</button></figcaption></figure>
+<figure class="shot" data-kind="pic" data-name="process"><div class="shot-box"><picture data-pic="at-process" data-lang="zh"><source media="(max-width: 700px) and (prefers-color-scheme: dark)" srcset="../../img/at-process-zh-dark-phone.webp" width="350" height="520"><source media="(max-width: 700px)" srcset="../../img/at-process-zh-light-phone.webp" width="350" height="520"><source media="(prefers-color-scheme: dark)" srcset="../../img/at-process-zh-dark-wide.webp" width="720" height="560"><img src="../../img/at-process-zh-light-wide.webp" width="720" height="560" alt="点开后的工作过程：先看你平时的偏好，读文件、搜索，有一步没成，最后写入候选清单。" loading="lazy"></picture></div><figcaption>点开就是它做事的过程，没做成的那一步也写着。 <small>0.4.9 的界面，示例数据</small></figcaption></figure>
+<h2 id="part-4">四、认一认界面</h2>
+<ul><li><strong>左边</strong>是目录：<span class="ui">「待我处理」</span>、<span class="ui">「工作台」</span>、<span class="ui">「记忆」</span>、<span class="ui">「收藏」</span>、<span class="ui">「浏览器」</span>，下面是房间、私聊和成员。</li><li><strong>中间</strong>是聊天。</li><li><strong>右边</strong>是详情。点成员看它的权限、模型和额度，点房间名看房间的设置。</li></ul>
+<p>关掉窗口后，枢间默认还在托盘里运行，成员会接着做事。要真正退出，在托盘图标上点右键，选退出。</p>
+<h2 id="part-5">五、改几样常用的</h2>
+<p>都在<span class="ui">「设置」</span>里，改了马上生效：</p>
+<ul><li><strong>称呼和语言</strong>：<span class="ui">「通用与外观」</span>。界面有中文和英文。</li><li><strong>主题</strong>：也在这一页。自带 10 套，能跟着系统切换深浅色，也能导入自定义主题和头像包；自定义主题脚本默认关着。系统开了「减少透明度」时会自动退回不透明。看不清小字或在强光下用，选<span class="ui">「无障碍高对比」</span>：黑白分明，描边更粗，字也大一些。</li><li><strong>额度用到多少停手</strong>：<span class="ui">「平台与额度」</span>。默认用到底，想留一点就调低。</li><li><strong>再接一位</strong>：<span class="ui">「平台与额度」</span>，或者目录里的<span class="ui">「接入成员」</span>。</li><li><strong>提醒与安静</strong>：<span class="ui">「提醒与快捷键」</span>。桌面通知、房间日常讨论提醒和仅成员房间的提醒可以分别设；还能设休息时段、安静时成员能不能自己开话题，以及自主发言的额度上限。</li><li><strong>启动与托盘</strong>：<span class="ui">「通用与外观」</span>。可以设开机时启动；关窗口后默认继续在托盘运行。</li></ul>
+<figure class="shot" data-kind="try" data-name="themes" data-title="示例界面: 点一套主题，这一页也跟着换。" data-lang="zh"><div class="shot-box"><picture data-pic="at-themes" data-lang="zh"><source media="(max-width: 700px) and (prefers-color-scheme: dark)" srcset="../../img/at-themes-zh-dark-phone.webp" width="350" height="520"><source media="(max-width: 700px)" srcset="../../img/at-themes-zh-light-phone.webp" width="350" height="520"><source media="(prefers-color-scheme: dark)" srcset="../../img/at-themes-zh-dark-wide.webp" width="720" height="560"><img src="../../img/at-themes-zh-light-wide.webp" width="720" height="560" alt="设置里的主题：十套主题的缩略图。" loading="lazy"></picture><button type="button" class="shot-open" hidden>点开试试</button></div><figcaption>点一套主题，这一页也跟着换。 <small>0.4.9 的界面，示例数据</small> <a href="../../try/app/index.html?lang=zh&amp;play=still&amp;at=themes">单独打开</a> <button type="button" class="link shot-again" hidden>重来</button></figcaption></figure>
+<figure class="shot" data-kind="pic" data-name="notify"><div class="shot-box"><picture data-pic="at-notify" data-lang="zh"><source media="(max-width: 700px) and (prefers-color-scheme: dark)" srcset="../../img/at-notify-zh-dark-phone.webp" width="350" height="520"><source media="(max-width: 700px)" srcset="../../img/at-notify-zh-light-phone.webp" width="350" height="520"><source media="(prefers-color-scheme: dark)" srcset="../../img/at-notify-zh-dark-wide.webp" width="720" height="560"><img src="../../img/at-notify-zh-light-wide.webp" width="720" height="560" alt="设置里的提醒：桌面通知、房间里的日常讨论、仅成员的房间，各有各的开关。" loading="lazy"></picture></div><figcaption>哪些事要提醒你，分开设。要你批准的事总会提示。 <small>0.4.9 的界面，示例数据</small></figcaption></figure>
+<figure class="shot" data-kind="pic" data-name="quota"><div class="shot-box"><picture data-pic="at-quota" data-lang="zh"><source media="(max-width: 700px) and (prefers-color-scheme: dark)" srcset="../../img/at-quota-zh-dark-phone.webp" width="350" height="520"><source media="(max-width: 700px)" srcset="../../img/at-quota-zh-light-phone.webp" width="350" height="520"><source media="(prefers-color-scheme: dark)" srcset="../../img/at-quota-zh-dark-wide.webp" width="720" height="560"><img src="../../img/at-quota-zh-light-wide.webp" width="720" height="560" alt="设置里的「额度用到多少停手」：四个平台各有一个百分比。" loading="lazy"></picture></div><figcaption>每个平台用到多少就停手，由你填。默认是 100%。 <small>0.4.9 的界面，示例数据</small></figcaption></figure>
+<h2 id="part-6">快捷键</h2>
+<div class="scroll"><table><thead><tr><th scope="col">按键</th><th scope="col">做什么</th></tr></thead><tbody><tr><th scope="row">Ctrl + K</th><td>找房间、成员和说过的话</td></tr><tr><th scope="row">Ctrl + ,</th><td>打开或关上设置</td></tr><tr><th scope="row">Ctrl + B</th><td>收起或展开目录</td></tr><tr><th scope="row">Alt + ←</th><td>回到上一处</td></tr><tr><th scope="row">Alt + ↑ / ↓</th><td>上一个、下一个房间</td></tr><tr><th scope="row">Enter</th><td>发送</td></tr><tr><th scope="row">Shift + Enter</th><td>换行</td></tr><tr><th scope="row">Esc</th><td>关上弹出来的东西</td></tr></tbody></table></div>
+<p>0.4.9 里快捷键只能看，还不能改。</p>
+<h2 id="part-7">还没有的</h2>
+<p>语音输入在 0.4.9 的应用里还不能用。想用说话代替打字，可以先用 Windows 自带的语音输入（<code>Win + H</code>）。</p>
+<p class="end">这一页按 0.4.9 的源码和界面文字核对过，没有把每个功能都逐项点过一遍。 <a href="https://github.com/Luoqiyin/Pivoom/issues">发现写错了，请到 GitHub 上告诉我们</a></p>
+<div class="turn"><a href="../install/"><small>上一页</small><span>安装</span></a><a href="../rooms/"><small>下一页</small><span>房间和成员</span></a></div>
+</article></div>
+<nav class="doc-here" aria-label="本页内容"><p>本页内容</p><ul><li><a href="#part-1">一、请第一位成员进来</a></li><li><a href="#part-2">二、说第一句话</a></li><li><a href="#part-3">三、看它怎么做</a></li><li><a href="#part-4">四、认一认界面</a></li><li><a href="#part-5">五、改几样常用的</a></li><li><a href="#part-6">快捷键</a></li><li><a href="#part-7">还没有的</a></li></ul></nav>
+</main>
+<footer class="foot"><div class="wrap">
+<div class="links"><a href="../../">首页</a><a href="../../docs/">文档</a><a href="../../changelog/">更新日志</a><a href="https://github.com/Luoqiyin/Pivoom">GitHub</a><a href="../../projects/">其他项目</a><span>Apache-2.0 开源</span></div>
+<p class="legal">Codex、Claude Code、Antigravity、DeepSeek Harness、WorkBuddy 等名称归各自的公司所有。枢间是独立的开源项目，和它们没有隶属或合作关系。</p>
+</div></footer>
+<script src="../../site.js" data-base="../../"></script>
+</body>
+</html>

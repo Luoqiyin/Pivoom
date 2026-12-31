@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>权限和隐私 · 枢间</title>
+<meta name="description" content="四档权限，东西存在哪里，谁看得到">
+<link rel="canonical" href="https://pivoom.com/docs/privacy/">
+<link rel="alternate" hreflang="zh-CN" href="https://pivoom.com/docs/privacy/">
+<link rel="alternate" hreflang="en" href="https://pivoom.com/en/docs/privacy/">
+<meta property="og:title" content="权限和隐私 · 枢间">
+<meta property="og:description" content="四档权限，东西存在哪里，谁看得到">
+<meta property="og:image" content="https://pivoom.com/img/hall-zh-paper-ink.webp">
+<link rel="icon" type="image/svg+xml" href="../../icon.svg">
+<script>(() => {
+  let id = null
+  try { id = localStorage.getItem('pivoom.site.theme') } catch {}
+  const root = document.documentElement
+  if (!/^[a-z-]+$/.test(id ?? '')) id = null
+  root.dataset.theme = id ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'midnight-slate' : 'paper-ink')
+  root.classList.add('js')
+})()</script>
+<link rel="stylesheet" href="../../themes.css">
+<link rel="stylesheet" href="../../site.css">
+<link rel="stylesheet" href="../../docs.css">
+</head>
+<body>
+<a class="skip" href="#main">跳到正文</a>
+<header class="top"><div class="wrap">
+<a class="brand" href="../../"><img src="../../icon.svg" alt="" width="30" height="30"><span>枢间</span></a>
+<nav><a href="../../">首页</a><a href="../../docs/">文档</a><a href="../../changelog/">更新日志</a><a href="../../projects/">其他项目</a><a class="wide" href="https://github.com/Luoqiyin/Pivoom">GitHub</a></nav><a href="../../en/docs/privacy/" lang="en" class="swap">English</a>
+</div></header>
+<main id="main" class="wrap docs">
+<nav class="doc-list" aria-label="文档目录"><p><a href="../">文档</a></p><ul><li><a href="../what/">枢间是什么，不是什么</a></li><li><a href="../install/">安装</a></li><li><a href="../first-use/">第一次使用</a></li><li><a href="../rooms/">房间和成员</a></li><li><a href="../workbench/">工作台</a></li><li><a href="../connect/">浏览器、手机和外部服务</a></li><li><a href="../privacy/" aria-current="page">权限和隐私</a></li><li><a href="../future/">以后要做的</a></li><li><a href="../faq/">常见问题</a></li></ul></nav>
+<div><details class="doc-menu"><summary>文档目录</summary><nav aria-label="文档目录"><ul><li><a href="../what/">枢间是什么，不是什么</a></li><li><a href="../install/">安装</a></li><li><a href="../first-use/">第一次使用</a></li><li><a href="../rooms/">房间和成员</a></li><li><a href="../workbench/">工作台</a></li><li><a href="../connect/">浏览器、手机和外部服务</a></li><li><a href="../privacy/" aria-current="page">权限和隐私</a></li><li><a href="../future/">以后要做的</a></li><li><a href="../faq/">常见问题</a></li></ul></nav></details>
+<article>
+<h1>权限和隐私</h1>
+<p class="lead">四档权限，东西存在哪里，谁看得到</p>
+<p class="fits">适用于 0.4.9 · 更新于 2026 年 12 月 31 日</p><p class="behind">GitHub 上现在能下载的是 0.1.0，比这个网站介绍的 0.4.9 旧，手机和平板画面、外部服务等还没有。0.4.9 的代码还在整理，整理好会放上去。</p>
+<h2 id="levels">四档权限</h2>
+<p>每位成员单独设。点成员，在<span class="ui">「能做什么」</span>里选：</p>
+<div class="scroll"><table><thead><tr><th scope="col">档位</th><th scope="col">直接放行</th><th scope="col">先问你</th></tr></thead><tbody><tr><th scope="row"><span class="ui">「观察」</span></th><td>读取和搜索</td><td>不问，其他一律不放行</td></tr><tr><th scope="row"><span class="ui">「受限」</span></th><td>读取和搜索</td><td>改文件、联网，还有来申请的命令</td></tr><tr><th scope="row"><span class="ui">「信任」</span></th><td>读取和搜索，在工作文件夹里新建和修改</td><td>删除、移动、联网、文件夹以外的操作，还有来申请的命令</td></tr><tr><th scope="row"><span class="ui">「完全」</span></th><td>所有操作，包括删除和运行命令</td><td>不再问你，每次放行都会留记录</td></tr></tbody></table></div>
+<p>新成员从<span class="ui">「受限」</span>开始。放宽时会先问你一次，然后一直有效，直到你改回来。</p>
+<h2 id="part-1">怎么批准</h2>
+<p>成员要做需要你点头的事，会出现一张卡片，写着要做什么、影响哪里。你不回应，就不会执行。</p>
+<ul><li><span class="ui">「允许这一次」</span>：只对这一次有效，下次还会问。</li><li><span class="ui">「这里都允许」</span>：它在这个地方、这个文件夹里再做同一类操作，不用再问。只有枢间认得准的操作才有这个按钮。以后可以在成员面板里收回。</li><li><span class="ui">「不允许」</span>：可以顺手写一句，让它改怎么做。</li></ul>
+<p>Claude 桌面程序会同时弹出确认，哪边先点算哪边。DeepSeek Harness 桌面程序一般也是，它升级后可能变成只能在它那边批。</p>
+<p>卡片上的说明由平台提供，枢间没有核实。看不懂的命令，先不要允许，让成员说清楚。</p>
+<h2 id="not-held">哪些事枢间拦不住</h2>
+<p>枢间只管得到来问它的操作。平台自己已经放行的，枢间拦不住。</p>
+<ul><li><strong>Codex 和 DeepSeek Harness</strong>：只读的命令会直接运行。DeepSeek Harness 的命令要联网，也不拦。</li><li><strong>Claude 桌面程序</strong>：你在那边原本就放行的操作，不会来问。</li><li><strong>Antigravity</strong>：你在它自己的设置里选了「无限制」，它就不会来问。</li><li><strong>WorkBuddy 走命令行</strong>：每次改文件、运行命令都会来问枢间，按你选的档位处理。</li><li><strong>WorkBuddy 走桌面程序</strong>：只按它自己的权限设置做事，枢间拦不住，也不会替你批。</li></ul>
+<h2 id="stop">能不能从枢间叫停</h2>
+<div class="scroll"><table><thead><tr><th scope="col">平台</th><th scope="col">命令行</th><th scope="col">桌面程序</th></tr></thead><tbody><tr><th scope="row">Codex</th><td>能</td><td>会话通用（同一条不能两边同时用）</td></tr><tr><th scope="row">Claude Code</th><td>能</td><td>能</td></tr><tr><th scope="row">Antigravity</th><td>能</td><td>不能，到它自己的窗口里停</td></tr><tr><th scope="row">DeepSeek Harness</th><td>能</td><td>能</td></tr><tr><th scope="row">WorkBuddy</th><td>能</td><td>不能，到它自己的窗口里停</td></tr></tbody></table></div>
+<p>Codex 的桌面程序和命令行用同一批会话；同一条不能两边同时用。枢间走命令行，不操作桌面窗口。Antigravity 和 WorkBuddy 走命令行时，枢间能叫停；走桌面程序时现在还不能，要到它们自己的窗口里停。</p>
+<p>枢间更新后，Claude 和 DeepSeek Harness 的桌面程序可能要各重开一次，才能从枢间停下。</p>
+<figure class="shot pick" data-kind="draw" data-name="stops"><fieldset><legend>平台</legend><label><input type="radio" name="pick3" checked><span>Codex</span></label><label><input type="radio" name="pick3"><span>Claude Code</span></label><label><input type="radio" name="pick3"><span>Antigravity</span></label><label><input type="radio" name="pick3"><span>DeepSeek Harness</span></label><label><input type="radio" name="pick3"><span>WorkBuddy</span></label></fieldset><div class="pick-part"><h4>Codex</h4><ul class="pick-rows"><li><b>命令行</b> <span class="pick-mark is-yes">能停</span><p>枢间走的就是命令行，正在做的能停。</p></li><li><b>桌面程序</b> <span class="pick-mark">会话通用</span><p>你在桌面里开的会话，枢间能接着用。同一条不能两边同时用，要等那边放手。枢间不操作桌面窗口。</p></li></ul></div><div class="pick-part"><h4>Claude Code</h4><ul class="pick-rows"><li><b>命令行</b> <span class="pick-mark is-yes">能停</span><p>正在做的能停。</p></li><li><b>桌面程序</b> <span class="pick-mark is-yes">能停</span><p>也能停。要批准的事两边会同时弹出来，哪边先点算哪边。枢间更新后可能要把它重开一次。</p></li></ul></div><div class="pick-part"><h4>Antigravity</h4><ul class="pick-rows"><li><b>命令行</b> <span class="pick-mark is-yes">能停</span><p>正在做的能停。</p></li><li><b>桌面程序</b> <span class="pick-mark is-no">枢间停不了</span><p>任务交出去以后，要到它自己的窗口里停。</p></li></ul></div><div class="pick-part"><h4>DeepSeek Harness</h4><ul class="pick-rows"><li><b>命令行</b> <span class="pick-mark is-yes">能停</span><p>正在做的能停。只读的命令会直接运行，不来问。</p></li><li><b>桌面程序</b> <span class="pick-mark is-yes">能停</span><p>也能停。枢间更新后可能要把它重开一次。</p></li></ul></div><div class="pick-part"><h4>WorkBuddy</h4><ul class="pick-rows"><li><b>命令行</b> <span class="pick-mark is-yes">能停</span><p>每次改文件、运行命令都会来问枢间。</p></li><li><b>桌面程序</b> <span class="pick-mark is-no">枢间停不了</span><p>要到它自己的窗口里停。它只按自己的权限设置做事。</p></li></ul></div><figcaption>选一个平台，看两种接法的差别。 <small>示意</small></figcaption></figure>
+<h2 id="part-2">东西存在哪里</h2>
+<ul><li>聊天、任务、文件和设置都在这台电脑上，枢间没有自己的服务器。位置在<span class="ui">「设置 → 安全、记忆与数据」</span>里看，也可以换到别的盘。</li><li>成员看到的聊天、图片和文件，会交给它所属的平台处理，和你平时直接用那个平台一样，也适用那家的隐私政策。</li><li>成员的工作过程存 30 天，之后自动删除。你也可以随时清空，不影响聊天记录。</li><li>工作过程里的登录信息会遮住；答复里像密码或密钥的内容也会遮住；交给不认识的工具的内容只写有哪几项，不写正文。</li><li>外部服务的密钥由系统加密后存在本机，成员看不到。以你的身份在这台电脑上运行的其他程序，仍有可能把它解开。</li></ul>
+<h2 id="part-3">谁看得到什么</h2>
+<ul><li>只让房间成员看的房间，别的成员看不到里面说的话。</li><li>私聊只有你和那位成员看得到。</li><li>私聊里谈到的工作要点，默认会整理给其他成员，只给要点，不给原话。不想这样，到<span class="ui">「设置 → 安全、记忆与数据」</span>里关掉<span class="ui">「私聊里的工作结论自动同步到共享工作记忆」</span>。</li><li>某一条不想外传，发之前点亮<span class="ui">「只告诉对方」</span>，或者直接说「别告诉别人」。这样的不共享，和上面的开关无关。</li></ul>
+<h2 id="part-4">成员记住的事</h2>
+<p>成员会记下以后用得着的要点，像密码、密钥的内容枢间会拦下，用平常话说出来的密码也不会记。都在<span class="ui">「记忆」</span>里，你可以改正、标为过时、收回共享，或者让它忘掉。</p>
+<p>收回和忘掉只管枢间里的记忆。已经聊过的平台会话、聊天记录和你自己的备份里可能还有。</p>
+<h2 id="part-5">桌面程序联动</h2>
+<p>接入 Claude Code 或 DeepSeek Harness 时，枢间会在那边装上自己的插件，联动要靠它。没打开联动时，它什么都不做。</p>
+<p>联动默认关着。打开后，成员可以用你在桌面程序里开的对话，里面原来的内容它都看得到。每一项打开前都会写明风险，看过再决定。</p>
+<p>Codex 没有单独的桌面联动开关；它的命令行和桌面程序共用会话。你在桌面里开的会话，枢间能接着用，但同一条不能两边同时用。</p>
+<p>Antigravity 的条款不允许别的程序这样连它的桌面程序，你可能被暂停使用 Antigravity，不影响 Google 账号的其他服务。走命令行不受影响。</p>
+<h2 id="part-6">还没验过的</h2>
+<p>把用了很久的真实数据搬到另一个盘。用临时数据做过自动测试，没有拿真实数据走过。搬之前请先自己备份一份。</p>
+<p class="end">这一页按 0.4.9 的源码和界面文字核对过，没有把每个功能都逐项点过一遍。 <a href="https://github.com/Luoqiyin/Pivoom/issues">发现写错了，请到 GitHub 上告诉我们</a></p>
+<div class="turn"><a href="../connect/"><small>上一页</small><span>浏览器、手机和外部服务</span></a><a href="../future/"><small>下一页</small><span>以后要做的</span></a></div>
+</article></div>
+<nav class="doc-here" aria-label="本页内容"><p>本页内容</p><ul><li><a href="#levels">四档权限</a></li><li><a href="#part-1">怎么批准</a></li><li><a href="#not-held">哪些事枢间拦不住</a></li><li><a href="#stop">能不能从枢间叫停</a></li><li><a href="#part-2">东西存在哪里</a></li><li><a href="#part-3">谁看得到什么</a></li><li><a href="#part-4">成员记住的事</a></li><li><a href="#part-5">桌面程序联动</a></li><li><a href="#part-6">还没验过的</a></li></ul></nav>
+</main>
+<footer class="foot"><div class="wrap">
+<div class="links"><a href="../../">首页</a><a href="../../docs/">文档</a><a href="../../changelog/">更新日志</a><a href="https://github.com/Luoqiyin/Pivoom">GitHub</a><a href="../../projects/">其他项目</a><span>Apache-2.0 开源</span></div>
+<p class="legal">Codex、Claude Code、Antigravity、DeepSeek Harness、WorkBuddy 等名称归各自的公司所有。枢间是独立的开源项目，和它们没有隶属或合作关系。</p>
+</div></footer>
+<script src="../../site.js" data-base="../../"></script>
+</body>
+</html>

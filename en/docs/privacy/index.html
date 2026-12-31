@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Permissions and privacy · Pivoom</title>
+<meta name="description" content="Four levels, where things are kept and who sees them">
+<link rel="canonical" href="https://pivoom.com/en/docs/privacy/">
+<link rel="alternate" hreflang="zh-CN" href="https://pivoom.com/docs/privacy/">
+<link rel="alternate" hreflang="en" href="https://pivoom.com/en/docs/privacy/">
+<meta property="og:title" content="Permissions and privacy · Pivoom">
+<meta property="og:description" content="Four levels, where things are kept and who sees them">
+<meta property="og:image" content="https://pivoom.com/img/hall-en-paper-ink.webp">
+<link rel="icon" type="image/svg+xml" href="../../../icon.svg">
+<script>(() => {
+  let id = null
+  try { id = localStorage.getItem('pivoom.site.theme') } catch {}
+  const root = document.documentElement
+  if (!/^[a-z-]+$/.test(id ?? '')) id = null
+  root.dataset.theme = id ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'midnight-slate' : 'paper-ink')
+  root.classList.add('js')
+})()</script>
+<link rel="stylesheet" href="../../../themes.css">
+<link rel="stylesheet" href="../../../site.css">
+<link rel="stylesheet" href="../../../docs.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap">
+<a class="brand" href="../../../en/"><img src="../../../icon.svg" alt="" width="30" height="30"><span>Pivoom</span></a>
+<nav><a href="../../../en/">Home</a><a href="../../../en/docs/">Docs</a><a href="../../../en/changelog/">Changelog</a><a href="../../../en/projects/">Projects</a><a class="wide" href="https://github.com/Luoqiyin/Pivoom">GitHub</a></nav><a href="../../../docs/privacy/" lang="zh-CN" class="swap">中文</a>
+</div></header>
+<main id="main" class="wrap docs">
+<nav class="doc-list" aria-label="All pages"><p><a href="../">Docs</a></p><ul><li><a href="../what/">What Pivoom is and is not</a></li><li><a href="../install/">Installing</a></li><li><a href="../first-use/">First use</a></li><li><a href="../rooms/">Rooms and members</a></li><li><a href="../workbench/">Workbench</a></li><li><a href="../connect/">Browser, phone and external services</a></li><li><a href="../privacy/" aria-current="page">Permissions and privacy</a></li><li><a href="../future/">What is planned</a></li><li><a href="../faq/">Common questions</a></li></ul></nav>
+<div><details class="doc-menu"><summary>All pages</summary><nav aria-label="All pages"><ul><li><a href="../what/">What Pivoom is and is not</a></li><li><a href="../install/">Installing</a></li><li><a href="../first-use/">First use</a></li><li><a href="../rooms/">Rooms and members</a></li><li><a href="../workbench/">Workbench</a></li><li><a href="../connect/">Browser, phone and external services</a></li><li><a href="../privacy/" aria-current="page">Permissions and privacy</a></li><li><a href="../future/">What is planned</a></li><li><a href="../faq/">Common questions</a></li></ul></nav></details>
+<article>
+<h1>Permissions and privacy</h1>
+<p class="lead">Four levels, where things are kept and who sees them</p>
+<p class="fits">For version 0.4.9 · updated December 31, 2026</p><p class="behind">What you can download from GitHub today is 0.1.0, which is older than the 0.4.9 this site describes. It has no phone and tablet screen and no external services, among other things. The 0.4.9 code is still being prepared and will follow.</p>
+<h2 id="levels">Four levels</h2>
+<p>Each member has its own. Click the member and choose under <strong class="ui">What it can do</strong>:</p>
+<div class="scroll"><table><thead><tr><th scope="col">Level</th><th scope="col">Goes through</th><th scope="col">Asks you first</th></tr></thead><tbody><tr><th scope="row"><strong class="ui">Observe</strong></th><td>Reading and searching</td><td>Does not ask; everything else is refused</td></tr><tr><th scope="row"><strong class="ui">Limited</strong></th><td>Reading and searching</td><td>Changing files, going online, and commands that ask for permission</td></tr><tr><th scope="row"><strong class="ui">Trusted</strong></th><td>Reading and searching, creating and changing files in the working folder</td><td>Deleting, moving, going online, anything outside the folder, and commands that ask for permission</td></tr><tr><th scope="row"><strong class="ui">Full</strong></th><td>Everything, including deleting and running commands</td><td>No longer asks; each time is recorded</td></tr></tbody></table></div>
+<p>New members start at <strong class="ui">Limited</strong>. Widening it asks you once, and it then stays until you change it back.</p>
+<h2 id="part-1">How to approve</h2>
+<p>When a member needs your go-ahead, a card says what it wants to do and what it affects. Without an answer it does not run.</p>
+<ul><li><strong class="ui">Allow once</strong>: only this time; it asks again next time.</li><li><strong class="ui">Always allow here</strong>: more of the same in this place and this folder goes through without asking. The button is only there for actions Pivoom can recognize for certain. You can take it back in the member's panel.</li><li><strong class="ui">Deny</strong>: you can add a line saying what to do instead.</li></ul>
+<p>The Claude desktop app shows the same request, and whichever side answers first counts. The DeepSeek Harness desktop app usually does too; after it updates, approving may only be possible on its side.</p>
+<p>What the card says comes from the platform, and Pivoom has not verified it. If you do not understand a command, do not allow it yet; have the member explain it.</p>
+<h2 id="not-held">What Pivoom cannot hold back</h2>
+<p>Pivoom only decides on actions that ask it. It cannot hold back what a platform already allows by itself.</p>
+<ul><li><strong>Codex and DeepSeek Harness</strong>: read-only commands run right away. Those of DeepSeek Harness may also go online.</li><li><strong>Claude desktop app</strong>: what you already allowed there is not asked.</li><li><strong>Antigravity</strong>: if you set it to “Unrestricted” in its own settings, it does not ask.</li><li><strong>WorkBuddy through the command line</strong>: it asks Pivoom before every file change and command, which is handled by the level you chose.</li><li><strong>WorkBuddy through its desktop app</strong>: it follows only its own permission settings. Pivoom can neither hold it back nor approve for you.</li></ul>
+<h2 id="stop">What can be stopped from Pivoom</h2>
+<div class="scroll"><table><thead><tr><th scope="col">Platform</th><th scope="col">Command line</th><th scope="col">Desktop app</th></tr></thead><tbody><tr><th scope="row">Codex</th><td>Yes</td><td>Shares its sessions (not at the same time on both sides)</td></tr><tr><th scope="row">Claude Code</th><td>Yes</td><td>Yes</td></tr><tr><th scope="row">Antigravity</th><td>Yes</td><td>No, stop it in its own window</td></tr><tr><th scope="row">DeepSeek Harness</th><td>Yes</td><td>Yes</td></tr><tr><th scope="row">WorkBuddy</th><td>Yes</td><td>No, stop it in its own window</td></tr></tbody></table></div>
+<p>Codex keeps one set of sessions for its desktop app and its command line; the same session cannot be used on both sides at once. Pivoom works through the command line and does not operate the desktop window. Through their command lines, Pivoom can stop Antigravity and WorkBuddy; through their desktop apps it cannot do so yet, and you stop them in their own windows.</p>
+<p>After Pivoom updates, the desktop apps of Claude and DeepSeek Harness may each have to be reopened once before they can be stopped from Pivoom.</p>
+<figure class="shot pick" data-kind="draw" data-name="stops"><fieldset><legend>Platform</legend><label><input type="radio" name="pick7" checked><span>Codex</span></label><label><input type="radio" name="pick7"><span>Claude Code</span></label><label><input type="radio" name="pick7"><span>Antigravity</span></label><label><input type="radio" name="pick7"><span>DeepSeek Harness</span></label><label><input type="radio" name="pick7"><span>WorkBuddy</span></label></fieldset><div class="pick-part"><h4>Codex</h4><ul class="pick-rows"><li><b>Command line</b> <span class="pick-mark is-yes">Can be stopped</span><p>Pivoom works through the command line, and work under way can be stopped.</p></li><li><b>Desktop app</b> <span class="pick-mark">Shares its sessions</span><p>Pivoom can go on with a session you opened in the app, but not at the same time: it waits until the app lets go. Pivoom does not operate the window.</p></li></ul></div><div class="pick-part"><h4>Claude Code</h4><ul class="pick-rows"><li><b>Command line</b> <span class="pick-mark is-yes">Can be stopped</span><p>Work under way can be stopped.</p></li><li><b>Desktop app</b> <span class="pick-mark is-yes">Can be stopped</span><p>This works too. Approvals appear on both sides, and the first answer counts. After Pivoom updates, the app may have to be reopened once.</p></li></ul></div><div class="pick-part"><h4>Antigravity</h4><ul class="pick-rows"><li><b>Command line</b> <span class="pick-mark is-yes">Can be stopped</span><p>Work under way can be stopped.</p></li><li><b>Desktop app</b> <span class="pick-mark is-no">Not from Pivoom</span><p>Once a task is handed over, stop it in its own window.</p></li></ul></div><div class="pick-part"><h4>DeepSeek Harness</h4><ul class="pick-rows"><li><b>Command line</b> <span class="pick-mark is-yes">Can be stopped</span><p>Work under way can be stopped. Read-only commands run right away without asking.</p></li><li><b>Desktop app</b> <span class="pick-mark is-yes">Can be stopped</span><p>This works too. After Pivoom updates, the app may have to be reopened once.</p></li></ul></div><div class="pick-part"><h4>WorkBuddy</h4><ul class="pick-rows"><li><b>Command line</b> <span class="pick-mark is-yes">Can be stopped</span><p>It asks Pivoom before every file change and command.</p></li><li><b>Desktop app</b> <span class="pick-mark is-no">Not from Pivoom</span><p>Stop it in its own window. It follows only its own permission settings.</p></li></ul></div><figcaption>Choose a platform to see how its two ways differ. <small>An illustration</small></figcaption></figure>
+<h2 id="part-2">Where things are kept</h2>
+<ul><li>Chats, tasks, files and settings are on this computer; Pivoom has no server. See where in <strong class="ui">Settings → Safety, memory &amp; data</strong>. You can move them to another drive there.</li><li>The chats, pictures and files a member sees are processed by its own platform, just as when you use that platform directly, and under its privacy policy.</li><li>The steps of a member's work are kept for 30 days and then deleted. You can clear them at any time without affecting the chats.</li><li>Sign-in information in a member's work is masked; a reply that looks like a password or key is masked too; what is handed to an unknown tool lists only what kinds of items it has, not the body.</li><li>Keys of external services are encrypted by the system and kept on this computer, and members do not see them. Other programs running as you on this computer may still be able to decrypt them.</li></ul>
+<h2 id="part-3">Who sees what</h2>
+<ul><li>If a room is kept to its members, other members do not see what is said there.</li><li>A direct chat is seen by you and that member only.</li><li>Points about work from a direct chat are passed on to other members by default: the point, not your words. If you do not want this, turn off <strong class="ui">Sync work conclusions from private chats to shared work memory</strong> in <strong class="ui">Settings → Safety, memory &amp; data</strong>.</li><li>To keep one message private, light up <strong class="ui">Only tell this member</strong> before you send it, or just say “don't tell others”. It is then not shared, whatever the switch says.</li></ul>
+<h2 id="part-4">What members remember</h2>
+<p>Members note down what will be useful later. Pivoom holds back what looks like a password or key, and a password said in plain words is not remembered either. It is all in <strong class="ui">Memory</strong>, where you can correct it, mark it as outdated, withdraw sharing, or have it forgotten.</p>
+<p>Withdrawing and forgetting only concern the memory inside Pivoom. Sessions in the platforms, the chat history and your own backups may still have it.</p>
+<h2 id="part-5">Links to desktop apps</h2>
+<p>When you connect Claude Code or DeepSeek Harness, Pivoom installs its own plugin there, which the link needs. While the link is off, the plugin does nothing.</p>
+<p>These are off by default. Once on, members can use conversations you opened in the desktop app and see everything already in them. Each one tells you its risks before you turn it on. Read them, then decide.</p>
+<p>Codex has no separate desktop link switch; its command line and desktop app share sessions. Pivoom can go on with a session you began in the desktop app, but the same session cannot be used on both sides at once.</p>
+<p>Antigravity's terms do not allow other programs to connect to its desktop app this way, and your access to Antigravity may be suspended. The rest of your Google account is not affected. Using its command line is not affected either.</p>
+<h2 id="part-6">Not verified yet</h2>
+<p>Moving real data that has been in use for a long time to another drive. It passed automatic tests with temporary data, but has not been done with real data. Make a backup of your own before you move it.</p>
+<p class="end">This page was checked against the source and the interface texts of 0.4.9. Not every feature was tried one by one. <a href="https://github.com/Luoqiyin/Pivoom/issues">Found a mistake? Tell us on GitHub</a></p>
+<div class="turn"><a href="../connect/"><small>Previous</small><span>Browser, phone and external services</span></a><a href="../future/"><small>Next</small><span>What is planned</span></a></div>
+</article></div>
+<nav class="doc-here" aria-label="On this page"><p>On this page</p><ul><li><a href="#levels">Four levels</a></li><li><a href="#part-1">How to approve</a></li><li><a href="#not-held">What Pivoom cannot hold back</a></li><li><a href="#stop">What can be stopped from Pivoom</a></li><li><a href="#part-2">Where things are kept</a></li><li><a href="#part-3">Who sees what</a></li><li><a href="#part-4">What members remember</a></li><li><a href="#part-5">Links to desktop apps</a></li><li><a href="#part-6">Not verified yet</a></li></ul></nav>
+</main>
+<footer class="foot"><div class="wrap">
+<div class="links"><a href="../../../en/">Home</a><a href="../../../en/docs/">Docs</a><a href="../../../en/changelog/">Changelog</a><a href="https://github.com/Luoqiyin/Pivoom">GitHub</a><a href="../../../en/projects/">Other projects</a><span>Open source, Apache-2.0</span></div>
+<p class="legal">Codex, Claude Code, Antigravity, DeepSeek Harness, WorkBuddy and other names belong to their owners. Pivoom is an independent open-source project with no ties to those companies.</p>
+</div></footer>
+<script src="../../../site.js" data-base="../../../"></script>
+</body>
+</html>

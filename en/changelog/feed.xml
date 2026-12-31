@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xml:lang="en">
+<title>Pivoom · Changelog</title>
+<id>https://pivoom.com/en/changelog/</id>
+<link href="https://pivoom.com/en/changelog/"/>
+<link rel="self" href="https://pivoom.com/en/changelog/feed.xml"/>
+<updated>2026-12-31T00:00:00Z</updated>
+<author><name>Pivoom</name></author>
+<entry>
+<title>Pivoom 0.4.9</title>
+<id>https://pivoom.com/en/changelog/#v0.4.9</id>
+<link href="https://pivoom.com/en/changelog/#v0.4.9"/>
+<updated>2026-12-31T00:00:00Z</updated>
+<content type="html">&lt;section class=&quot;kind kind-fixed&quot;&gt;&lt;h4&gt;Fixed&lt;/h4&gt;&lt;ul&gt;&lt;li&gt;A message you send stays in the chat instead of showing, vanishing for a moment and coming back. One sent while the connection is down waits and goes out once, by itself, when it is back.&lt;/li&gt;&lt;li&gt;Sending, switching rooms, the workbench and &amp;quot;Waiting for me&amp;quot; are faster, also while several members are at work.&lt;/li&gt;&lt;li&gt;DSH desktop 0.4 turns off the plugin Pivoom puts into it, which left its member unreachable. The plugin now fits the new version. Reopen DSH once after this update.&lt;/li&gt;&lt;li&gt;When a member is busy in another room, reconnecting or out of quota, the sidebar and the chat now say the same, with the reason.&lt;/li&gt;&lt;li&gt;What is handed in is checked right away, even if the message mentions somebody who is busy.&lt;/li&gt;&lt;li&gt;If the core stops unexpectedly, the record now names the kind of error and where it happened.&lt;/li&gt;&lt;/ul&gt;&lt;/section&gt;</content>
+</entry>
+<entry>
+<title>Pivoom 0.4.8</title>
+<id>https://pivoom.com/en/changelog/#v0.4.8</id>
+<link href="https://pivoom.com/en/changelog/#v0.4.8"/>
+<updated>2026-12-31T00:00:00Z</updated>
+<content type="html">&lt;section class=&quot;kind kind-fixed&quot;&gt;&lt;h4&gt;Fixed&lt;/h4&gt;&lt;ul&gt;&lt;li&gt;Taking up a member whose conversation has grown very long no longer brings Pivoom to a standstill, so the core no longer restarts over and over and leaves everybody at &amp;quot;Connecting&amp;quot;.&lt;/li&gt;&lt;li&gt;Newer DSH desktop versions come without a separate command file. Pivoom finds them all the same and no longer says the platform is missing.&lt;/li&gt;&lt;/ul&gt;&lt;/section&gt;</content>
+</entry>
+<entry>
+<title>Pivoom 0.4.7</title>
+<id>https://pivoom.com/en/changelog/#v0.4.7</id>
+<link href="https://pivoom.com/en/changelog/#v0.4.7"/>
+<updated>2026-12-31T00:00:00Z</updated>
+<content type="html">&lt;section class=&quot;kind kind-fixed&quot;&gt;&lt;h4&gt;Fixed&lt;/h4&gt;&lt;ul&gt;&lt;li&gt;After Pivoom opens, its core no longer stops answering for long stretches, restarts again and again and takes the members offline with it. When members reconnect, drop out or change quota in quick succession, everything is now looked over once.&lt;/li&gt;&lt;li&gt;If the core does restart, the record says why, how long it had not answered and what it was doing, so the cause can be found.&lt;/li&gt;&lt;/ul&gt;&lt;/section&gt;</content>
+</entry>
+<entry>
+<title>Pivoom 0.4.6</title>
+<id>https://pivoom.com/en/changelog/#v0.4.6</id>
+<link href="https://pivoom.com/en/changelog/#v0.4.6"/>
+<updated>2026-12-31T00:00:00Z</updated>
+<content type="html">&lt;section class=&quot;kind kind-fixed&quot;&gt;&lt;h4&gt;Fixed&lt;/h4&gt;&lt;ul&gt;&lt;li&gt;When a discussion needs a finished piece, it can move on at the deadline if an interrupted task in another room blocks a shared conversation. The group still waits for members who are working and can use late replies.&lt;/li&gt;&lt;/ul&gt;&lt;/section&gt;</content>
+</entry>
+<entry>
+<title>Pivoom 0.4.5</title>
+<id>https://pivoom.com/en/changelog/#v0.4.5</id>
+<link href="https://pivoom.com/en/changelog/#v0.4.5"/>
+<updated>2026-12-30T00:00:00Z</updated>
+<content type="html">&lt;section class=&quot;kind kind-new&quot;&gt;&lt;h4&gt;New&lt;/h4&gt;&lt;ul&gt;&lt;li&gt;Outside services now work by kind of model: 3D, music and speech each follow one common flow. A new model of the same kind can be used once you pick its use and tick it, without waiting for an update of Pivoom.&lt;/li&gt;&lt;li&gt;Alibaba Cloud Model Studio is now one of the built-in providers.&lt;/li&gt;&lt;li&gt;Credits, songs, characters and money each have a limit of their own, and a single model can be held to certain members, rooms and amounts. A unit without a limit keeps its models from being used; it never means unlimited.&lt;/li&gt;&lt;li&gt;The call record says roughly what a call comes to at the listed price.&lt;/li&gt;&lt;li&gt;A feedback item can be let go of or handed to somebody else when its owner cannot go on.&lt;/li&gt;&lt;/ul&gt;&lt;/section&gt;&lt;section class=&quot;kind kind-fixed&quot;&gt;&lt;h4&gt;Fixed&lt;/h4&gt;&lt;ul&gt;&lt;li&gt;A model whose use nobody knows is no longer taken for a chat model: pick its use before ticking it.&lt;/li&gt;&lt;li&gt;Calls whose real cost is unknown stand on a line of their own instead of under another unit.&lt;/li&gt;&lt;li&gt;When a model is not open to a member or to a room, it now says which of the two.&lt;/li&gt;&lt;li&gt;The built-in browser no longer keeps asking you to sign in to a site you are signed in to, and the number on a tab counts conversations not yet read instead of piling up.&lt;/li&gt;&lt;li&gt;Long text typed on an Android device is checked before going on, so nothing is left out or added to what stood there.&lt;/li&gt;&lt;li&gt;A member whose closing words mention somebody who was not woken is told at once.&lt;/li&gt;&lt;li&gt;An order that is sent back brings along the steps still waiting for it.&lt;/li&gt;&lt;/ul&gt;&lt;/section&gt;</content>
+</entry>
+<entry>
+<title>Pivoom 0.4.4</title>
+<id>https://pivoom.com/en/changelog/#v0.4.4</id>
+<link href="https://pivoom.com/en/changelog/#v0.4.4"/>
+<updated>2026-12-30T00:00:00Z</updated>
+<content type="html">&lt;section class=&quot;kind kind-new&quot;&gt;&lt;h4&gt;New&lt;/h4&gt;&lt;ul&gt;&lt;li&gt;What waits for you now holds only what you have to do or decide yourself, with what to do on the first line. What members are seeing to and what is already over are folded away beneath and not counted.&lt;/li&gt;&lt;li&gt;A question that is out of date can be put away without answering it.&lt;/li&gt;&lt;/ul&gt;&lt;/section&gt;&lt;section class=&quot;kind kind-fixed&quot;&gt;&lt;h4&gt;Fixed&lt;/h4&gt;&lt;ul&gt;&lt;li&gt;When the service a member uses has no quota left, it is shown as out of quota and given no work, and goes on by itself once there is some again. It is no longer shown as free. One used-up limit is enough, be it for five hours, the week or the month.&lt;/li&gt;&lt;li&gt;A member stopped at the limit you set yourself is shown as such, with how much is really used, and not as out of quota. After a change of account, a late reading of the former one no longer counts.&lt;/li&gt;&lt;li&gt;A member that is still busy while messages wait is shown as busy, and one whose conversation takes long to open is shown as such.&lt;/li&gt;&lt;li&gt;A conversation with a long history is no longer cut off for not being read within a minute. Only one that stays silent counts as not opening.&lt;/li&gt;&lt;li&gt;While members are busy, Pivoom itself uses about half as much of the processor.&lt;/li&gt;&lt;li&gt;When the model refuses a request in DSH desktop, the real reason is shown instead of no answer.&lt;/li&gt;&lt;li&gt;A member no longer loses sight of its own work because somebody else was called about it.&lt;/li&gt;&lt;li&gt;When a member's progress or change could not be recorded, it is told at once to report again, instead of losing it silently.&lt;/li&gt;&lt;/ul&gt;&lt;/section&gt;</content>
+</entry>
+<entry>
+<title>Pivoom 0.4.3</title>
+<id>https://pivoom.com/en/changelog/#v0.4.3</id>
+<link href="https://pivoom.com/en/changelog/#v0.4.3"/>
+<updated>2026-12-30T00:00:00Z</updated>
+<content type="html">&lt;section class=&quot;kind kind-fixed&quot;&gt;&lt;h4&gt;Fixed&lt;/h4&gt;&lt;ul&gt;&lt;li&gt;When you switch rooms or a new message comes in, messages are shown as soon as they are read. They no longer wait for the workbench and the rest.&lt;/li&gt;&lt;li&gt;The workbench, the list of progress and what waits for you load faster, and while members talk the whole workbench is no longer read again with every message.&lt;/li&gt;&lt;li&gt;Answering by quoting what a member asked you now counts even when that member reports on something else at the same time, and the step goes on.&lt;/li&gt;&lt;li&gt;When a member tries to change to another chat in the browser and it does not open, the chat it had before stays its own.&lt;/li&gt;&lt;li&gt;Before quoting a price, taking an order or delivering, members go by the rules you set for that room and ask you only about what those do not allow. Paying, refunding and giving contact details still always need your word.&lt;/li&gt;&lt;/ul&gt;&lt;/section&gt;</content>
+</entry>
+<entry>
+<title>Pivoom 0.4.2</title>
+<id>https://pivoom.com/en/changelog/#v0.4.2</id>
+<link href="https://pivoom.com/en/changelog/#v0.4.2"/>
+<updated>2026-12-30T00:00:00Z</updated>
+<content type="html">&lt;section class=&quot;kind kind-fixed&quot;&gt;&lt;h4&gt;Fixed&lt;/h4&gt;&lt;ul&gt;&lt;li&gt;A step that waits for your answer is no longer taken as answered when you talk about something else. To answer it for certain, quote its message.&lt;/li&gt;&lt;li&gt;When a new conversation is opened, one of your own from earlier is no longer mistaken for it.&lt;/li&gt;&lt;li&gt;When a member could not open a chat in the browser, that chat no longer stays taken, so another member can go on with it.&lt;/li&gt;&lt;li&gt;When a project is paused and nobody else can check a step, you are told to let the project go on first, not to press a button that does not work yet.&lt;/li&gt;&lt;/ul&gt;&lt;/section&gt;</content>
+</entry>
+<entry>
+<title>Pivoom 0.4.1</title>
+<id>https://pivoom.com/en/changelog/#v0.4.1</id>
+<link href="https://pivoom.com/en/changelog/#v0.4.1"/>
+<updated>2026-12-30T00:00:00Z</updated>
+<content type="html">&lt;section class=&quot;kind kind-new&quot;&gt;&lt;h4&gt;New&lt;/h4&gt;&lt;ul&gt;&lt;li&gt;Ask a member for a look before something is handed in, and what they find is kept with it and shown in the workbench. It does not replace the check, which still comes after the handover.&lt;/li&gt;&lt;/ul&gt;&lt;/section&gt;&lt;section class=&quot;kind kind-fixed&quot;&gt;&lt;h4&gt;Fixed&lt;/h4&gt;&lt;ul&gt;&lt;li&gt;A look before the handover is no longer reported as a check that was not recorded. When one really is not recorded, you are told in plain words why and what comes next.&lt;/li&gt;&lt;li&gt;Where a step names who checks it, a passing word from somebody else no longer counts, and the next step does not start early.&lt;/li&gt;&lt;li&gt;While a project is paused, nobody is called over an unclear check or a fault found; that waits until you go on.&lt;/li&gt;&lt;li&gt;When Antigravity’s desktop app gives no answer, Pivoom no longer waits without a word: the message says that the conversation cannot be opened for now, and it is tried again by itself.&lt;/li&gt;&lt;/ul&gt;&lt;/section&gt;</content>
+</entry>
+<entry>
+<title>Pivoom 0.4.0</title>
+<id>https://pivoom.com/en/changelog/#v0.4.0</id>
+<link href="https://pivoom.com/en/changelog/#v0.4.0"/>
+<updated>2026-12-30T00:00:00Z</updated>
+<content type="html">&lt;section class=&quot;kind kind-new&quot;&gt;&lt;h4&gt;New&lt;/h4&gt;&lt;ul&gt;&lt;li&gt;Both limits of an external service, calls and cost, can be set to no limit. There is still a limit unless you choose otherwise, and you are told first what it may cost.&lt;/li&gt;&lt;li&gt;You choose which files members may send in the browser: only the folders you pick, whatever members judge right, or all files. You are asked before it is widened.&lt;/li&gt;&lt;li&gt;Files sent in the browser are no longer held to 20 MB. Any size may go if the site takes it, and when it does not, the member tells you what the site said.&lt;/li&gt;&lt;li&gt;While Claude Code or DeepSeek Harness is busy with something else in its own window, a message you put in is shown there at once and answered properly afterwards. Open both programs again once after this update.&lt;/li&gt;&lt;/ul&gt;&lt;/section&gt;&lt;section class=&quot;kind kind-fixed&quot;&gt;&lt;h4&gt;Fixed&lt;/h4&gt;&lt;ul&gt;&lt;li&gt;When a member’s desktop conversation is taken up by something else, the message says that it is waiting instead of showing nothing.&lt;/li&gt;&lt;li&gt;Where a platform takes no messages midway, you are told why and what to do.&lt;/li&gt;&lt;li&gt;With the liquid glass theme, a drag in settings and other pages no longer breaks off midway, and a slow click still counts.&lt;/li&gt;&lt;/ul&gt;&lt;/section&gt;</content>
+</entry>
+<entry>
+<title>Pivoom 0.3.0</title>
+<id>https://pivoom.com/en/changelog/#v0.3.0</id>
+<link href="https://pivoom.com/en/changelog/#v0.3.0"/>
+<updated>2026-12-30T00:00:00Z</updated>
+<content type="html">&lt;section class=&quot;kind kind-new&quot;&gt;&lt;h4&gt;New&lt;/h4&gt;&lt;ul&gt;&lt;li&gt;WorkBuddy can join through its official command line: a conversation of its own in each room, a choice of models, pictures, words put in on the way, stopping and permission questions. The desktop way is still there; you choose.&lt;/li&gt;&lt;li&gt;Desktop conversations of Claude Code and DeepSeek Harness can be stopped from Pivoom too. Open both programs again once after this update.&lt;/li&gt;&lt;li&gt;Where a platform cannot be stopped from here, you are told why and where to stop it.&lt;/li&gt;&lt;li&gt;While Codex works, you see a summary of its thinking and which files changed.&lt;/li&gt;&lt;li&gt;When you add an external service, its models are listed from the address and key, for you to tick.&lt;/li&gt;&lt;/ul&gt;&lt;/section&gt;&lt;section class=&quot;kind kind-fixed&quot;&gt;&lt;h4&gt;Fixed&lt;/h4&gt;&lt;ul&gt;&lt;li&gt;A Claude Code desktop conversation that falls silent for a while is no longer taken for disconnected: its answer is not lost, nor asked for twice.&lt;/li&gt;&lt;li&gt;Words put in for DeepSeek Harness no longer slip into the next request after a stop.&lt;/li&gt;&lt;li&gt;A queueing error of WorkBuddy is no longer posted as its answer.&lt;/li&gt;&lt;li&gt;When something is held up, the line says which member it is about.&lt;/li&gt;&lt;li&gt;Coming back to a room no longer shows 99+ new messages for a moment.&lt;/li&gt;&lt;li&gt;Login details are masked wherever they turn up in the steps of a turn. Of what an unknown tool was given, only the names of the fields are shown, never the text.&lt;/li&gt;&lt;li&gt;The steps of Antigravity, DeepSeek Harness and Codex say which file was read, which lines changed and what was searched for.&lt;/li&gt;&lt;li&gt;A tablet taken off its cable goes on over Wi-Fi, and only the device you chose is used, never another phone. When you switch devices or take over, what a member was doing there ends at once. After this update, press Use for it once on the phone page in Settings, and again whenever the tablet has restarted.&lt;/li&gt;&lt;/ul&gt;&lt;/section&gt;</content>
+</entry>
+<entry>
+<title>Pivoom 0.2.0</title>
+<id>https://pivoom.com/en/changelog/#v0.2.0</id>
+<link href="https://pivoom.com/en/changelog/#v0.2.0"/>
+<updated>2026-12-30T00:00:00Z</updated>
+<content type="html">&lt;section class=&quot;kind kind-new&quot;&gt;&lt;h4&gt;New&lt;/h4&gt;&lt;ul&gt;&lt;li&gt;Members can send pictures and files in the built-in browser. You pick the folders and sites in Settings → Browser.&lt;/li&gt;&lt;li&gt;Members are no longer held to a fixed number of browser and phone steps per turn, so long jobs can go on. When one goes in circles, it stops and says so.&lt;/li&gt;&lt;li&gt;When a member calls you with @ in a room, an @ button appears above the message box. Each click goes to the next one.&lt;/li&gt;&lt;li&gt;External services can open their own sign-in window. You are told before access runs out, and can renew it.&lt;/li&gt;&lt;li&gt;The version is shown at the bottom of the sidebar and opens these notes. After each update you are told once.&lt;/li&gt;&lt;/ul&gt;&lt;/section&gt;&lt;section class=&quot;kind kind-fixed&quot;&gt;&lt;h4&gt;Fixed&lt;/h4&gt;&lt;ul&gt;&lt;li&gt;The settings page no longer jumps back up or interrupts typing and choosing.&lt;/li&gt;&lt;li&gt;Remaining quota no longer shows as used up.&lt;/li&gt;&lt;li&gt;A watched message page reconnects by itself, and names of buyers are no longer mixed up.&lt;/li&gt;&lt;li&gt;A chat opened from a product page is checked to be with the right person first, and stops if that is unclear. Your own private chats are not opened.&lt;/li&gt;&lt;li&gt;When a member's answer cannot be read, it is told why and answers again instead of falling silent.&lt;/li&gt;&lt;li&gt;Linked desktop conversations work right after Pivoom is opened again.&lt;/li&gt;&lt;li&gt;Passwords said in everyday words are no longer kept in memory.&lt;/li&gt;&lt;/ul&gt;&lt;/section&gt;</content>
+</entry>
+<entry>
+<title>Pivoom 0.1.0</title>
+<id>https://pivoom.com/en/changelog/#v0.1.0</id>
+<link href="https://pivoom.com/en/changelog/#v0.1.0"/>
+<updated>2026-12-20T00:00:00Z</updated>
+<content type="html">&lt;section class=&quot;kind kind-new&quot;&gt;&lt;h4&gt;New&lt;/h4&gt;&lt;ul&gt;&lt;li&gt;Every version before this one was called 0.1.0, so they are described together here.&lt;/li&gt;&lt;li&gt;Bring in the AI on your computer: Claude Code, Codex, Antigravity, DeepSeek Harness and WorkBuddy.&lt;/li&gt;&lt;li&gt;A lobby and rooms, where members discuss, share the work, hand it in and check each other.&lt;/li&gt;&lt;li&gt;A workbench for goals, to-dos and ideas, and timers for what is due at a certain time.&lt;/li&gt;&lt;li&gt;Memory and handovers: a member goes on with the same work in another conversation.&lt;/li&gt;&lt;li&gt;A built-in browser, the screen of a phone or tablet, and external services. Keys stay on this computer and members never see them.&lt;/li&gt;&lt;li&gt;Chinese and English, and several themes.&lt;/li&gt;&lt;/ul&gt;&lt;/section&gt;&lt;p class=&quot;remark&quot;&gt;&lt;b&gt;Note&lt;/b&gt;The code published on GitHub on 2026-12-26 is also called 0.1.0, but it has neither the phone and tablet screen nor external services. Version 0.4.1 has both.&lt;/p&gt;</content>
+</entry>
+</feed>

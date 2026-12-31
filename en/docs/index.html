@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Docs · Pivoom</title>
+<meta name="description" content="How to use Pivoom, in nine pages, for version 0.4.9.">
+<link rel="canonical" href="https://pivoom.com/en/docs/">
+<link rel="alternate" hreflang="zh-CN" href="https://pivoom.com/docs/">
+<link rel="alternate" hreflang="en" href="https://pivoom.com/en/docs/">
+<meta property="og:title" content="Docs · Pivoom">
+<meta property="og:description" content="How to use Pivoom, in nine pages, for version 0.4.9.">
+<meta property="og:image" content="https://pivoom.com/img/hall-en-paper-ink.webp">
+<link rel="icon" type="image/svg+xml" href="../../icon.svg">
+<script>(() => {
+  let id = null
+  try { id = localStorage.getItem('pivoom.site.theme') } catch {}
+  const root = document.documentElement
+  if (!/^[a-z-]+$/.test(id ?? '')) id = null
+  root.dataset.theme = id ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'midnight-slate' : 'paper-ink')
+  root.classList.add('js')
+})()</script>
+<link rel="stylesheet" href="../../themes.css">
+<link rel="stylesheet" href="../../site.css">
+<link rel="stylesheet" href="../../docs.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap">
+<a class="brand" href="../../en/"><img src="../../icon.svg" alt="" width="30" height="30"><span>Pivoom</span></a>
+<nav><a href="../../en/">Home</a><a href="../../en/docs/" aria-current="page">Docs</a><a href="../../en/changelog/">Changelog</a><a href="../../en/projects/">Projects</a><a class="wide" href="https://github.com/Luoqiyin/Pivoom">GitHub</a></nav><a href="../../docs/" lang="zh-CN" class="swap">中文</a>
+</div></header>
+<main id="main" class="wrap page"><h1>Docs</h1><p class="sub">Nine pages, written for 0.4.9. If you are new, begin with “Installing” and “First use”.</p><p class="behind">What you can download from GitHub today is 0.1.0, which is older than the 0.4.9 this site describes. It has no phone and tablet screen and no external services, among other things. The 0.4.9 code is still being prepared and will follow.</p>
+<ol class="contents"><li><h2><a href="what/">What Pivoom is and is not</a></h2><p>What it helps with and what it leaves alone</p></li>
+<li><h2><a href="install/">Installing</a></h2><p>What you need and how to run it from source</p></li>
+<li><h2><a href="first-use/">First use</a></h2><p>Add your first member and say hello</p></li>
+<li><h2><a href="rooms/">Rooms and members</a></h2><p>Lobby, rooms, direct chats, mentions and stepping in</p></li>
+<li><h2><a href="workbench/">Workbench</a></h2><p>Goals, tasks, ideas, timers, activity and members</p></li>
+<li><h2><a href="connect/">Browser, phone and external services</a></h2><p>How to connect, limit and take over</p></li>
+<li><h2><a href="privacy/">Permissions and privacy</a></h2><p>Four levels, where things are kept and who sees them</p></li>
+<li><h2><a href="future/">What is planned</a></h2><p>Agreed, not here yet, and with no date</p></li>
+<li><h2><a href="faq/">Common questions</a></h2><p>No connection, not stopping, quota used up</p></li></ol>
+<p class="notes">These pages were checked against the source and the interface texts of 0.4.9. Not every feature was tried one by one. What is known to be unverified is said on each page.</p></main>
+<footer class="foot"><div class="wrap">
+<div class="links"><a href="../../en/">Home</a><a href="../../en/docs/">Docs</a><a href="../../en/changelog/">Changelog</a><a href="https://github.com/Luoqiyin/Pivoom">GitHub</a><a href="../../en/projects/">Other projects</a><span>Open source, Apache-2.0</span></div>
+<p class="legal">Codex, Claude Code, Antigravity, DeepSeek Harness, WorkBuddy and other names belong to their owners. Pivoom is an independent open-source project with no ties to those companies.</p>
+</div></footer>
+<script src="../../site.js" data-base="../../"></script>
+</body>
+</html>

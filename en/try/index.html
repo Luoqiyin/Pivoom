@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sample app · Pivoom</title>
+<meta name="description" content="The real interface of Pivoom 0.4.9 with sample data.">
+<link rel="canonical" href="https://pivoom.com/en/try/">
+<link rel="alternate" hreflang="zh-CN" href="https://pivoom.com/try/">
+<link rel="alternate" hreflang="en" href="https://pivoom.com/en/try/">
+<meta property="og:title" content="Sample app · Pivoom">
+<meta property="og:description" content="The real interface of Pivoom 0.4.9 with sample data.">
+<meta property="og:image" content="https://pivoom.com/img/hall-en-paper-ink.webp">
+<link rel="icon" type="image/svg+xml" href="../../icon.svg">
+<script>(() => {
+  let id = null
+  try { id = localStorage.getItem('pivoom.site.theme') } catch {}
+  const root = document.documentElement
+  if (!/^[a-z-]+$/.test(id ?? '')) id = null
+  root.dataset.theme = id ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'midnight-slate' : 'paper-ink')
+  root.classList.add('js')
+})()</script>
+<link rel="stylesheet" href="../../themes.css">
+<link rel="stylesheet" href="../../site.css">
+</head>
+<body class="try">
+<div class="bar"><span>A sample: all data is invented and no AI is contacted.</span><a href="../">Back to the site</a></div>
+<iframe title="Sample app" data-src="../../try/app/index.html?lang=en"></iframe>
+<script src="../../site.js" data-base="../../"></script>
+</body>
+</html>

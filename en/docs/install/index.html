@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Installing · Pivoom</title>
+<meta name="description" content="What you need and how to run it from source">
+<link rel="canonical" href="https://pivoom.com/en/docs/install/">
+<link rel="alternate" hreflang="zh-CN" href="https://pivoom.com/docs/install/">
+<link rel="alternate" hreflang="en" href="https://pivoom.com/en/docs/install/">
+<meta property="og:title" content="Installing · Pivoom">
+<meta property="og:description" content="What you need and how to run it from source">
+<meta property="og:image" content="https://pivoom.com/img/hall-en-paper-ink.webp">
+<link rel="icon" type="image/svg+xml" href="../../../icon.svg">
+<script>(() => {
+  let id = null
+  try { id = localStorage.getItem('pivoom.site.theme') } catch {}
+  const root = document.documentElement
+  if (!/^[a-z-]+$/.test(id ?? '')) id = null
+  root.dataset.theme = id ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'midnight-slate' : 'paper-ink')
+  root.classList.add('js')
+})()</script>
+<link rel="stylesheet" href="../../../themes.css">
+<link rel="stylesheet" href="../../../site.css">
+<link rel="stylesheet" href="../../../docs.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap">
+<a class="brand" href="../../../en/"><img src="../../../icon.svg" alt="" width="30" height="30"><span>Pivoom</span></a>
+<nav><a href="../../../en/">Home</a><a href="../../../en/docs/">Docs</a><a href="../../../en/changelog/">Changelog</a><a href="../../../en/projects/">Projects</a><a class="wide" href="https://github.com/Luoqiyin/Pivoom">GitHub</a></nav><a href="../../../docs/install/" lang="zh-CN" class="swap">中文</a>
+</div></header>
+<main id="main" class="wrap docs">
+<nav class="doc-list" aria-label="All pages"><p><a href="../">Docs</a></p><ul><li><a href="../what/">What Pivoom is and is not</a></li><li><a href="../install/" aria-current="page">Installing</a></li><li><a href="../first-use/">First use</a></li><li><a href="../rooms/">Rooms and members</a></li><li><a href="../workbench/">Workbench</a></li><li><a href="../connect/">Browser, phone and external services</a></li><li><a href="../privacy/">Permissions and privacy</a></li><li><a href="../future/">What is planned</a></li><li><a href="../faq/">Common questions</a></li></ul></nav>
+<div><details class="doc-menu"><summary>All pages</summary><nav aria-label="All pages"><ul><li><a href="../what/">What Pivoom is and is not</a></li><li><a href="../install/" aria-current="page">Installing</a></li><li><a href="../first-use/">First use</a></li><li><a href="../rooms/">Rooms and members</a></li><li><a href="../workbench/">Workbench</a></li><li><a href="../connect/">Browser, phone and external services</a></li><li><a href="../privacy/">Permissions and privacy</a></li><li><a href="../future/">What is planned</a></li><li><a href="../faq/">Common questions</a></li></ul></nav></details>
+<article>
+<h1>Installing</h1>
+<p class="lead">What you need and how to run it from source</p>
+<p class="fits">For version 0.4.9 · updated December 31, 2026</p><p class="behind">What you can download from GitHub today is 0.1.0, which is older than the 0.4.9 this site describes. It has no phone and tablet screen and no external services, among other things. The 0.4.9 code is still being prepared and will follow.</p>
+<p>There is no ready-made installer yet. You run Pivoom from source, or build an installer of your own.</p>
+<figure class="shot pick" data-kind="draw" data-name="terminal"><fieldset><legend>What you want to do</legend><label><input type="radio" name="pick6" checked><span>First run</span></label><label><input type="radio" name="pick6"><span>Update</span></label><label><input type="radio" name="pick6"><span>Build an installer</span></label></fieldset><div class="pick-part"><h4>First run</h4><pre class="pick-term"><code><span class="cmd">git clone https://github.com/Luoqiyin/Pivoom.git</span><span class="say"># downloads the source into this folder</span><span class="cmd">cd Pivoom\desktop</span><span class="cmd">pnpm install</span><span class="say"># fetches what it needs, which takes a while</span><span class="cmd">pnpm run start</span><span class="say"># downloads Electron the first time, then the window opens</span></code></pre></div><div class="pick-part"><h4>Update</h4><pre class="pick-term"><code><span class="say"># quit Pivoom from the tray, then go to Pivoom\desktop</span><span class="cmd">git pull</span><span class="cmd">pnpm install</span><span class="cmd">pnpm run start</span><span class="say"># chats and settings are still there; the sidebar mentions the new version once</span></code></pre></div><div class="pick-part"><h4>Build an installer</h4><pre class="pick-term"><code><span class="say"># in Pivoom\desktop</span><span class="cmd">pnpm run pack</span><span class="say"># downloads NSIS the first time</span><span class="say"># the result is in desktop/out/dist: Pivoom-Setup-&lt;version&gt;.exe</span></code></pre></div><figcaption>The commands for three jobs. What follows a <code>#</code> is only a remark. <small>An illustration</small></figcaption></figure>
+<h2 id="part-1">What you need</h2>
+<ul><li>Windows 10 or 11, 64-bit</li><li><a href="https://git-scm.com/">Git</a>, to download the source</li><li><a href="https://nodejs.org/">Node.js</a> 24 or later</li><li><a href="https://pnpm.io/">pnpm</a> 10 or 11</li><li>At least one AI platform, installed and signed in: Codex, Claude Code, Antigravity, DeepSeek Harness or WorkBuddy</li></ul>
+<p>Not sure what is installed? Run these two lines in PowerShell. Each should print a version number:</p>
+<pre tabindex="0"><code>node --version
+pnpm --version</code></pre>
+<h2 id="part-2">Download and run</h2>
+<p>Open PowerShell, go to the folder where the source should live, and run these in order:</p>
+<pre tabindex="0"><code>git clone https://github.com/Luoqiyin/Pivoom.git
+cd Pivoom\desktop
+pnpm install
+pnpm run start</code></pre>
+<p>The first run downloads Electron, which takes a while. If a download breaks off, run the same command again.</p>
+<p>Once you see <strong class="ui">Welcome to Pivoom</strong>, it works. Go on with <a href="../first-use/">First use</a>.</p>
+<h2 id="part-3">If you want an installer</h2>
+<p>In <code>Pivoom\desktop</code>, run:</p>
+<pre tabindex="0"><code>pnpm run pack</code></pre>
+<p>The installer ends up in <code>desktop/out/dist</code> as <code>Pivoom-Setup-&lt;version&gt;.exe</code>. The first build also downloads NSIS.</p>
+<p>It is not signed, so Windows may warn about an unknown publisher. Install only what you built from the official repository yourself, not a file somebody passed on.</p>
+<p>For a folder that needs no installing, run <code>node tools/pack.mjs --dir</code>.</p>
+<h2 id="part-4">Updating</h2>
+<p>Quit Pivoom from the tray first. Then, in <code>Pivoom\desktop</code>, run:</p>
+<pre tabindex="0"><code>git pull
+pnpm install
+pnpm run start</code></pre>
+<p>If you use the installer, run <code>pnpm run pack</code> again after updating the source and install the new one. Chats and settings are not kept in the source folder, so updating does not touch them.</p>
+<p>The first time you open the new version, the bottom of the sidebar tells you once. Click the version number for the changelog.</p>
+<h2 id="part-5">Uninstalling</h2>
+<p>If you used the installer, uninstall it under “Installed apps” in Windows. It asks whether to delete your chats and settings too, and keeps them unless you say so.</p>
+<p>If you run it from source, delete the source folder. Chats and settings stay on the computer. To know where they are, look in <strong class="ui">Settings → Safety, memory &amp; data</strong> before you delete anything.</p>
+<h2 id="part-6">Not verified yet</h2>
+<ul><li>Installing from scratch on a fresh computer</li><li>English Windows</li><li>Uninstalling, all the way through</li><li>macOS and Linux: not made and not tried</li></ul>
+<p class="end">This page was checked against the source and the interface texts of 0.4.9. Not every feature was tried one by one. <a href="https://github.com/Luoqiyin/Pivoom/issues">Found a mistake? Tell us on GitHub</a></p>
+<div class="turn"><a href="../what/"><small>Previous</small><span>What Pivoom is and is not</span></a><a href="../first-use/"><small>Next</small><span>First use</span></a></div>
+</article></div>
+<nav class="doc-here" aria-label="On this page"><p>On this page</p><ul><li><a href="#part-1">What you need</a></li><li><a href="#part-2">Download and run</a></li><li><a href="#part-3">If you want an installer</a></li><li><a href="#part-4">Updating</a></li><li><a href="#part-5">Uninstalling</a></li><li><a href="#part-6">Not verified yet</a></li></ul></nav>
+</main>
+<footer class="foot"><div class="wrap">
+<div class="links"><a href="../../../en/">Home</a><a href="../../../en/docs/">Docs</a><a href="../../../en/changelog/">Changelog</a><a href="https://github.com/Luoqiyin/Pivoom">GitHub</a><a href="../../../en/projects/">Other projects</a><span>Open source, Apache-2.0</span></div>
+<p class="legal">Codex, Claude Code, Antigravity, DeepSeek Harness, WorkBuddy and other names belong to their owners. Pivoom is an independent open-source project with no ties to those companies.</p>
+</div></footer>
+<script src="../../../site.js" data-base="../../../"></script>
+</body>
+</html>

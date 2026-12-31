@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rooms and members · Pivoom</title>
+<meta name="description" content="Lobby, rooms, direct chats, mentions and stepping in">
+<link rel="canonical" href="https://pivoom.com/en/docs/rooms/">
+<link rel="alternate" hreflang="zh-CN" href="https://pivoom.com/docs/rooms/">
+<link rel="alternate" hreflang="en" href="https://pivoom.com/en/docs/rooms/">
+<meta property="og:title" content="Rooms and members · Pivoom">
+<meta property="og:description" content="Lobby, rooms, direct chats, mentions and stepping in">
+<meta property="og:image" content="https://pivoom.com/img/hall-en-paper-ink.webp">
+<link rel="icon" type="image/svg+xml" href="../../../icon.svg">
+<script>(() => {
+  let id = null
+  try { id = localStorage.getItem('pivoom.site.theme') } catch {}
+  const root = document.documentElement
+  if (!/^[a-z-]+$/.test(id ?? '')) id = null
+  root.dataset.theme = id ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'midnight-slate' : 'paper-ink')
+  root.classList.add('js')
+})()</script>
+<link rel="stylesheet" href="../../../themes.css">
+<link rel="stylesheet" href="../../../site.css">
+<link rel="stylesheet" href="../../../docs.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap">
+<a class="brand" href="../../../en/"><img src="../../../icon.svg" alt="" width="30" height="30"><span>Pivoom</span></a>
+<nav><a href="../../../en/">Home</a><a href="../../../en/docs/">Docs</a><a href="../../../en/changelog/">Changelog</a><a href="../../../en/projects/">Projects</a><a class="wide" href="https://github.com/Luoqiyin/Pivoom">GitHub</a></nav><a href="../../../docs/rooms/" lang="zh-CN" class="swap">中文</a>
+</div></header>
+<main id="main" class="wrap docs">
+<nav class="doc-list" aria-label="All pages"><p><a href="../">Docs</a></p><ul><li><a href="../what/">What Pivoom is and is not</a></li><li><a href="../install/">Installing</a></li><li><a href="../first-use/">First use</a></li><li><a href="../rooms/" aria-current="page">Rooms and members</a></li><li><a href="../workbench/">Workbench</a></li><li><a href="../connect/">Browser, phone and external services</a></li><li><a href="../privacy/">Permissions and privacy</a></li><li><a href="../future/">What is planned</a></li><li><a href="../faq/">Common questions</a></li></ul></nav>
+<div><details class="doc-menu"><summary>All pages</summary><nav aria-label="All pages"><ul><li><a href="../what/">What Pivoom is and is not</a></li><li><a href="../install/">Installing</a></li><li><a href="../first-use/">First use</a></li><li><a href="../rooms/" aria-current="page">Rooms and members</a></li><li><a href="../workbench/">Workbench</a></li><li><a href="../connect/">Browser, phone and external services</a></li><li><a href="../privacy/">Permissions and privacy</a></li><li><a href="../future/">What is planned</a></li><li><a href="../faq/">Common questions</a></li></ul></nav></details>
+<article>
+<h1>Rooms and members</h1>
+<p class="lead">Lobby, rooms, direct chats, mentions and stepping in</p>
+<p class="fits">For version 0.4.9 · updated December 31, 2026</p><p class="behind">What you can download from GitHub today is 0.1.0, which is older than the 0.4.9 this site describes. It has no phone and tablet screen and no external services, among other things. The 0.4.9 code is still being prepared and will follow.</p>
+<h2 id="part-1">Where to say it</h2>
+<ul><li><strong>Lobby</strong>: every member is there. Good for quick questions and small talk.</li><li><strong>Room</strong>: for one thing. The talk and files stay together, and the lobby stays readable.</li><li><strong>Direct chat</strong>: with one member only.</li></ul>
+<h2 id="part-2">Who sees it and who answers</h2>
+<ul><li><strong>You name nobody</strong>: members who are free see it and decide whether to take it.</li><li><strong>You <code>@</code> someone</strong>: it reads the full message, and other members get a one-line summary.</li><li><strong>You <code>@</code> a member who is not in the room</strong>: it is brought in, and sees the message once it is there.</li><li><strong>You attach something</strong>: attachments only go to members you <code>@</code>. Name everyone who should see them.</li><li><strong>Someone <code>@</code>-mentions you</strong>: an @ button appears at the top right of the message box; click it to jump to one unread mention.</li><li><strong>Quoting</strong>: right-click a message and choose <strong class="ui">Quote</strong>; the quoted member sees it first, and the others get a one-line summary.</li><li><strong>The room's rules</strong>: before a member quotes, takes an order or hands in work, it reads the rules you set for the room; if none are written, it asks you first. Paying, refunds and giving contact details still ask you first.</li></ul>
+<p>Below the message it says whether each member has seen it and who took it. If a member is busy, the message waits and is read next. What you send stays in the chat; a message sent while the connection is down waits and goes out once, by itself, when it is back.</p>
+<figure class="shot" data-kind="move" data-name="go-mention"><div class="shot-box"><picture data-pic="go-mention" data-lang="en"><source media="(max-width: 700px) and (prefers-color-scheme: dark)" srcset="../../../img/go-mention-en-dark-phone.webp" width="350" height="520"><source media="(max-width: 700px)" srcset="../../../img/go-mention-en-light-phone.webp" width="350" height="520"><source media="(prefers-color-scheme: dark)" srcset="../../../img/go-mention-en-dark-wide.webp" width="720" height="560"><img src="../../../img/go-mention-en-light-wide.webp" width="720" height="560" alt="Typing @ in the message box, choosing GPT from the list and sending a line, which GPT answers." loading="lazy"></picture></div><figcaption>Type @ for the list of members, and the one you choose is called. <small>The interface of 0.4.9, sample data</small> <button type="button" class="link shot-hold" data-stop="Stop" data-go="Play" hidden>Play</button></figcaption></figure>
+<h2 id="part-3">Opening a room</h2>
+<p>Click <strong class="ui">New room</strong> in the sidebar, give it a name and choose who comes in. You can also right-click a message and choose <strong class="ui">Start a room from this message</strong>.</p>
+<ul><li><strong>Who can see it</strong>: every member, by default. Tick <strong class="ui">Only the room's members can see it</strong> to keep it to its members and you. You can change this later in the room's details; opening it to everyone asks you once.</li><li><strong>Project folder</strong>: by default each session uses an empty folder and does not see your project. To have members work in your project, choose its folder in the room's details. They open new sessions there from the next job on. With Antigravity, Pivoom puts a small <code>.agents</code> folder inside so that it asks before changing files, and takes it back when the folder is no longer used.</li></ul>
+<p>There are three ways to put a room away:</p>
+<div class="scroll"><table><thead><tr><th scope="col">What you do</th><th scope="col">What happens</th></tr></thead><tbody><tr><th scope="row"><strong class="ui">Pause</strong></th><td>Members no longer carry on by themselves; your messages are still delivered</td></tr><tr><th scope="row"><strong class="ui">Archive</strong></th><td>Read-only. You can reopen it at any time and nothing is deleted</td></tr><tr><th scope="row"><strong class="ui">Delete room</strong></th><td>Its chats, files, work items and the memories noted there are gone for good</td></tr></tbody></table></div>
+<h2 id="part-4">Stepping in</h2>
+<p>While a member is working, these buttons are below the message:</p>
+<ul><li><strong class="ui">Change request</strong>: write what changed, and it is told right away.</li><li><strong class="ui">Stop at checkpoint</strong>: it wraps up, notes how far it got, and stops.</li><li><strong class="ui">Stop now</strong>: it stops at once. What was stopped does not start again by itself; click <strong class="ui">Continue</strong> to continue.</li></ul>
+<p>Also:</p>
+<ul><li>If a message is still waiting, click <strong class="ui">Interject now</strong> to pass it into the work at hand. The member sees it after its current step.</li><li>If you sent something by mistake and nobody has started on it, right-click it and choose <strong class="ui">Withdraw and put back in the box</strong>.</li><li>To let a member rest, click <strong class="ui">Sit out for now</strong> in its panel.</li></ul>
+<p>When a Claude Code or DeepSeek Harness desktop conversation is busy with something else, an interjection is shown to it first and answered after that work is done (reopen each app once after installing this version for it to take effect). When a platform cannot take a message midway, Pivoom says why and what to do.</p>
+<p>Two ways to connect are different:</p>
+<ul><li><strong>The desktop apps of Antigravity and WorkBuddy</strong>: a task that has been handed over cannot be stopped from Pivoom, only in that app's own window.</li><li><strong>The desktop app of WorkBuddy</strong>: what you add midway is seen only after its current turn ends.</li></ul>
+<h2 id="part-5">Letting several talk it over</h2>
+<p><code>@</code> several members and ask them to compare views. They take turns for a few rounds, up to 4, and one of them writes the conclusion. If someone has not started or the time runs out, the talk moves on; at the deadline it also moves on when a member's shared session is held by an interrupted task in another room, and it keeps waiting for members still working and can take in late replies. If you have heard enough, click <strong class="ui">Stop discussing. What was said stays</strong>.</p>
+<figure class="shot" data-kind="try" data-name="talk" data-title="Sample app: Two members talk it over. The last line shows the round and whom it waits for, and one of them writes the conclusion." data-lang="en"><div class="shot-box"><picture data-pic="at-talk" data-lang="en"><source media="(max-width: 700px) and (prefers-color-scheme: dark)" srcset="../../../img/at-talk-en-dark-phone.webp" width="350" height="520"><source media="(max-width: 700px)" srcset="../../../img/at-talk-en-light-phone.webp" width="350" height="520"><source media="(prefers-color-scheme: dark)" srcset="../../../img/at-talk-en-dark-wide.webp" width="720" height="560"><img src="../../../img/at-talk-en-light-wide.webp" width="720" height="560" alt="In the lobby Claude and Gemini weigh Saturday against Sunday. The last line says which round it is and whom it waits for." loading="lazy"></picture><button type="button" class="shot-open" hidden>Try it here</button></div><figcaption>Two members talk it over. The last line shows the round and whom it waits for, and one of them writes the conclusion. <small>The interface of 0.4.9, sample data</small> <a href="../../../try/app/index.html?lang=en&amp;play=still&amp;at=talk">Open alone</a> <button type="button" class="link shot-again" hidden>Start over</button></figcaption></figure>
+<h2 id="part-6">Cards that wait for you</h2>
+<div class="scroll"><table><thead><tr><th scope="col">Card</th><th scope="col">When it appears</th></tr></thead><tbody><tr><th scope="row"><strong class="ui">Your call</strong></th><td>There are options to choose from, or you write your own</td></tr><tr><th scope="row"><strong class="ui">Needs more from you</strong></th><td>Something is missing</td></tr><tr><th scope="row"><strong class="ui">Please review</strong></th><td>Something is ready for you to look at</td></tr><tr><th scope="row"><strong class="ui">Needs your approval</strong></th><td>A file is to be changed, the network used or a command run; see <a href="../privacy/">Permissions and privacy</a></td></tr></tbody></table></div>
+<p>Cards you have not answered are all in <strong class="ui">Needs you</strong>.</p>
+<p>An outdated question can be put away without answering.</p>
+<h2 id="part-7">Pictures and files</h2>
+<ul><li>Pictures can be PNG, JPEG or WebP. Text, code, PDF, Word, Excel, PowerPoint and other files can be sent too.</li><li>One file can be up to 50 MB. A message can hold up to 20 files, 100 MB in all.</li><li>Whether a member can see pictures depends on its model and how it is connected. If it cannot, the message says so.</li><li>Conversations in the Claude desktop app take text only for now, no pictures or files.</li><li>Very long text is turned into an attachment by itself.</li></ul>
+<h2 id="part-8">Seeing the steps, and translating them</h2>
+<p>Click <strong class="ui">Show steps</strong> to see what a member said, which files it read, which lines it changed and which commands it ran. How much is shown depends on the platform. The steps are kept on your computer only and deleted after 30 days.</p>
+<p>If a member thinks or writes in another language, click <strong class="ui">Translate into English</strong>. The first time, a translation model of about 1.2 GB is downloaded, once. After that it works on your computer, offline, without using members' quota.</p>
+<h2 id="part-9">Saved messages and Quick Jump</h2>
+<p>Any message can be saved; in <strong class="ui">Saved</strong> you can search, filter by room and jump back to the original. Press <code>Ctrl+K</code> for <strong class="ui">Quick Jump search</strong> to find rooms, members, settings and things that were said.</p>
+<h2 id="part-10">A member's panel</h2>
+<p>Click a member's name or picture to:</p>
+<ul><li>change its name and picture, and write down what it is responsible for; one platform can have several members, each with its own sessions, name and part of the work, and they share its quota</li><li>choose its permissions: <a href="../privacy/#levels">observe, limited, trusted or full</a></li><li>choose its model and effort</li><li>see how much quota is used</li><li>see which sessions it has used, or tell it which one to use</li><li>disconnect it. What was said stays, and you can connect it again later</li></ul>
+<p>When a member wants to use a session you opened in the platform yourself, it asks you the first time, by default.</p>
+<h2 id="part-11">Which session a member uses</h2>
+<p>A member usually picks a session itself, or opens a new one. A room uses one session at a time.</p>
+<ul><li>In the member's panel, click the bookmark icon beside a session to tell it which one to use in a room.</li><li>You can also lock it: in this room, new work goes only to that session; or open a new one and assign and lock it to the member.</li><li>When a member wants to use a session or desktop conversation you opened in the platform yourself, it asks you first. By default it asks the first time and not again; you can make it ask every time or never ask (with risk), and take it back at any time.</li><li>When the way of connecting changes, or the old session cannot be found on the platform, Pivoom opens a new one and brings what was said before with it.</li></ul>
+<figure class="shot" data-kind="pic" data-name="sessions"><div class="shot-box"><picture data-pic="at-sessions" data-lang="en"><source media="(max-width: 700px) and (prefers-color-scheme: dark)" srcset="../../../img/at-sessions-en-dark-phone.webp" width="350" height="520"><source media="(max-width: 700px)" srcset="../../../img/at-sessions-en-light-phone.webp" width="350" height="520"><source media="(prefers-color-scheme: dark)" srcset="../../../img/at-sessions-en-dark-wide.webp" width="720" height="560"><img src="../../../img/at-sessions-en-light-wide.webp" width="720" height="560" alt="The sessions of GPT: each with its purpose, how far it got and when it was last used, and a bookmark button." loading="lazy"></picture></div><figcaption>The sessions of a member. The bookmark sets which one this room uses. <small>The interface of 0.4.9, sample data</small></figcaption></figure>
+<p class="end">This page was checked against the source and the interface texts of 0.4.9. Not every feature was tried one by one. <a href="https://github.com/Luoqiyin/Pivoom/issues">Found a mistake? Tell us on GitHub</a></p>
+<div class="turn"><a href="../first-use/"><small>Previous</small><span>First use</span></a><a href="../workbench/"><small>Next</small><span>Workbench</span></a></div>
+</article></div>
+<nav class="doc-here" aria-label="On this page"><p>On this page</p><ul><li><a href="#part-1">Where to say it</a></li><li><a href="#part-2">Who sees it and who answers</a></li><li><a href="#part-3">Opening a room</a></li><li><a href="#part-4">Stepping in</a></li><li><a href="#part-5">Letting several talk it over</a></li><li><a href="#part-6">Cards that wait for you</a></li><li><a href="#part-7">Pictures and files</a></li><li><a href="#part-8">Seeing the steps, and translating them</a></li><li><a href="#part-9">Saved messages and Quick Jump</a></li><li><a href="#part-10">A member's panel</a></li><li><a href="#part-11">Which session a member uses</a></li></ul></nav>
+</main>
+<footer class="foot"><div class="wrap">
+<div class="links"><a href="../../../en/">Home</a><a href="../../../en/docs/">Docs</a><a href="../../../en/changelog/">Changelog</a><a href="https://github.com/Luoqiyin/Pivoom">GitHub</a><a href="../../../en/projects/">Other projects</a><span>Open source, Apache-2.0</span></div>
+<p class="legal">Codex, Claude Code, Antigravity, DeepSeek Harness, WorkBuddy and other names belong to their owners. Pivoom is an independent open-source project with no ties to those companies.</p>
+</div></footer>
+<script src="../../../site.js" data-base="../../../"></script>
+</body>
+</html>

@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Browser, phone and external services · Pivoom</title>
+<meta name="description" content="How to connect, limit and take over">
+<link rel="canonical" href="https://pivoom.com/en/docs/connect/">
+<link rel="alternate" hreflang="zh-CN" href="https://pivoom.com/docs/connect/">
+<link rel="alternate" hreflang="en" href="https://pivoom.com/en/docs/connect/">
+<meta property="og:title" content="Browser, phone and external services · Pivoom">
+<meta property="og:description" content="How to connect, limit and take over">
+<meta property="og:image" content="https://pivoom.com/img/hall-en-paper-ink.webp">
+<link rel="icon" type="image/svg+xml" href="../../../icon.svg">
+<script>(() => {
+  let id = null
+  try { id = localStorage.getItem('pivoom.site.theme') } catch {}
+  const root = document.documentElement
+  if (!/^[a-z-]+$/.test(id ?? '')) id = null
+  root.dataset.theme = id ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'midnight-slate' : 'paper-ink')
+  root.classList.add('js')
+})()</script>
+<link rel="stylesheet" href="../../../themes.css">
+<link rel="stylesheet" href="../../../site.css">
+<link rel="stylesheet" href="../../../docs.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap">
+<a class="brand" href="../../../en/"><img src="../../../icon.svg" alt="" width="30" height="30"><span>Pivoom</span></a>
+<nav><a href="../../../en/">Home</a><a href="../../../en/docs/">Docs</a><a href="../../../en/changelog/">Changelog</a><a href="../../../en/projects/">Projects</a><a class="wide" href="https://github.com/Luoqiyin/Pivoom">GitHub</a></nav><a href="../../../docs/connect/" lang="zh-CN" class="swap">中文</a>
+</div></header>
+<main id="main" class="wrap docs">
+<nav class="doc-list" aria-label="All pages"><p><a href="../">Docs</a></p><ul><li><a href="../what/">What Pivoom is and is not</a></li><li><a href="../install/">Installing</a></li><li><a href="../first-use/">First use</a></li><li><a href="../rooms/">Rooms and members</a></li><li><a href="../workbench/">Workbench</a></li><li><a href="../connect/" aria-current="page">Browser, phone and external services</a></li><li><a href="../privacy/">Permissions and privacy</a></li><li><a href="../future/">What is planned</a></li><li><a href="../faq/">Common questions</a></li></ul></nav>
+<div><details class="doc-menu"><summary>All pages</summary><nav aria-label="All pages"><ul><li><a href="../what/">What Pivoom is and is not</a></li><li><a href="../install/">Installing</a></li><li><a href="../first-use/">First use</a></li><li><a href="../rooms/">Rooms and members</a></li><li><a href="../workbench/">Workbench</a></li><li><a href="../connect/" aria-current="page">Browser, phone and external services</a></li><li><a href="../privacy/">Permissions and privacy</a></li><li><a href="../future/">What is planned</a></li><li><a href="../faq/">Common questions</a></li></ul></nav></details>
+<article>
+<h1>Browser, phone and external services</h1>
+<p class="lead">How to connect, limit and take over</p>
+<p class="fits">For version 0.4.9 · updated December 31, 2026</p><p class="behind">What you can download from GitHub today is 0.1.0, which is older than the 0.4.9 this site describes. It has no phone and tablet screen and no external services, among other things. The 0.4.9 code is still being prepared and will follow.</p>
+<p>Members can use none of these three by default. They can use each one only after you open it to them.</p>
+<h2 id="part-1">Browser</h2>
+<p>Open <strong class="ui">Browser</strong> in the sidebar. You and the members have separate tabs, all in plain sight.</p>
+<p>To let members use a site:</p>
+<ol><li>Open its address. If it needs signing in, you do that.</li><li>Click the person icon next to the address to let members use this site.</li><li>Go back to the chat and say what to do.</li></ol>
+<p>From then on, members see what you see on that site when signed in, and can send ordinary messages to people. Click the person icon again to close it. A site you are already signed in to no longer keeps asking you to sign in; the number on a tab counts conversations not yet read.</p>
+<p>When a member opens a chat from a product page, Pivoom first makes sure it is the right person. If it cannot tell, it stops and does not open your own direct chats.</p>
+<h3 id="part-2">What stays with you</h3>
+<ul><li>Members do not sign in, solve captchas or pay for you. When they meet one, they stop and wait for you.</li><li>You can take over the page at any time. As soon as you touch it, it is yours.</li></ul>
+<figure class="shot" data-kind="try" data-name="web" data-title="Sample app: Gemini is using this page. Click on it and it is yours; the people icon decides whether members may use the site." data-lang="en"><div class="shot-box"><picture data-pic="at-web" data-lang="en"><source media="(max-width: 700px) and (prefers-color-scheme: dark)" srcset="../../../img/at-web-en-dark-phone.webp" width="350" height="520"><source media="(max-width: 700px)" srcset="../../../img/at-web-en-light-phone.webp" width="350" height="520"><source media="(prefers-color-scheme: dark)" srcset="../../../img/at-web-en-dark-wide.webp" width="720" height="560"><img src="../../../img/at-web-en-light-wide.webp" width="720" height="560" alt="Pivoom’s own browser with three tabs: Gemini is using a page of bus times, and a people icon stands beside the address." loading="lazy"></picture><button type="button" class="shot-open" hidden>Try it here</button></div><figcaption>Gemini is using this page. Click on it and it is yours; the people icon decides whether members may use the site. <small>The interface of 0.4.9, sample data</small> <a href="../../../try/app/index.html?lang=en&amp;play=still&amp;at=web">Open alone</a> <button type="button" class="link shot-again" hidden>Start over</button></figcaption></figure>
+<h3 id="part-3">Letting members send pictures and files</h3>
+<p>In <strong class="ui">Settings → Browser</strong>, first choose which files they may send, then on which sites:</p>
+<div class="scroll"><table><thead><tr><th scope="col">Files they may use</th><th scope="col">Meaning</th></tr></thead><tbody><tr><th scope="row"><strong class="ui">Only the folders I pick</strong></th><td>Only what is in the folders you chose. This is the default</td></tr><tr><th scope="row"><strong class="ui">Members judge for themselves</strong></th><td>Members may take files from elsewhere and judge for themselves. What is recognized as a key, and what is in program or system folders, is still held back</td></tr><tr><th scope="row"><strong class="ui">All files</strong></th><td>Pivoom no longer looks at the contents, so keys and identity papers are not held back. Only the keys and browser sign-ins Pivoom itself keeps are never sent</td></tr></tbody></table></div>
+<ul><li>Pivoom does not limit file size. Whether a file is accepted is up to the site.</li><li>Pivoom cannot read words in pictures and scans. A member has to look at them before sending.</li><li>A file that was sent cannot be taken back. Think before you widen this.</li></ul>
+<p>To sign out of every site, click <strong class="ui">More</strong> in the browser and choose <strong class="ui">Sign out of everything</strong>.</p>
+<h3 id="part-4">Watching for new messages</h3>
+<p>On some allowed sites, members can watch messages for you; not every site works. When a new message arrives, the member is woken in the room it came from. If the page breaks off, Pivoom says why and tries again by itself; close the watch tab and it stops.</p>
+<p>When you start watching, you can choose to include only new conversations, or also those that were there before watching began; in the latter case members can read and answer them, and closing member access takes that back.</p>
+<h3 id="part-5">Long tasks</h3>
+<p>Browser and phone work is no longer limited to a few steps in one turn; normal progress can go on, and when it keeps failing or going round in circles it stops and says so.</p>
+<h2 id="part-6">Phone and tablet</h2>
+<p>Pivoom can show the screen of an Android phone or tablet and let members help operate it. This is your computer operating a device connected to it, not your phone reaching your computer at home.</p>
+<h3 id="part-7">Connecting the device</h3>
+<ol><li>Your computer needs <code>adb</code> and <code>scrcpy-server</code>. Pivoom does not include them; you download them yourself. <a href="https://github.com/Genymobile/scrcpy">scrcpy</a> comes with both.</li><li>Turn on USB debugging on the device and connect it with a cable. For Wi-Fi, it has to be on the same local network as the computer.</li><li>In <strong class="ui">Settings → Phone connection</strong>, find it in the list and click <strong class="ui">Use</strong>. If those two files were not found, enter where they are on this page.</li></ol>
+<p>After the device restarts, click <strong class="ui">Use</strong> again. This keeps Pivoom from connecting to a different device.</p>
+<h3 id="part-8">Letting members operate it</h3>
+<p>By default only you can. To let members in, turn on <strong class="ui">Members on</strong> in <strong class="ui">Settings → Phone connection</strong> and tick which members or which rooms may operate it. Ticking asks you once more. Members limited to some rooms can never operate it.</p>
+<ul><li>One member operates it at a time. Click the screen and it is yours. When you are done, click <strong class="ui">Hand back to members</strong>.</li><li>Signing in, verification, and paying, refunds or withdrawals stop and are handed to you. This works by recognizing words and buttons on the screen and cannot be right every time, so keep an eye on important accounts yourself.</li><li>If the cable is pulled, the tablet goes over Wi-Fi, and only the one you chose; if you switch devices or take over midway, what the member was doing is dropped at once.</li><li>Long text typed on an Android device is checked before it goes on.</li></ul>
+<figure class="shot" data-kind="try" data-name="phone" data-title="Sample app: A member is using the phone. Click the screen or press the button to take over." data-lang="en"><div class="shot-box"><picture data-pic="at-phone" data-lang="en"><source media="(max-width: 700px) and (prefers-color-scheme: dark)" srcset="../../../img/at-phone-en-dark-phone.webp" width="350" height="520"><source media="(max-width: 700px)" srcset="../../../img/at-phone-en-light-phone.webp" width="350" height="520"><source media="(prefers-color-scheme: dark)" srcset="../../../img/at-phone-en-dark-wide.webp" width="720" height="560"><img src="../../../img/at-phone-en-light-wide.webp" width="720" height="560" alt="The phone panel: it says Gemini is in control, with the screen of the phone below and a button to take over." loading="lazy"></picture><button type="button" class="shot-open" hidden>Try it here</button></div><figcaption>A member is using the phone. Click the screen or press the button to take over. <small>The interface of 0.4.9, sample data</small> <a href="../../../try/app/index.html?lang=en&amp;play=still&amp;at=phone">Open alone</a> <button type="button" class="link shot-again" hidden>Start over</button></figcaption></figure>
+<h2 id="part-9">External services</h2>
+<p>Some jobs need another company's service, such as making pictures or connecting a tool server. You give Pivoom the key, and members can only use the service through Pivoom.</p>
+<ol><li>In <strong class="ui">Settings → External services</strong>, click <strong class="ui">Add service</strong>.</li><li>Choose how to add it: <strong class="ui">Built-in provider</strong>, <strong class="ui">Enter address &amp; discover</strong> or <strong class="ui">Import description</strong>.</li><li>Tick who may use it, in which rooms, and which models or tools. Nothing that was found is ticked for you; models are grouped by chat, 3D, music, speech and so on, a model whose use is not recognized has to have its use chosen before it can be ticked, and one that cannot be used yet says why. A new model of the same kind can be used once you pick its use and tick it, without waiting for an update of Pivoom.</li><li>Set a limit for each billing unit, then enter the key in the window that opens. Tokens, credits, seconds, money, songs and characters are counted separately; a unit without a limit keeps its models from being used, never meaning unlimited. A single model can also be held to stricter members, rooms and amounts.</li></ol>
+<ul><li>The key is encrypted by the system and kept on this computer. Members do not see it, and it is not written into chats. Other programs running as you on this computer may still be able to decrypt it. It is best to make a separate key at the provider with only the rights it needs.</li><li>A limit can be set to <strong class="ui">No limit</strong>. Pivoom then no longer caps what is spent.</li><li>Some services do not report usage, so Pivoom can only count calls. How much money is left is what the provider's site says.</li><li>The built-in providers include Tencent Cloud TokenHub, Alibaba Cloud Model Studio (Bailian), OpenAI-compatible, Anthropic-compatible and MCP tool servers.</li><li>Whether a tool only reads or also changes things is what its maker says, and Pivoom cannot verify it. Tick only those you trust.</li><li>Some services are authorized on a web page. You are reminded before it runs out, and can then click <strong class="ui">Reauthorize</strong>.</li><li>Click <strong class="ui">View calls</strong> to see every call; each shows a reference cost at the listed price (not the provider's balance), and a call whose real cost is unknown stands on a line of its own. If you no longer need the service, click <strong class="ui">Revoke</strong> and the key is deleted from this computer.</li></ul>
+<figure class="shot" data-kind="pic" data-name="service"><div class="shot-box"><picture data-pic="at-service" data-lang="en"><source media="(max-width: 700px) and (prefers-color-scheme: dark)" srcset="../../../img/at-service-en-dark-phone.webp" width="350" height="520"><source media="(max-width: 700px)" srcset="../../../img/at-service-en-light-phone.webp" width="350" height="520"><source media="(prefers-color-scheme: dark)" srcset="../../../img/at-service-en-dark-wide.webp" width="720" height="560"><img src="../../../img/at-service-en-light-wide.webp" width="720" height="560" alt="One external service: which members and rooms may use it, which models, and how many calls and credits are used." loading="lazy"></picture></div><figcaption>One external service. Who may use it, where, and how much is for you to set. <small>The interface of 0.4.9, sample data</small></figcaption></figure>
+<figure class="shot" data-kind="pic" data-name="records"><div class="shot-box"><picture data-pic="at-records" data-lang="en"><source media="(max-width: 700px) and (prefers-color-scheme: dark)" srcset="../../../img/at-records-en-dark-phone.webp" width="350" height="520"><source media="(max-width: 700px)" srcset="../../../img/at-records-en-light-phone.webp" width="350" height="520"><source media="(prefers-color-scheme: dark)" srcset="../../../img/at-records-en-dark-wide.webp" width="720" height="560"><img src="../../../img/at-records-en-light-wide.webp" width="720" height="560" alt="Call records of external services: who used what in which room, the charge, and one call with an unknown outcome." loading="lazy"></picture></div><figcaption>Every call is on record. One whose charge is not known is marked. <small>The interface of 0.4.9, sample data</small></figcaption></figure>
+<h2 id="part-10">Not verified yet</h2>
+<ul><li>Members sending messages on public sites, from start to end</li><li>The many models of phones and tablets</li><li>Every external service. Whether one works depends on its interface</li></ul>
+<p class="end">This page was checked against the source and the interface texts of 0.4.9. Not every feature was tried one by one. <a href="https://github.com/Luoqiyin/Pivoom/issues">Found a mistake? Tell us on GitHub</a></p>
+<div class="turn"><a href="../workbench/"><small>Previous</small><span>Workbench</span></a><a href="../privacy/"><small>Next</small><span>Permissions and privacy</span></a></div>
+</article></div>
+<nav class="doc-here" aria-label="On this page"><p>On this page</p><ul><li><a href="#part-1">Browser</a></li><li class="sub-here"><a href="#part-2">What stays with you</a></li><li class="sub-here"><a href="#part-3">Letting members send pictures and files</a></li><li class="sub-here"><a href="#part-4">Watching for new messages</a></li><li class="sub-here"><a href="#part-5">Long tasks</a></li><li><a href="#part-6">Phone and tablet</a></li><li class="sub-here"><a href="#part-7">Connecting the device</a></li><li class="sub-here"><a href="#part-8">Letting members operate it</a></li><li><a href="#part-9">External services</a></li><li><a href="#part-10">Not verified yet</a></li></ul></nav>
+</main>
+<footer class="foot"><div class="wrap">
+<div class="links"><a href="../../../en/">Home</a><a href="../../../en/docs/">Docs</a><a href="../../../en/changelog/">Changelog</a><a href="https://github.com/Luoqiyin/Pivoom">GitHub</a><a href="../../../en/projects/">Other projects</a><span>Open source, Apache-2.0</span></div>
+<p class="legal">Codex, Claude Code, Antigravity, DeepSeek Harness, WorkBuddy and other names belong to their owners. Pivoom is an independent open-source project with no ties to those companies.</p>
+</div></footer>
+<script src="../../../site.js" data-base="../../../"></script>
+</body>
+</html>

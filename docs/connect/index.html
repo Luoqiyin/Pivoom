@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>浏览器、手机和外部服务 · 枢间</title>
+<meta name="description" content="怎么连，怎么限制，怎么接管">
+<link rel="canonical" href="https://pivoom.com/docs/connect/">
+<link rel="alternate" hreflang="zh-CN" href="https://pivoom.com/docs/connect/">
+<link rel="alternate" hreflang="en" href="https://pivoom.com/en/docs/connect/">
+<meta property="og:title" content="浏览器、手机和外部服务 · 枢间">
+<meta property="og:description" content="怎么连，怎么限制，怎么接管">
+<meta property="og:image" content="https://pivoom.com/img/hall-zh-paper-ink.webp">
+<link rel="icon" type="image/svg+xml" href="../../icon.svg">
+<script>(() => {
+  let id = null
+  try { id = localStorage.getItem('pivoom.site.theme') } catch {}
+  const root = document.documentElement
+  if (!/^[a-z-]+$/.test(id ?? '')) id = null
+  root.dataset.theme = id ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'midnight-slate' : 'paper-ink')
+  root.classList.add('js')
+})()</script>
+<link rel="stylesheet" href="../../themes.css">
+<link rel="stylesheet" href="../../site.css">
+<link rel="stylesheet" href="../../docs.css">
+</head>
+<body>
+<a class="skip" href="#main">跳到正文</a>
+<header class="top"><div class="wrap">
+<a class="brand" href="../../"><img src="../../icon.svg" alt="" width="30" height="30"><span>枢间</span></a>
+<nav><a href="../../">首页</a><a href="../../docs/">文档</a><a href="../../changelog/">更新日志</a><a href="../../projects/">其他项目</a><a class="wide" href="https://github.com/Luoqiyin/Pivoom">GitHub</a></nav><a href="../../en/docs/connect/" lang="en" class="swap">English</a>
+</div></header>
+<main id="main" class="wrap docs">
+<nav class="doc-list" aria-label="文档目录"><p><a href="../">文档</a></p><ul><li><a href="../what/">枢间是什么，不是什么</a></li><li><a href="../install/">安装</a></li><li><a href="../first-use/">第一次使用</a></li><li><a href="../rooms/">房间和成员</a></li><li><a href="../workbench/">工作台</a></li><li><a href="../connect/" aria-current="page">浏览器、手机和外部服务</a></li><li><a href="../privacy/">权限和隐私</a></li><li><a href="../future/">以后要做的</a></li><li><a href="../faq/">常见问题</a></li></ul></nav>
+<div><details class="doc-menu"><summary>文档目录</summary><nav aria-label="文档目录"><ul><li><a href="../what/">枢间是什么，不是什么</a></li><li><a href="../install/">安装</a></li><li><a href="../first-use/">第一次使用</a></li><li><a href="../rooms/">房间和成员</a></li><li><a href="../workbench/">工作台</a></li><li><a href="../connect/" aria-current="page">浏览器、手机和外部服务</a></li><li><a href="../privacy/">权限和隐私</a></li><li><a href="../future/">以后要做的</a></li><li><a href="../faq/">常见问题</a></li></ul></nav></details>
+<article>
+<h1>浏览器、手机和外部服务</h1>
+<p class="lead">怎么连，怎么限制，怎么接管</p>
+<p class="fits">适用于 0.4.9 · 更新于 2026 年 12 月 31 日</p><p class="behind">GitHub 上现在能下载的是 0.1.0，比这个网站介绍的 0.4.9 旧，手机和平板画面、外部服务等还没有。0.4.9 的代码还在整理，整理好会放上去。</p>
+<p>这三样默认都不给成员用。你打开哪个，成员才能用哪个。</p>
+<h2 id="part-1">浏览器</h2>
+<p>点左边目录里的<span class="ui">「浏览器」</span>打开。你和成员各有各的页签，都在你眼前。</p>
+<p>让成员用一个网站：</p>
+<ol><li>打开网址，需要登录的，由你自己登录。</li><li>点地址栏旁边的人形图标，允许成员使用这个网站。</li><li>回到聊天里，告诉成员要做什么。</li></ol>
+<p>打开以后，成员看得到你在这个网站登录后看得到的内容，也能给人发普通消息。再点一次人形图标就关掉。已登录的网站不会反复提示登录；页签上的新消息数按没看过的对话算。</p>
+<p>从商品页打开聊天时，会先确认是不是那个人；认不准就停下，不会打开你自己的私聊。</p>
+<h3 id="part-2">哪些事留给你</h3>
+<ul><li>登录、验证码和付款，成员不替你做。遇到了会停下来等你。</li><li>页面你随时能接过来自己操作，你一动，它就让给你。</li></ul>
+<figure class="shot" data-kind="try" data-name="web" data-title="示例界面: Gemini 正在用这一页。点一下网页，它就让给你；点人形图标，决定成员能不能用这个网站。" data-lang="zh"><div class="shot-box"><picture data-pic="at-web" data-lang="zh"><source media="(max-width: 700px) and (prefers-color-scheme: dark)" srcset="../../img/at-web-zh-dark-phone.webp" width="350" height="520"><source media="(max-width: 700px)" srcset="../../img/at-web-zh-light-phone.webp" width="350" height="520"><source media="(prefers-color-scheme: dark)" srcset="../../img/at-web-zh-dark-wide.webp" width="720" height="560"><img src="../../img/at-web-zh-light-wide.webp" width="720" height="560" alt="枢间自己的浏览器：三个页签，中间是 Gemini 正在用的班车网页，地址栏右边有一个人形图标。" loading="lazy"></picture><button type="button" class="shot-open" hidden>点开试试</button></div><figcaption>Gemini 正在用这一页。点一下网页，它就让给你；点人形图标，决定成员能不能用这个网站。 <small>0.4.9 的界面，示例数据</small> <a href="../../try/app/index.html?lang=zh&amp;play=still&amp;at=web">单独打开</a> <button type="button" class="link shot-again" hidden>重来</button></figcaption></figure>
+<h3 id="part-3">让成员发图片和文件</h3>
+<p>到<span class="ui">「设置 → 浏览器」</span>里，先选能发哪些文件，再选能在哪些网站发：</p>
+<div class="scroll"><table><thead><tr><th scope="col">范围</th><th scope="col">意思</th></tr></thead><tbody><tr><th scope="row"><span class="ui">「只限选定的文件夹」</span></th><td>只发你选的文件夹里的东西。这是默认的</td></tr><tr><th scope="row"><span class="ui">「成员自行判断」</span></th><td>成员可以从别处找文件，自己判断合不合适。认出是密钥的，还有程序和系统文件夹里的，仍会拦下</td></tr><tr><th scope="row"><span class="ui">「允许所有文件」</span></th><td>枢间不再检查内容，密钥和证件也不拦。只有枢间自己保存的密钥和浏览器登录资料不会发出去</td></tr></tbody></table></div>
+<ul><li>枢间不限制文件大小，能不能收看网站自己。</li><li>图片和扫描件里的字，枢间查不到，要成员自己看过才能发。</li><li>发出去的文件收不回来，放宽前想清楚。</li></ul>
+<p>要退出所有网站，点浏览器的<span class="ui">「更多」</span>，选<span class="ui">「退出全部登录」</span>。</p>
+<h3 id="part-4">替成员盯新消息</h3>
+<p>成员可以在部分已放行的网站上替你盯着消息；不是每个网站都行。有新消息时，会在相应房间叫醒成员。页面断开时会写明原因并自己重试；关掉盯消息页签就停止。</p>
+<p>开始盯时，可选只包含新会话，或连同开始之前就有的会话一起；后者成员能读也能回复，关掉成员访问就收回。</p>
+<h3 id="part-5">长任务</h3>
+<p>浏览器和手机上的操作不限定一轮只能做几步；正常推进可以继续，连续报错或原地打转时会自己停下说明。</p>
+<h2 id="part-6">手机和平板</h2>
+<p>枢间可以显示安卓手机或平板的画面，让成员帮着操作。这是在电脑上操作连着的设备，不是用手机连回家里的电脑。</p>
+<h3 id="part-7">连上设备</h3>
+<ol><li>电脑上要有 <code>adb</code> 和 <code>scrcpy-server</code>。枢间不带这两个，要你自己下载。装 <a href="https://github.com/Genymobile/scrcpy">scrcpy</a> 时，两个都会有。</li><li>在设备上打开 USB 调试，用数据线连上电脑。走 Wi-Fi 的话，要和电脑在同一个局域网。</li><li>到<span class="ui">「设置 → 手机连接」</span>，在列表里找到它，点<span class="ui">「切换使用」</span>。没找到上面两个文件时，在这一页填它们的位置。</li></ol>
+<p>设备重新启动过，要再点一次<span class="ui">「切换使用」</span>。这样不会连到别的设备上。</p>
+<h3 id="part-8">让成员操作</h3>
+<p>默认只有你能操作。要让成员用，到<span class="ui">「设置 → 手机连接」</span>里打开<span class="ui">「成员可用」</span>，再勾上哪几位成员或哪几个房间可以操作。勾选时会再问你一次。只能进部分房间的成员始终不能操作。</p>
+<ul><li>同一时间只有一位成员能操作。你点一下画面，就由你接管。用完点<span class="ui">「交还给成员」</span>。</li><li>登录、验证，还有付款、退款、提现，会停下来交给你。它靠认屏幕上的文字和按钮，不能保证每次都认得出，重要的账号自己看着。</li><li>平板拔掉数据线会改走 Wi-Fi，只认你选定的那一台；你中途换设备或接管时，成员正在做的操作马上作废。</li><li>给安卓设备输入长文字时，会先核对再继续。</li></ul>
+<figure class="shot" data-kind="try" data-name="phone" data-title="示例界面: 成员在用手机。点一下画面，或者按接管，就换成你。" data-lang="zh"><div class="shot-box"><picture data-pic="at-phone" data-lang="zh"><source media="(max-width: 700px) and (prefers-color-scheme: dark)" srcset="../../img/at-phone-zh-dark-phone.webp" width="350" height="520"><source media="(max-width: 700px)" srcset="../../img/at-phone-zh-light-phone.webp" width="350" height="520"><source media="(prefers-color-scheme: dark)" srcset="../../img/at-phone-zh-dark-wide.webp" width="720" height="560"><img src="../../img/at-phone-zh-light-wide.webp" width="720" height="560" alt="手机面板：上面写着 Gemini 正在操作，中间是手机画面，下面是接管按钮。" loading="lazy"></picture><button type="button" class="shot-open" hidden>点开试试</button></div><figcaption>成员在用手机。点一下画面，或者按接管，就换成你。 <small>0.4.9 的界面，示例数据</small> <a href="../../try/app/index.html?lang=zh&amp;play=still&amp;at=phone">单独打开</a> <button type="button" class="link shot-again" hidden>重来</button></figcaption></figure>
+<h2 id="part-9">外部服务</h2>
+<p>有些事要用别家的接口，比如生成图片，或者连一个工具服务。你把密钥交给枢间，成员只能通过枢间去用。</p>
+<ol><li>到<span class="ui">「设置 → 外部服务」</span>，点<span class="ui">「添加服务」</span>。</li><li>选一种添加办法：<span class="ui">「内置服务商」</span>、<span class="ui">「填地址并识别」</span>，或者<span class="ui">「导入接口描述」</span>。</li><li>勾上谁能用，在哪些房间用，能用哪些模型或工具。识别出来的默认一个都不勾；模型会按对话、3D、音乐、语音等大类排好，认不出用法的要先选用法才能勾，暂时用不了的会写明原因。同类的新模型选好用法、勾上就能用，不用等枢间更新。</li><li>设好每种计费单位的上限，再在弹出的窗口里填密钥。Token、积分、时长（秒）、金额、歌曲数、字数各算各的；没设上限的单位，对应的模型用不了，不会当成不限。还能给单个模型设更严的成员、房间和用量限制。</li></ol>
+<ul><li>密钥由系统加密后存在这台电脑上，成员看不到，也不会写进聊天。以你的身份在这台电脑上运行的其他程序，仍有可能把它解开。所以最好在服务商那里单独建一把，只给够用的权限。</li><li>上限可以选<span class="ui">「不限」</span>。选了以后，枢间不再替你拦住花费。</li><li>有的服务不报用量，枢间只能按次数拦。剩多少钱，以服务商网站上的为准。</li><li>内置服务商里有腾讯云 TokenHub、阿里云百炼、OpenAI 兼容、Anthropic 兼容和 MCP 工具服务。</li><li>工具是只看还是会改东西，由对方自己写明，枢间核实不了。只勾你信得过的。</li><li>有的服务要网页授权。快到期会提醒你，到期了点<span class="ui">「重新授权」</span>。</li><li>点<span class="ui">「看调用记录」</span>，能看到每一次调用；里面会写按标价估算的参考价（不是平台余额），实际扣多少不知道的调用单独列一行。不用了就点<span class="ui">「撤销」</span>，密钥会从这台电脑上删掉。</li></ul>
+<figure class="shot" data-kind="pic" data-name="service"><div class="shot-box"><picture data-pic="at-service" data-lang="zh"><source media="(max-width: 700px) and (prefers-color-scheme: dark)" srcset="../../img/at-service-zh-dark-phone.webp" width="350" height="520"><source media="(max-width: 700px)" srcset="../../img/at-service-zh-light-phone.webp" width="350" height="520"><source media="(prefers-color-scheme: dark)" srcset="../../img/at-service-zh-dark-wide.webp" width="720" height="560"><img src="../../img/at-service-zh-light-wide.webp" width="720" height="560" alt="一项外部服务：开给哪些成员和房间、能用哪些模型、已经用了多少次和多少积分。" loading="lazy"></picture></div><figcaption>一项外部服务。谁能用、在哪间房用、用到多少停，都由你定。 <small>0.4.9 的界面，示例数据</small></figcaption></figure>
+<figure class="shot" data-kind="pic" data-name="records"><div class="shot-box"><picture data-pic="at-records" data-lang="zh"><source media="(max-width: 700px) and (prefers-color-scheme: dark)" srcset="../../img/at-records-zh-dark-phone.webp" width="350" height="520"><source media="(max-width: 700px)" srcset="../../img/at-records-zh-light-phone.webp" width="350" height="520"><source media="(prefers-color-scheme: dark)" srcset="../../img/at-records-zh-dark-wide.webp" width="720" height="560"><img src="../../img/at-records-zh-light-wide.webp" width="720" height="560" alt="外部服务的调用记录：谁在哪间房用的，扣了多少，有一笔结果未知。" loading="lazy"></picture></div><figcaption>每次调用都有记录。扣了多少还不知道的，会单独标出来。 <small>0.4.9 的界面，示例数据</small></figcaption></figure>
+<h2 id="part-10">还没验过的</h2>
+<ul><li>成员在公开网站上发消息，从头到尾走一遍</li><li>各种型号的手机和平板</li><li>每一家外部服务。能不能用，要看对方的接口</li></ul>
+<p class="end">这一页按 0.4.9 的源码和界面文字核对过，没有把每个功能都逐项点过一遍。 <a href="https://github.com/Luoqiyin/Pivoom/issues">发现写错了，请到 GitHub 上告诉我们</a></p>
+<div class="turn"><a href="../workbench/"><small>上一页</small><span>工作台</span></a><a href="../privacy/"><small>下一页</small><span>权限和隐私</span></a></div>
+</article></div>
+<nav class="doc-here" aria-label="本页内容"><p>本页内容</p><ul><li><a href="#part-1">浏览器</a></li><li class="sub-here"><a href="#part-2">哪些事留给你</a></li><li class="sub-here"><a href="#part-3">让成员发图片和文件</a></li><li class="sub-here"><a href="#part-4">替成员盯新消息</a></li><li class="sub-here"><a href="#part-5">长任务</a></li><li><a href="#part-6">手机和平板</a></li><li class="sub-here"><a href="#part-7">连上设备</a></li><li class="sub-here"><a href="#part-8">让成员操作</a></li><li><a href="#part-9">外部服务</a></li><li><a href="#part-10">还没验过的</a></li></ul></nav>
+</main>
+<footer class="foot"><div class="wrap">
+<div class="links"><a href="../../">首页</a><a href="../../docs/">文档</a><a href="../../changelog/">更新日志</a><a href="https://github.com/Luoqiyin/Pivoom">GitHub</a><a href="../../projects/">其他项目</a><span>Apache-2.0 开源</span></div>
+<p class="legal">Codex、Claude Code、Antigravity、DeepSeek Harness、WorkBuddy 等名称归各自的公司所有。枢间是独立的开源项目，和它们没有隶属或合作关系。</p>
+</div></footer>
+<script src="../../site.js" data-base="../../"></script>
+</body>
+</html>

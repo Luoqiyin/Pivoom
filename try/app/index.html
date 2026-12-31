@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>枢间（示例数据）</title>
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<script>
+// The language and the theme come with the address, so the first thing painted is already right. They are put in storage
+// and taken off the address: whatever is chosen in Settings after that is still there when the app loads itself again.
+{
+  const asked = new URLSearchParams(location.search), given = asked.get('lang'), theme = asked.get('theme')
+  // On the homepage it plays by itself and begins afresh every time; what somebody left in the box last time is gone.
+  const play = asked.get('play') ?? history.state?.play, at = asked.get('at') ?? history.state?.at
+  if (play) document.documentElement.dataset.play = play
+  if (play && /^[a-z]+$/.test(at ?? '')) document.documentElement.dataset.at = at
+  let lang = given
+  try {
+    if (given === 'zh' || given === 'en') localStorage.setItem('pivoom.locale', given)
+    else lang = localStorage.getItem('pivoom.locale')
+    if (/^[a-z-]+$/.test(theme ?? '')) localStorage.setItem('pivoom.theme.v1', JSON.stringify({ follow: 'manual', themeId: theme }))
+    if (play) { for (const key of Object.keys(localStorage)) if (key.startsWith('pivoom_desktop_')) localStorage.removeItem(key); localStorage.setItem('pivoom.version.seen', '0.4.9') }
+    if (location.search) history.replaceState(play ? { play, at } : null, '', location.pathname)
+  } catch {}
+  document.documentElement.lang = (lang ?? navigator.language).startsWith('zh') ? 'zh-CN' : 'en'
+}
+</script>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="desktop.css">
+<style>/* The installed app has no voice input yet; only the review page shows the button. */ #btn-voice { display: none !important; }</style>
+</head>
+<body><script src="app.js"></script></body>
+</html>

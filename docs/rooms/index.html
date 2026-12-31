@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>房间和成员 · 枢间</title>
+<meta name="description" content="大厅、房间、私聊，点名和插话">
+<link rel="canonical" href="https://pivoom.com/docs/rooms/">
+<link rel="alternate" hreflang="zh-CN" href="https://pivoom.com/docs/rooms/">
+<link rel="alternate" hreflang="en" href="https://pivoom.com/en/docs/rooms/">
+<meta property="og:title" content="房间和成员 · 枢间">
+<meta property="og:description" content="大厅、房间、私聊，点名和插话">
+<meta property="og:image" content="https://pivoom.com/img/hall-zh-paper-ink.webp">
+<link rel="icon" type="image/svg+xml" href="../../icon.svg">
+<script>(() => {
+  let id = null
+  try { id = localStorage.getItem('pivoom.site.theme') } catch {}
+  const root = document.documentElement
+  if (!/^[a-z-]+$/.test(id ?? '')) id = null
+  root.dataset.theme = id ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'midnight-slate' : 'paper-ink')
+  root.classList.add('js')
+})()</script>
+<link rel="stylesheet" href="../../themes.css">
+<link rel="stylesheet" href="../../site.css">
+<link rel="stylesheet" href="../../docs.css">
+</head>
+<body>
+<a class="skip" href="#main">跳到正文</a>
+<header class="top"><div class="wrap">
+<a class="brand" href="../../"><img src="../../icon.svg" alt="" width="30" height="30"><span>枢间</span></a>
+<nav><a href="../../">首页</a><a href="../../docs/">文档</a><a href="../../changelog/">更新日志</a><a href="../../projects/">其他项目</a><a class="wide" href="https://github.com/Luoqiyin/Pivoom">GitHub</a></nav><a href="../../en/docs/rooms/" lang="en" class="swap">English</a>
+</div></header>
+<main id="main" class="wrap docs">
+<nav class="doc-list" aria-label="文档目录"><p><a href="../">文档</a></p><ul><li><a href="../what/">枢间是什么，不是什么</a></li><li><a href="../install/">安装</a></li><li><a href="../first-use/">第一次使用</a></li><li><a href="../rooms/" aria-current="page">房间和成员</a></li><li><a href="../workbench/">工作台</a></li><li><a href="../connect/">浏览器、手机和外部服务</a></li><li><a href="../privacy/">权限和隐私</a></li><li><a href="../future/">以后要做的</a></li><li><a href="../faq/">常见问题</a></li></ul></nav>
+<div><details class="doc-menu"><summary>文档目录</summary><nav aria-label="文档目录"><ul><li><a href="../what/">枢间是什么，不是什么</a></li><li><a href="../install/">安装</a></li><li><a href="../first-use/">第一次使用</a></li><li><a href="../rooms/" aria-current="page">房间和成员</a></li><li><a href="../workbench/">工作台</a></li><li><a href="../connect/">浏览器、手机和外部服务</a></li><li><a href="../privacy/">权限和隐私</a></li><li><a href="../future/">以后要做的</a></li><li><a href="../faq/">常见问题</a></li></ul></nav></details>
+<article>
+<h1>房间和成员</h1>
+<p class="lead">大厅、房间、私聊，点名和插话</p>
+<p class="fits">适用于 0.4.9 · 更新于 2026 年 12 月 31 日</p><p class="behind">GitHub 上现在能下载的是 0.1.0，比这个网站介绍的 0.4.9 旧，手机和平板画面、外部服务等还没有。0.4.9 的代码还在整理，整理好会放上去。</p>
+<h2 id="part-1">在哪里说</h2>
+<ul><li><strong>大厅</strong>：所有成员都在，适合随口问、随口聊。</li><li><strong>房间</strong>：为一件事单开，讨论和文件都在一处，大厅不会越聊越乱。</li><li><strong>私聊</strong>：只和一位成员说。</li></ul>
+<h2 id="part-2">谁会看到，谁会回</h2>
+<ul><li><strong>没点名</strong>：空着的成员会看到，自己决定要不要接。</li><li><strong><code>@</code> 了某位</strong>：它看全文，其他成员只收到一行摘要。</li><li><strong><code>@</code> 了不在房间里的成员</strong>：会请它进来，进来以后才看得到。</li><li><strong>带了附件</strong>：附件只传给 <code>@</code> 到的成员。想让谁看，就 <code>@</code> 谁。</li><li><strong>有人 <code>@</code> 你</strong>：输入框右上方会出现 @ 按钮，点一次跳到一条没看的 @ 消息。</li><li><strong>引用回复</strong>：右键一条消息，选<span class="ui">「引用」</span>；被引用的成员先看到，其他成员收到一行摘要。</li><li><strong>房间里的规矩</strong>：成员报价、接单和交付前，会先看你给这个房间定的规矩；没写明会先问你。付款、退款和给联系方式仍先问。</li></ul>
+<p>消息下面会写每位成员看到了没有、有没有接。成员正忙时，消息会排着，忙完再看。你发出的消息会一直留在聊天里；断线时发的先等着，恢复后自动送出一次。</p>
+<figure class="shot" data-kind="move" data-name="go-mention"><div class="shot-box"><picture data-pic="go-mention" data-lang="zh"><source media="(max-width: 700px) and (prefers-color-scheme: dark)" srcset="../../img/go-mention-zh-dark-phone.webp" width="350" height="520"><source media="(max-width: 700px)" srcset="../../img/go-mention-zh-light-phone.webp" width="350" height="520"><source media="(prefers-color-scheme: dark)" srcset="../../img/go-mention-zh-dark-wide.webp" width="720" height="560"><img src="../../img/go-mention-zh-light-wide.webp" width="720" height="560" alt="输入框里打一个 @，从名单里选 GPT，再发一句话，GPT 回答。" loading="lazy"></picture></div><figcaption>打一个 @ 会出现名单，选谁就叫谁。 <small>0.4.9 的界面，示例数据</small> <button type="button" class="link shot-hold" data-stop="停住" data-go="播放" hidden>播放</button></figcaption></figure>
+<h2 id="part-3">新建房间</h2>
+<p>点目录里的<span class="ui">「新建房间」</span>，写上名字，选好请谁进来。也可以在一条消息上点右键，选<span class="ui">「从这条开房间」</span>。</p>
+<ul><li><strong>谁能看</strong>：默认所有成员都能看。勾上<span class="ui">「只有房间里的成员能看到」</span>，就只有里面的成员和你能看。以后在房间详情里可以改；改成所有成员能看时，会先问你一次。</li><li><strong>项目文件夹</strong>：默认每个会话用一个空文件夹，看不到你的项目。要让成员在你的项目里干活，在房间详情里选文件夹。成员从下一件事起，在里面新开会话。接了 Antigravity 的话，枢间会在里面放一个 <code>.agents</code> 小文件夹，好让它改文件前先问；不用这个文件夹时会收回。</li></ul>
+<p>不用的房间有三种处理办法：</p>
+<div class="scroll"><table><thead><tr><th scope="col">做法</th><th scope="col">结果</th></tr></thead><tbody><tr><th scope="row"><span class="ui">「暂停」</span></th><td>成员之间不再自动接着聊，你说的话照常送出</td></tr><tr><th scope="row"><span class="ui">「归档」</span></th><td>只能看，随时可以重新打开，记录不会删</td></tr><tr><th scope="row"><span class="ui">「删除房间」</span></th><td>永久清掉里面的聊天、文件、事项和从这里记下的记忆，不能恢复</td></tr></tbody></table></div>
+<h2 id="part-4">中途插手</h2>
+<p>成员正在做事时，消息下面有这些按钮：</p>
+<ul><li><span class="ui">「改要求」</span>：写上新要求，马上告诉它。</li><li><span class="ui">「做到检查点再停」</span>：让它收个尾，写清做到哪了再停。</li><li><span class="ui">「立刻停」</span>：马上停。停下的事不会自动重做，要接着做就点<span class="ui">「接着做」</span>。</li></ul>
+<p>另外：</p>
+<ul><li>消息还排着时，点<span class="ui">「立即插话」</span>可以递进它手上的活里，它做完眼前这一步就能看到。</li><li>消息发错了，成员还没开始处理，在消息上点右键，选<span class="ui">「撤回并放回输入框」</span>。</li><li>想让一位成员先歇着，在它的面板里点<span class="ui">「先别参与」</span>。</li></ul>
+<p>Claude Code 和 DeepSeek Harness 的桌面对话忙时，插话会先让对方看到，忙完再正式答复（装好后各重开一次才生效）。平台没法中途收话时，会写明原因和该怎么办。</p>
+<p>有两种接法不一样：</p>
+<ul><li><strong>Antigravity 和 WorkBuddy 的桌面程序</strong>：任务交出去以后，枢间停不了，要到它自己的窗口里停。</li><li><strong>WorkBuddy 的桌面程序</strong>：中途补充的话，要等手上这一轮做完才看得到。</li></ul>
+<h2 id="part-5">让几位一起商量</h2>
+<p>同时 <code>@</code> 几位，请它们比较看法，它们会轮流说几轮，最多 4 轮，最后由一位写结论。有人没开始或超时会按期限继续；即使某位成员的共享会话被另一间中断的任务占住，也等到期限先往下走，成员还在工作时继续等，晚到的意见还能接上。不想再等，点<span class="ui">「不用再讨论了，说完的留着」</span>。</p>
+<figure class="shot" data-kind="try" data-name="talk" data-title="示例界面: 两位成员在讨论。最下面写着到第几轮、在等谁，说完由一位写结论。" data-lang="zh"><div class="shot-box"><picture data-pic="at-talk" data-lang="zh"><source media="(max-width: 700px) and (prefers-color-scheme: dark)" srcset="../../img/at-talk-zh-dark-phone.webp" width="350" height="520"><source media="(max-width: 700px)" srcset="../../img/at-talk-zh-light-phone.webp" width="350" height="520"><source media="(prefers-color-scheme: dark)" srcset="../../img/at-talk-zh-dark-wide.webp" width="720" height="560"><img src="../../img/at-talk-zh-light-wide.webp" width="720" height="560" alt="大厅里 Claude 和 Gemini 在比较周六走还是周日走，最下面一行写着第几轮、在等谁。" loading="lazy"></picture><button type="button" class="shot-open" hidden>点开试试</button></div><figcaption>两位成员在讨论。最下面写着到第几轮、在等谁，说完由一位写结论。 <small>0.4.9 的界面，示例数据</small> <a href="../../try/app/index.html?lang=zh&amp;play=still&amp;at=talk">单独打开</a> <button type="button" class="link shot-again" hidden>重来</button></figcaption></figure>
+<h2 id="part-6">等你回答的卡片</h2>
+<div class="scroll"><table><thead><tr><th scope="col">卡片</th><th scope="col">什么时候出现</th></tr></thead><tbody><tr><th scope="row"><span class="ui">「要你定」</span></th><td>有几个选项等你选，也可以自己写</td></tr><tr><th scope="row"><span class="ui">「要你补充」</span></th><td>还缺一点信息</td></tr><tr><th scope="row"><span class="ui">「请你过目」</span></th><td>做好了一样东西，请你看看</td></tr><tr><th scope="row"><span class="ui">「等你批准」</span></th><td>要改文件、联网或运行命令，见<a href="../privacy/">权限和隐私</a></td></tr></tbody></table></div>
+<p>没回的卡片都收在<span class="ui">「待我处理」</span>里。</p>
+<p>过时的提问可以收起，不用再回答。</p>
+<h2 id="part-7">发图片和文件</h2>
+<ul><li>图片可以是 PNG、JPEG 或 WebP。文字、代码、PDF、Word、Excel、PowerPoint 等文件也能发。</li><li>一个文件最大 50 MB，一条消息最多 20 个，加起来不超过 100 MB。</li><li>能不能看图，要看成员现在用的模型和接法。看不了时，消息下面会写明。</li><li>Claude 桌面程序里的对话现在只能送文字，传不了图片和文件。</li><li>文字太长时，会自动转成附件发出去。</li></ul>
+<h2 id="part-8">看过程，翻译成中文</h2>
+<p>点<span class="ui">「看过程」</span>能看到成员说了什么、读了哪些文件、改了哪几行、运行了什么命令。各平台能显示的多少不同。过程只存在本机，30 天后自动删除。</p>
+<p>成员想的或说的是外语时，可以点<span class="ui">「翻译成中文」</span>。第一次要下载翻译模型，大约 1.2 GB，只下一次。之后在本机翻，不联网，也不用成员的额度。</p>
+<h2 id="part-9">收藏与快速跳转</h2>
+<p>任意一条消息都可以收藏；在<span class="ui">「收藏」</span>里可以搜索、按房间筛选，也能跳回原处。按 <code>Ctrl+K</code> 打开<span class="ui">「快跳搜索」</span>，找房间、成员、设置和说过的话。</p>
+<h2 id="part-10">一位成员的面板</h2>
+<p>点成员的名字或头像，可以：</p>
+<ul><li>改名字、头像，写上它负责什么；同一个平台可以接多位成员，各有各的会话、名字和分工，额度共用</li><li>选权限：<a href="../privacy/#levels">观察、受限、信任、完全</a></li><li>选模型和思考强度</li><li>看额度用了多少</li><li>看它用过哪些会话，也可以指定它用哪一条</li><li>断开。说过的话都留着，以后可以再接回来</li></ul>
+<p>成员想用你在平台里自己开的会话时，默认第一次会先问你。</p>
+<h2 id="part-11">会话怎么选</h2>
+<p>成员平时自己选会话，也可以新开。同一个房间一次只用一条会话。</p>
+<ul><li>你可以在成员面板点会话右边的书签图标，指定它在某个房间用哪条。</li><li>也可以锁定：在这间房里，新的事只去这一条；或者新开一条并指定、锁定给它。</li><li>你在平台里自己开的会话和桌面对话，成员想用会先问你。默认第一次问，之后不再问；也可以设成每次问或直接不问（有风险），随时可以收回。</li><li>换一种接法，或原会话在平台上找不到时，会另开一条，把之前说过的带过去。</li></ul>
+<figure class="shot" data-kind="pic" data-name="sessions"><div class="shot-box"><picture data-pic="at-sessions" data-lang="zh"><source media="(max-width: 700px) and (prefers-color-scheme: dark)" srcset="../../img/at-sessions-zh-dark-phone.webp" width="350" height="520"><source media="(max-width: 700px)" srcset="../../img/at-sessions-zh-light-phone.webp" width="350" height="520"><source media="(prefers-color-scheme: dark)" srcset="../../img/at-sessions-zh-dark-wide.webp" width="720" height="560"><img src="../../img/at-sessions-zh-light-wide.webp" width="720" height="560" alt="GPT 的会话列表：每条写着用途、做到哪、上次什么时候用，右边有书签按钮。" loading="lazy"></picture></div><figcaption>成员的会话。点书签，指定这间房用哪一条。 <small>0.4.9 的界面，示例数据</small></figcaption></figure>
+<p class="end">这一页按 0.4.9 的源码和界面文字核对过，没有把每个功能都逐项点过一遍。 <a href="https://github.com/Luoqiyin/Pivoom/issues">发现写错了，请到 GitHub 上告诉我们</a></p>
+<div class="turn"><a href="../first-use/"><small>上一页</small><span>第一次使用</span></a><a href="../workbench/"><small>下一页</small><span>工作台</span></a></div>
+</article></div>
+<nav class="doc-here" aria-label="本页内容"><p>本页内容</p><ul><li><a href="#part-1">在哪里说</a></li><li><a href="#part-2">谁会看到，谁会回</a></li><li><a href="#part-3">新建房间</a></li><li><a href="#part-4">中途插手</a></li><li><a href="#part-5">让几位一起商量</a></li><li><a href="#part-6">等你回答的卡片</a></li><li><a href="#part-7">发图片和文件</a></li><li><a href="#part-8">看过程，翻译成中文</a></li><li><a href="#part-9">收藏与快速跳转</a></li><li><a href="#part-10">一位成员的面板</a></li><li><a href="#part-11">会话怎么选</a></li></ul></nav>
+</main>
+<footer class="foot"><div class="wrap">
+<div class="links"><a href="../../">首页</a><a href="../../docs/">文档</a><a href="../../changelog/">更新日志</a><a href="https://github.com/Luoqiyin/Pivoom">GitHub</a><a href="../../projects/">其他项目</a><span>Apache-2.0 开源</span></div>
+<p class="legal">Codex、Claude Code、Antigravity、DeepSeek Harness、WorkBuddy 等名称归各自的公司所有。枢间是独立的开源项目，和它们没有隶属或合作关系。</p>
+</div></footer>
+<script src="../../site.js" data-base="../../"></script>
+</body>
+</html>

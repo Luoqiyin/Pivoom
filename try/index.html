@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>示例界面 · 枢间</title>
+<meta name="description" content="枢间 0.4.9 的真实界面，数据是示例。">
+<link rel="canonical" href="https://pivoom.com/try/">
+<link rel="alternate" hreflang="zh-CN" href="https://pivoom.com/try/">
+<link rel="alternate" hreflang="en" href="https://pivoom.com/en/try/">
+<meta property="og:title" content="示例界面 · 枢间">
+<meta property="og:description" content="枢间 0.4.9 的真实界面，数据是示例。">
+<meta property="og:image" content="https://pivoom.com/img/hall-zh-paper-ink.webp">
+<link rel="icon" type="image/svg+xml" href="../icon.svg">
+<script>(() => {
+  let id = null
+  try { id = localStorage.getItem('pivoom.site.theme') } catch {}
+  const root = document.documentElement
+  if (!/^[a-z-]+$/.test(id ?? '')) id = null
+  root.dataset.theme = id ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'midnight-slate' : 'paper-ink')
+  root.classList.add('js')
+})()</script>
+<link rel="stylesheet" href="../themes.css">
+<link rel="stylesheet" href="../site.css">
+</head>
+<body class="try">
+<div class="bar"><span>示例界面，数据都是编的，不会连到任何 AI。</span><a href="../">回官网</a></div>
+<iframe title="示例界面" data-src="../try/app/index.html?lang=zh"></iframe>
+<script src="../site.js" data-base="../"></script>
+</body>
+</html>

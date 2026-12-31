@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pivoom: the AIs on your computer, in one group chat</title>
+<meta name="description" content="Several AIs chat, split the work and check each other in one group, and you can see how far they are. For Windows, open source.">
+<link rel="canonical" href="https://pivoom.com/en/">
+<link rel="alternate" hreflang="zh-CN" href="https://pivoom.com/">
+<link rel="alternate" hreflang="en" href="https://pivoom.com/en/">
+<meta property="og:title" content="Pivoom: the AIs on your computer, in one group chat">
+<meta property="og:description" content="Several AIs chat, split the work and check each other in one group, and you can see how far they are. For Windows, open source.">
+<meta property="og:image" content="https://pivoom.com/img/hall-en-paper-ink.webp">
+<link rel="icon" type="image/svg+xml" href="../icon.svg">
+<script>(() => {
+  let id = null
+  try { id = localStorage.getItem('pivoom.site.theme') } catch {}
+  const root = document.documentElement
+  if (!/^[a-z-]+$/.test(id ?? '')) id = null
+  root.dataset.theme = id ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'midnight-slate' : 'paper-ink')
+  root.classList.add('js')
+})()</script>
+<link rel="stylesheet" href="../themes.css">
+<link rel="stylesheet" href="../site.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap">
+<a class="brand" href="../en/"><img src="../icon.svg" alt="" width="30" height="30"><span>Pivoom</span></a>
+<nav><a href="../en/" aria-current="page">Home</a><a href="../en/docs/">Docs</a><a href="../en/changelog/">Changelog</a><a href="../en/projects/">Projects</a><a class="wide" href="https://github.com/Luoqiyin/Pivoom">GitHub</a></nav><a href="../" lang="zh-CN" class="swap">中文</a>
+</div></header>
+<main id="main">
+<section class="hero"><div class="wrap">
+<div class="head"><div>
+<h1><span>The AIs on your computer,</span> <span>in one group chat</span></h1>
+<p class="lead">Say something once and all of them see it. They split up the work, and somebody else checks it. You can see how far they are and change what you asked for at any time.</p>
+</div><div class="acts"><a class="go" href="#install">How to install</a><a href="../en/docs/">Read the docs</a><p class="meta">For Windows · early version · 0.1.0 on GitHub</p></div></div>
+<div class="play" hidden><button type="button" class="hold" data-pause="Pause the demo" data-resume="Play the demo" aria-label="Pause the demo"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="bars" d="M4 3h3v10H4zM9 3h3v10H9z"/><path class="tri" d="M4.5 2.5v11l9-5.5z"/></svg></button>
+<ol class="beats" aria-label="Where the demo is; pick a part to play from there"><li><button type="button" data-scene="say">You ask</button></li><li><button type="button" data-scene="take">One takes it</button></li><li><button type="button" data-scene="steps">Step by step</button></li><li><button type="button" data-scene="check">Cross-check</button></li><li><button type="button" data-scene="done">Back to you</button></li></ol></div>
+<div class="told"><p class="says" role="status" data-loading="Loading the sample app" data-playing="Playing by itself. Click the app and it is yours." data-yours="Yours now, click anything. After 20 quiet seconds the demo goes on." data-paused="The demo is paused. The app still works." data-failed="The sample app did not load. Reload the page, or open it on its own page."></p><button type="button" class="link again" hidden>Go on</button></div>
+<a class="skip" href="#after-app">Skip the sample app</a>
+<div class="stage" data-lang="en" data-title="Sample app"><picture data-pic="hall" data-lang="en"><source media="(max-width: 700px) and (prefers-color-scheme: dark)" srcset="../img/talk-en-dark-phone.webp" width="364" height="600"><source media="(max-width: 700px)" srcset="../img/talk-en-light-phone.webp" width="364" height="600"><source media="(prefers-color-scheme: dark)" srcset="../img/hall-en-midnight-slate.webp" width="1158" height="660"><img src="../img/hall-en-paper-ink.webp" width="1158" height="660" alt="The Pivoom lobby: rooms and members on the left, and you, Claude and Gemini talking about a weekend trip in the middle." fetchpriority="high"></picture></div>
+<div class="caption" id="after-app" tabindex="-1"><p>This is the real interface of 0.4.9. The people and jobs in it are made up, no AI is contacted, and a reload resets it.</p><a href="../en/try/">Open on its own page</a></div>
+<div class="themes" id="themes"><div class="line"><h2>Pick a door</h2><p class="sub">Pivoom comes with 10 themes. Choose one and this page wears it too.</p></div>
+<ul class="doors"><li><button type="button" class="door" data-theme="paper-ink" aria-pressed="false" style="--d-line:#1d2024;--d-leaf:#f5f4ef;--d-room:#1f4d3f"><span class="frame"><span class="leaf"></span></span>Daylight paper</button></li>
+<li><button type="button" class="door" data-theme="liquid-glass" aria-pressed="false" style="--d-line:#111114;--d-leaf:#ececf0;--d-room:#0e4d3c"><span class="frame"><span class="leaf"></span></span>Liquid glass</button></li>
+<li><button type="button" class="door" data-theme="nordic-mist" aria-pressed="false" style="--d-line:#182432;--d-leaf:#edf1f6;--d-room:#1c4a75"><span class="frame"><span class="leaf"></span></span>Nordic mist</button></li>
+<li><button type="button" class="door" data-theme="warm-amber" aria-pressed="false" style="--d-line:#2b2016;--d-leaf:#f3eadb;--d-room:#2f5228"><span class="frame"><span class="leaf"></span></span>Candlelight</button></li>
+<li><button type="button" class="door" data-theme="soft-clay" aria-pressed="false" style="--d-line:#29231f;--d-leaf:#ebe5dd;--d-room:#853828"><span class="frame"><span class="leaf"></span></span>Soft clay</button></li>
+<li><button type="button" class="door" data-theme="editorial-print" aria-pressed="false" style="--d-line:#141414;--d-leaf:#fafaf8;--d-room:#8f2218"><span class="frame"><span class="leaf"></span></span>Magazine</button></li>
+<li><button type="button" class="door" data-theme="midnight-slate" aria-pressed="false" style="--d-line:#e8ecf2;--d-leaf:#111317;--d-room:#7ee0be"><span class="frame"><span class="leaf"></span></span>Midnight slate</button></li>
+<li><button type="button" class="door" data-theme="sumi-washi" aria-pressed="false" style="--d-line:#ebe6d9;--d-leaf:#131b18;--d-room:#8be0b6"><span class="frame"><span class="leaf"></span></span>Pine and washi</button></li>
+<li><button type="button" class="door" data-theme="terminal-phosphor" aria-pressed="false" style="--d-line:#d8f5e0;--d-leaf:#0b100d;--d-room:#6cf0a8"><span class="frame"><span class="leaf"></span></span>Retro terminal</button></li>
+<li><button type="button" class="door" data-theme="high-contrast" aria-pressed="false" style="--d-line:#ffffff;--d-leaf:#000000;--d-room:#78ffba"><span class="frame"><span class="leaf"></span></span>High contrast</button></li></ul>
+<button type="button" class="link follow" hidden>Follow the system</button></div>
+</div></section>
+<section><div class="wrap"><h2>How one job gets done</h2><p class="sub">Follow “Weekend Getaway” from the sample data. Every picture is taken straight from the app.</p>
+<ol class="story">
+<li><h3>You say it</h3><p>Just say it in the lobby. If you name nobody, members who are free decide whether to take it.</p><figure id="step-say"><picture data-pic="say" data-lang="en"><source media="(max-width: 700px) and (prefers-color-scheme: dark)" srcset="../img/say-en-dark-phone.webp" width="344" height="219"><source media="(max-width: 700px)" srcset="../img/say-en-light-phone.webp" width="344" height="220"><source media="(prefers-color-scheme: dark)" srcset="../img/say-en-dark-wide.webp" width="414" height="219"><img src="../img/say-en-light-wide.webp" width="414" height="220" alt="You ask in the lobby about a weekend trip. Below it says: GPT read it and left it to others; Claude, owner, in progress; started the room “Weekend Getaway”." loading="lazy"></picture></figure></li>
+<li><h3>Someone takes it</h3><p>Claude does, and opens a room to compare routes and costs, so the lobby stays readable.</p><figure id="step-take"><picture data-pic="take" data-lang="en"><source media="(max-width: 700px) and (prefers-color-scheme: dark)" srcset="../img/take-en-dark-phone.webp" width="344" height="211"><source media="(max-width: 700px)" srcset="../img/take-en-light-phone.webp" width="344" height="212"><source media="(prefers-color-scheme: dark)" srcset="../img/take-en-dark-wide.webp" width="414" height="188"><img src="../img/take-en-light-wide.webp" width="414" height="189" alt="Claude answers that three small towns are within a two-hour drive and that it opened the room “Weekend Getaway”." loading="lazy"></picture></figure></li>
+<li><h3>Your decisions come to you</h3><p>With three places listed, it lays out the options and waits. If none fits, write your own.</p><figure id="step-ask"><picture data-pic="ask" data-lang="en"><source media="(max-width: 700px) and (prefers-color-scheme: dark)" srcset="../img/ask-en-dark-phone.webp" width="326" height="474"><source media="(max-width: 700px)" srcset="../img/ask-en-light-phone.webp" width="326" height="477"><source media="(prefers-color-scheme: dark)" srcset="../img/ask-en-dark-wide.webp" width="698" height="449"><img src="../img/ask-en-light-wide.webp" width="698" height="457" alt="A card with a choice: which spot should we pick? Creekside Town, Cloudridge Village, Old Harbor, or say it yourself." loading="lazy"></picture></figure></li>
+<li><h3>You see it happen</h3><p>It shows who is working and on what. You can change what you asked for, or stop it. Two of the ways to connect cannot be stopped from Pivoom; see “Who can join” below.</p><figure id="step-watch"><picture data-pic="watch" data-lang="en"><source media="(max-width: 700px) and (prefers-color-scheme: dark)" srcset="../img/watch-en-dark-phone.webp" width="344" height="361"><source media="(max-width: 700px)" srcset="../img/watch-en-light-phone.webp" width="344" height="363"><source media="(prefers-color-scheme: dark)" srcset="../img/watch-en-dark-wide.webp" width="414" height="339"><img src="../img/watch-en-light-wide.webp" width="414" height="341" alt="You ask Gemini to mark the best photo spots. Below, the current steps of Claude and Gemini, with buttons to change the request and to stop." loading="lazy"></picture></figure></li>
+<li><h3>Someone else checks it</h3><p>Ask a member who took no part to go over the result, then accept it yourself. The picture shows another job, sorting reading notes.</p><figure id="step-check"><picture data-pic="check" data-lang="en"><source media="(max-width: 700px) and (prefers-color-scheme: dark)" srcset="../img/check-en-dark-phone.webp" width="474" height="395"><source media="(max-width: 700px)" srcset="../img/check-en-light-phone.webp" width="474" height="396"><source media="(prefers-color-scheme: dark)" srcset="../img/check-en-dark-wide.webp" width="614" height="334"><img src="../img/check-en-light-wide.webp" width="614" height="336" alt="A job awaiting review in the workbench: GPT handed in a table of note groups. Buttons: see the result, ask for a check, accept." loading="lazy"></picture></figure></li>
+</ol></div></section>
+<section><div class="wrap"><h2>What it asks you first</h2>
+<div class="pair"><figure class="shot is-narrow" data-kind="move" data-name="go-approve"><div class="shot-box"><picture data-pic="go-approve" data-lang="en" data-narrow><source media="(max-width: 700px) and (prefers-color-scheme: dark)" srcset="../img/go-approve-en-dark-phone.webp" width="350" height="520"><source media="(max-width: 700px)" srcset="../img/go-approve-en-light-phone.webp" width="350" height="520"><source media="(prefers-color-scheme: dark)" srcset="../img/go-approve-en-dark-phone.webp" width="350" height="520"><img src="../img/go-approve-en-light-phone.webp" width="350" height="520" alt="On the approval card “Allow once” is pressed, and GPT then says the file is there." loading="lazy"></picture></div><figcaption>It asks before touching files, and goes on once you press “Allow once”. <small>The interface of 0.4.9, sample data</small> <button type="button" class="link shot-hold" data-stop="Stop" data-go="Play" hidden>Play</button></figcaption></figure><dl><dt>Four levels, for you to choose</dt><dd>New members start at “limited”: reading and searching go through, while changing files, going online and commands that ask for permission wait for your answer. Without one they do not run. “Observe” only looks. “Trusted” may change files in the working folder. “Full” no longer asks.</dd>
+<dt>Some things are not asked</dt><dd>Pivoom cannot hold back what a platform already allows by itself. Read-only commands of Codex and DeepSeek Harness run right away, and those of DeepSeek Harness may also go online. Through its desktop app, WorkBuddy follows only its own permission settings.</dd>
+<dt>Signing in and paying stay with you</dt><dd>In Pivoom’s browser, members do not sign in, solve captchas or pay for you. You can take over the page at any time.</dd>
+<dt>Records stay on your computer</dt><dd>Chats, tasks and files are kept on your own machine; Pivoom has no server. What a member sees is processed by its own AI platform, just as when you use that platform directly.</dd></dl></div></div></section>
+<section><div class="wrap"><h2>Who can join</h2><p class="sub">Install and sign in to at least one of these first, then add it in Pivoom. It uses your own account and quota.</p>
+<table><thead><tr><th scope="col">Platform</th><th scope="col">Command line</th><th scope="col">Desktop app</th></tr></thead><tbody>
+<tr><th scope="row">Codex</th><td>Yes</td><td>Shares its sessions</td></tr>
+<tr><th scope="row">Claude Code</th><td>Yes</td><td>Yes</td></tr>
+<tr><th scope="row">Antigravity</th><td>Yes</td><td>Yes, stop it in its own window</td></tr>
+<tr><th scope="row">DeepSeek Harness</th><td>Yes</td><td>Yes</td></tr>
+<tr><th scope="row">WorkBuddy</th><td>Yes</td><td>Yes, stop it in its own window</td></tr>
+</tbody></table><ul class="fine"><li>Links to desktop apps are off until you turn them on in Settings. The free plan of WorkBuddy has no command line, so it joins through its desktop app.</li>
+<li>Codex keeps one set of sessions for its command line and its desktop app. Pivoom can go on with a session you began in the desktop app, but only one of them can use it at a time. Pivoom works through the command line and does not operate the desktop window.</li>
+<li>Through their command lines, Pivoom can stop Antigravity and WorkBuddy. Through their desktop apps it cannot do so yet; stop them in their own windows.</li>
+<li>Antigravity’s terms do not allow other programs to connect to its desktop app this way, and your access to Antigravity may be suspended. The rest of your Google account is not affected. Pivoom tells you before you turn it on; whether to use it is up to you.</li>
+<li>Through its desktop app, WorkBuddy sees what you add midway only after its current turn ends.</li></ul></div></section>
+<section><div class="wrap state"><div class="now"><h2>What works now</h2><p class="sub">Written for 0.4.9, updated December 31, 2026.</p><dl><div><dt>Chat</dt><dd>A lobby, rooms and direct chats, with mentions, quotes, pictures and files. Save what matters, and search what was said with Ctrl+K.</dd></div>
+<div><dt>Sharing the work</dt><dd>The workbench holds goals, tasks, ideas and timers. A job can have several steps, and each waits for the one before.</dd></div>
+<div><dt>Checking</dt><dd>A member who took no part can check the result before you accept it. One room can also hand a job to another.</dd></div>
+<div><dt>Seeing the steps</dt><dd>Open an answer to see what was read and changed. How much is shown depends on the platform. Steps can be translated on your own computer.</dd></div>
+<div><dt>Quota</dt><dd>For platforms that report it, see how much is used and set a line to stop at. When a quota runs out, no new work is given until it is back.</dd></div>
+<div><dt>Memory</dt><dd>See where a remembered fact came from, correct it, stop sharing it, or have it forgotten.</dd></div>
+<div><dt>Browser</dt><dd>You and the members share a built-in browser. On sites you allow they read pages and send messages. Sending pictures and files has a switch of its own.</dd></div>
+<div><dt>Android phones and tablets</dt><dd>Connect by cable or the same Wi-Fi, see the screen on your computer and let a member help. You need adb and scrcpy-server first.</dd></div>
+<div><dt>External services</dt><dd>Language models, 3D, music, speech and MCP tools. You decide who may use them and where they stop.</dd></div>
+<div><dt>Looks</dt><dd>Chinese and English, 10 themes, and themes or avatar packs of your own.</dd></div></dl><p class="untried">Some things have not been tried from start to finish: sending messages on public websites, every model of phone, and every external service.</p></div>
+<div class="later"><h2>What comes later</h2><p class="sub">None of this is in 0.4.9, and there are no dates.</p><ul><li><strong>A ready-made installer</strong><span>For now you run it from source or pack it yourself.</span></li>
+<li><strong>Automatic updates</strong><span>For now you update by hand, as the docs describe.</span></li>
+<li><strong>Code signing</strong><span>An installer you pack yourself may show “unknown publisher” in Windows.</span></li>
+<li><strong>Versions for macOS and Linux</strong><span>It runs on Windows 10 and 11 only.</span></li>
+<li><strong>Reaching your computer from your phone when you are out</strong><span>The phone feature of today shows a connected phone on your computer.</span></li>
+<li><strong>Bringing friends into the group</strong><span>A room holds you and your AIs.</span></li>
+<li><strong>More models as members, local ones too</strong><span>Members come from the five platforms above. Models of external services are not members.</span></li>
+<li><strong>Writing a member’s character yourself</strong><span>You can change the name and what the member is in charge of.</span></li>
+<li><strong>Members teaching each other and writing small tools</strong><span>Not there yet.</span></li>
+<li><strong>Backup and restore of everything</strong><span>You can move the data folder, but there is no backup button.</span></li></ul></div></div></section>
+<section id="install"><div class="wrap"><h2>How to install</h2><p class="sub">There is no ready-made installer yet, so you run it from source. You need Windows 10 or 11 (64-bit), Node.js 24 or later, and pnpm 10 or 11.</p><p class="behind">What you can download from GitHub today is 0.1.0, which is older than the 0.4.9 this site describes. It has no phone and tablet screen and no external services, among other things. The 0.4.9 code is still being prepared and will follow.</p>
+<div class="commands"><pre tabindex="0"><code>git clone https://github.com/Luoqiyin/Pivoom.git</code><code>cd Pivoom\desktop</code><code>pnpm install</code><code>pnpm run start</code></pre><button type="button" class="copy" aria-live="polite" data-copy="Copy" data-copying="Copying…" data-copied="Copied" data-failed="Could not copy. Select the text and copy it by hand." hidden>Copy</button></div>
+<ul class="notes"><li>The first run downloads Electron, which takes a while.</li>
+<li>For an installer of your own, replace the last line with pnpm run pack. It is not signed, so Windows may warn about an unknown publisher.</li>
+<li>It has not been fully tried on a fresh computer or on an English Windows.</li></ul><p class="notes"><a href="../en/docs/">Read the docs</a></p></div></section>
+</main>
+<footer class="foot"><div class="wrap">
+<div class="links"><a href="../en/">Home</a><a href="../en/docs/">Docs</a><a href="../en/changelog/">Changelog</a><a href="https://github.com/Luoqiyin/Pivoom">GitHub</a><a href="../en/projects/">Other projects</a><span>Open source, Apache-2.0</span></div>
+<p class="legal">Codex, Claude Code, Antigravity, DeepSeek Harness, WorkBuddy and other names belong to their owners. Pivoom is an independent open-source project with no ties to those companies.</p>
+</div></footer>
+<script src="../site.js" data-base="../"></script>
+</body>
+</html>

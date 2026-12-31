@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>文档 · 枢间</title>
+<meta name="description" content="枢间的使用说明，共九页，适用于 0.4.9。">
+<link rel="canonical" href="https://pivoom.com/docs/">
+<link rel="alternate" hreflang="zh-CN" href="https://pivoom.com/docs/">
+<link rel="alternate" hreflang="en" href="https://pivoom.com/en/docs/">
+<meta property="og:title" content="文档 · 枢间">
+<meta property="og:description" content="枢间的使用说明，共九页，适用于 0.4.9。">
+<meta property="og:image" content="https://pivoom.com/img/hall-zh-paper-ink.webp">
+<link rel="icon" type="image/svg+xml" href="../icon.svg">
+<script>(() => {
+  let id = null
+  try { id = localStorage.getItem('pivoom.site.theme') } catch {}
+  const root = document.documentElement
+  if (!/^[a-z-]+$/.test(id ?? '')) id = null
+  root.dataset.theme = id ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'midnight-slate' : 'paper-ink')
+  root.classList.add('js')
+})()</script>
+<link rel="stylesheet" href="../themes.css">
+<link rel="stylesheet" href="../site.css">
+<link rel="stylesheet" href="../docs.css">
+</head>
+<body>
+<a class="skip" href="#main">跳到正文</a>
+<header class="top"><div class="wrap">
+<a class="brand" href="../"><img src="../icon.svg" alt="" width="30" height="30"><span>枢间</span></a>
+<nav><a href="../">首页</a><a href="../docs/" aria-current="page">文档</a><a href="../changelog/">更新日志</a><a href="../projects/">其他项目</a><a class="wide" href="https://github.com/Luoqiyin/Pivoom">GitHub</a></nav><a href="../en/docs/" lang="en" class="swap">English</a>
+</div></header>
+<main id="main" class="wrap page"><h1>文档</h1><p class="sub">一共九页，按 0.4.9 写。第一次用，从「安装」和「第一次使用」看起。</p><p class="behind">GitHub 上现在能下载的是 0.1.0，比这个网站介绍的 0.4.9 旧，手机和平板画面、外部服务等还没有。0.4.9 的代码还在整理，整理好会放上去。</p>
+<ol class="contents"><li><h2><a href="what/">枢间是什么，不是什么</a></h2><p>它能帮上什么，哪些事不归它管</p></li>
+<li><h2><a href="install/">安装</a></h2><p>要准备什么，怎么从源码运行</p></li>
+<li><h2><a href="first-use/">第一次使用</a></h2><p>接入第一位成员，说第一句话</p></li>
+<li><h2><a href="rooms/">房间和成员</a></h2><p>大厅、房间、私聊，点名和插话</p></li>
+<li><h2><a href="workbench/">工作台</a></h2><p>目标、任务、点子、定时、动静、成员</p></li>
+<li><h2><a href="connect/">浏览器、手机和外部服务</a></h2><p>怎么连，怎么限制，怎么接管</p></li>
+<li><h2><a href="privacy/">权限和隐私</a></h2><p>四档权限，东西存在哪里，谁看得到</p></li>
+<li><h2><a href="future/">以后要做的</a></h2><p>已经谈定、现在还没有、也没定日期的功能</p></li>
+<li><h2><a href="faq/">常见问题</a></h2><p>连不上、停不下来、额度用完了怎么办</p></li></ol>
+<p class="notes">这些页按 0.4.9 的源码和界面文字核对过，没有把每个功能都逐项点过一遍。已知没验过的，写在各页里。</p></main>
+<footer class="foot"><div class="wrap">
+<div class="links"><a href="../">首页</a><a href="../docs/">文档</a><a href="../changelog/">更新日志</a><a href="https://github.com/Luoqiyin/Pivoom">GitHub</a><a href="../projects/">其他项目</a><span>Apache-2.0 开源</span></div>
+<p class="legal">Codex、Claude Code、Antigravity、DeepSeek Harness、WorkBuddy 等名称归各自的公司所有。枢间是独立的开源项目，和它们没有隶属或合作关系。</p>
+</div></footer>
+<script src="../site.js" data-base="../"></script>
+</body>
+</html>
