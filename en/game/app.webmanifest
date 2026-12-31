@@ -1,0 +1,33 @@
+{
+ "name": "Flipverge: Motley Arsenal",
+ "short_name": "Flipverge",
+ "description": "Switch between a view from above and a view from the side, and take weapons and worlds apart to fuse them. A trial build that runs in the browser.",
+ "lang": "en",
+ "id": "/en/game/",
+ "start_url": "play/",
+ "scope": "./",
+ "display": "fullscreen",
+ "orientation": "landscape",
+ "background_color": "#0e0c19",
+ "theme_color": "#0e0c19",
+ "icons": [
+  {
+   "src": "../../game/icon-192.png",
+   "sizes": "192x192",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "../../game/icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "../../game/icon-round.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "maskable"
+  }
+ ]
+}

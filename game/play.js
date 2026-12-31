@@ -4,21 +4,86 @@
   const $ = (q) => document.querySelector(q), W = JSON.parse($('#words').textContent), F = W.feedback
   const stage = $('.stage'), gate = $('.gate'), start = $('#start'), told = $('#gate-told'), full = $('#full'), fell = $('.fell'), say = $('dialog.say'), form = $('.say form'), text = $('#say'), stuck = $('#stuck'), result = $('#result'), send = $('#send'), done = $('#done')
   const touch = matchMedia('(pointer: coarse)').matches, KEY = 'fold-draft', opened = { at: 0 }, nap = (ms) => new Promise((r) => setTimeout(r, ms))
+  const root = document.documentElement, deck = $('.deck'), turn = $('.turn'), more = $('.more'), menu = $('.tools .list')
   let frame = null, begun = null, run = { version: W.version }, asked = 0, active = null, ended = false, pending = null, pinned = false
   const store = (kind, fn) => { try { return fn(window[kind]) } catch { return null } }
 
   // ---- the game
   start.addEventListener('click', () => {
-    if (frame) return
+    if (frame && !touch) return
     // Between a page and a game opened from the disk no message gets through, so nothing could be reported.
     if (location.protocol === 'file:') { told.textContent = W.disk; return }
+    if (touch) return void enter()
+    load()
+  })
+  function load() {
     active = null; ended = false; start.disabled = true; told.textContent = W.loading
     frame = document.createElement('iframe'); frame.title = W.h; frame.allow = 'autoplay; fullscreen; gamepad'; frame.addEventListener('load', () => { if (!say.open) frame?.contentWindow.focus() }, { once: true }); frame.src = stage.dataset.game
-    const fail = setTimeout(() => { frame.remove(); frame = null; start.disabled = false; told.textContent = W.failed }, 25000)
+    const fail = setTimeout(() => { frame.remove(); frame = null; start.disabled = false; leave(); told.textContent = W.failed }, 25000)
     // An error page also counts as loaded, so the cover goes away only when the game itself speaks.
-    begun = () => { clearTimeout(fail); begun = null; gate.remove(); stage.classList.add('on'); stage.querySelector(':scope > img')?.remove(); if (!say.open) frame.contentWindow.focus() }; stage.prepend(frame)
-    if (touch) wide()
-  })
+    begun = () => { clearTimeout(fail); begun = null; told.textContent = ''; start.disabled = false; stage.classList.add('on'); if (touch) start.textContent = W.on; if (touch && !playing) return hold(); gate.remove(); if (covered()) hold(); else frame.contentWindow.focus() }; deck.prepend(frame)
+  }
+
+  // ---- a phone or a tablet: the game takes the whole window, with or without the browser's full screen, and lies on its side even if the phone does not.
+  // Quark's full screen swallows sideways moves of the first finger, so there it is not asked for; the owner has settled that.
+  const quark = /Quark/i.test(navigator.userAgent), filled = () => document.fullscreenElement ?? document.webkitFullscreenElement ?? null
+  const ask = stage.requestFullscreen ?? stage.webkitRequestFullscreen, back = document.exitFullscreen ?? document.webkitExitFullscreen
+  let playing = false, flat = quark, busy = false, spot = 0
+  // Some browsers never answer; nobody waits for them.
+  const within = (ms, act) => Promise.race([Promise.resolve().then(act).then(() => true, () => false), nap(ms).then(() => false)])
+  const small = () => filled() ? within(1000, () => back.call(document)) : Promise.resolve()
+  const hold = () => { menu.hidden = true; more.setAttribute('aria-expanded', 'false'); frame?.contentWindow?.postMessage({ channel: 'pivoom.game', type: 'request-pause' }, location.origin) }
+  const covered = () => say.open || !menu.hidden || !turn.hidden || document.hidden
+  async function grow() {
+    if (!ask || quark) return
+    // Within the press itself, or browsers refuse.
+    const asked = within(1500, () => ask.call(stage, { navigationUI: 'hide' })); await asked
+    if (!filled()) await nap(120)
+    if (filled() && await within(1000, () => screen.orientation.lock('landscape'))) for (let n = 0; n < 8 && innerWidth < innerHeight; n += 1) await nap(60)
+  }
+  // Where everything goes: called whenever the window, its direction or the choice changes. The same frame stays, so the run stays.
+  function fit() {
+    if (!playing || busy || say.open) return
+    const W1 = stage.clientWidth, H1 = stage.clientHeight, up = W1 < H1, turned = up && flat, was = turn.hidden
+    if (W1 < 1 || H1 < 1) return
+    Object.assign(deck.style, { width: `${turned ? H1 : W1}px`, height: `${turned ? W1 : H1}px`, transform: turned ? `translateX(${W1}px) rotate(90deg)` : 'none' }); deck.classList.toggle('turned', turned)
+    turn.hidden = !up || turned
+    if (!turn.hidden) { if (was) { hold(); $('#as-is').focus({ preventScroll: true }) } } else if (!frame) load()
+    else if (!was && !covered()) frame.focus()
+  }
+  async function enter() {
+    if (busy || playing) return
+    spot = scrollY; playing = true; busy = true; root.classList.add('playing'); start.disabled = true; told.textContent = W.loading
+    // The way back on a phone leaves the game, not the page; a swipe from the edge must not cost the run.
+    if (!history.state?.fold) history.pushState({ fold: 1 }, '')
+    deck.classList.remove('away'); if (frame) gate.remove(); else fetch(stage.dataset.game).catch(() => {})
+    await grow(); busy = false; start.disabled = false; if (!playing) return void small()
+    fit()
+  }
+  function out() {
+    if (!playing) return
+    playing = false; hold(); turn.hidden = true; fell.hidden = true; root.classList.remove('playing'); deck.classList.add('away'); if (!gate.isConnected) stage.append(gate); start.disabled = false; told.textContent = ''
+    small(); scrollTo({ top: spot, behavior: 'instant' }); start.focus({ preventScroll: true })
+  }
+  const leave = () => { out(); if (history.state?.fold) history.back() }
+  if (history.state?.fold) history.replaceState(null, '')
+  if (touch) {
+    addEventListener('popstate', out); addEventListener('resize', fit); visualViewport?.addEventListener('resize', fit); new ResizeObserver(fit).observe(stage)
+    for (const name of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(name, () => { if (playing && !busy && !filled()) hold(); fit() })
+    screen.orientation?.addEventListener?.('change', () => { if (playing) hold() }); document.addEventListener('visibilitychange', () => { if (document.hidden && playing) hold() })
+    more.addEventListener('click', () => { const on = menu.hidden; hold(); if (!on) return void frame?.focus(); menu.hidden = false; more.setAttribute('aria-expanded', 'true') })
+    // A touch on the game shuts the list: the game takes the focus.
+    addEventListener('blur', () => { if (document.activeElement === frame && !menu.hidden) { menu.hidden = true; more.setAttribute('aria-expanded', 'false') } })
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !menu.hidden) { hold(); more.focus() } })
+    // Sideways without the phone turning: out of a full screen that would not turn, as the game's makers advise; the list has the way back into it.
+    $('#as-is').addEventListener('click', async () => { flat = true; busy = true; await small(); busy = false; fit() })
+    for (const b of document.querySelectorAll('.leave')) b.addEventListener('click', leave)
+    const big = $('#big'); if (!ask || quark) big.hidden = true
+    big.addEventListener('click', async () => { hold(); if (filled()) return void small(); busy = true; await grow(); busy = false; fit() })
+    for (const name of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(name, () => { big.textContent = filled() ? W.unfull : W.full })
+    // Offering to install is left to the browser's own menu; it does not pop up here.
+    addEventListener('beforeinstallprompt', (e) => e.preventDefault())
+  }
   // The game being played and an unsent draft can belong to different runs: `active` is the game, `run` is what goes with the feedback.
   function snapshot() {
     if (!frame || !active || ended || pinned) return Promise.resolve()
@@ -74,11 +139,12 @@
   const keep = () => { tie(); left(); store('localStorage', (s) => s.setItem(KEY, JSON.stringify([text.value, stuck.value, form.again.value, run]))) }
   const draft = store('localStorage', (s) => JSON.parse(s.getItem(KEY))); if (draft) { text.value = draft[0] ?? ''; stuck.value = draft[1] ?? ''; if (draft[2]) form.again.value = draft[2]; if (draft[3]?.version === W.version) { run = draft[3]; tie() } }
   form.addEventListener('input', () => { result.textContent = ''; keep() }); left()
-  const open = async () => { if (document.fullscreenElement) await document.exitFullscreen().catch(() => {}); fell.hidden = true; await snapshot(); if (say.open) return; shown(); form.hidden = false; done.hidden = true; opened.at = performance.now(); say.showModal(); text.focus() }
+  let grown = false
+  const open = async () => { grown = touch && playing && Boolean(filled()); if (touch) { if (playing) hold(); await small() } else if (document.fullscreenElement) await document.exitFullscreen().catch(() => {}); fell.hidden = true; await snapshot(); if (say.open) return; shown(); form.hidden = false; done.hidden = true; opened.at = performance.now(); say.showModal(); text.focus() }
   for (const b of document.querySelectorAll('.write')) b.addEventListener('click', open)
   $('#fell-no').addEventListener('click', () => { fell.hidden = true; frame?.focus() })
   for (const b of say.querySelectorAll('.shut')) b.addEventListener('click', () => say.close())
-  say.addEventListener('close', () => { if (!pinned && active) run = active; frame?.focus() })
+  say.addEventListener('close', async () => { if (!pinned && active) run = active; if (!touch) return void frame?.focus(); if (playing && grown) { busy = true; await grow(); busy = false } fit(); if (playing && turn.hidden) frame?.focus() })
   $('#more').addEventListener('click', () => { if (active) run = active; shown(); form.hidden = false; done.hidden = true; opened.at = performance.now(); text.focus() })
   $('#copy').addEventListener('click', async (e) => {
     const all = [text.value, stuck.value].filter(Boolean).join('\n\n'); let ok = true

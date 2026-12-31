@@ -3,12 +3,14 @@
   const calm = matchMedia('(prefers-reduced-motion: reduce)'), all = (q) => [...document.querySelectorAll(q)]
   // Opened straight from the disk there is no server to find index.html.
   if (location.protocol === 'file:') for (const a of all('a[href]')) { const h = a.getAttribute('href'), [path, mark] = h.split('#'); if (!/^\w+:/.test(h) && path.endsWith('/')) a.setAttribute('href', `${path}index.html${mark ? `#${mark}` : ''}`) }
+  // On a phone's own line, a very slow one or with data saving on, the film waits to be asked for; not every browser tells.
+  const line = navigator.connection, dear = matchMedia('(pointer: coarse)').matches && Boolean(line && (line.saveData || line.type === 'cellular' || /2g/.test(line.effectiveType ?? '')))
   for (const video of all('video[data-src]')) {
-    const button = video.closest('figure').querySelector('.hold'); let held = calm.matches, seen = false
-    const show = () => { button.textContent = held ? button.dataset.go : button.dataset.stop; button.hidden = false; if (!held && seen) { if (!video.src) video.src = matchMedia('(max-width: 860px)').matches ? video.dataset.small : video.dataset.src; video.play().catch(() => {}) } else video.pause() }
+    const button = video.closest('figure').querySelector('.hold'); let held = calm.matches || dear, seen = false
+    const show = () => { button.textContent = held ? button.dataset.go : button.dataset.stop; button.hidden = false; if (!held && seen) { if (!video.src) video.src = matchMedia('(max-width: 700px), (max-height: 500px)').matches ? video.dataset.phone : matchMedia('(max-width: 860px)').matches ? video.dataset.small : video.dataset.src; video.play().catch(() => {}) } else video.pause() }
     button.addEventListener('click', () => { held = !held; if (!held) seen = true; show() })
-    calm.addEventListener('change', () => { held = calm.matches; show() })
-    new IntersectionObserver(([e]) => { seen = e.isIntersecting; show() }, { threshold: 0.25 }).observe(video); show()
+    calm.addEventListener('change', () => { held = calm.matches || dear; show() })
+    new IntersectionObserver((all) => { seen = all.at(-1).isIntersecting; show() }, { threshold: 0.25 }).observe(video); show()
   }
   // What would spoil a first run is not in the page: it is asked for here, and only after a fall in this browser.
   const later = document.querySelector('.later')

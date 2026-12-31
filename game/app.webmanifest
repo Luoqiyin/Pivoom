@@ -1,0 +1,33 @@
+{
+ "name": "翻界：乱兵谱",
+ "short_name": "翻界",
+ "description": "能在俯视和横版两个视角之间切换，把武器和世界拆开再融合。试玩版，网页打开就能玩。",
+ "lang": "zh-CN",
+ "id": "/game/",
+ "start_url": "play/",
+ "scope": "./",
+ "display": "fullscreen",
+ "orientation": "landscape",
+ "background_color": "#0e0c19",
+ "theme_color": "#0e0c19",
+ "icons": [
+  {
+   "src": "icon-192.png",
+   "sizes": "192x192",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "icon-round.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "maskable"
+  }
+ ]
+}

@@ -336,3 +336,5 @@ tbody th { font-weight: 650; }
 }
 @media print { .themes, .top nav, .swap, .draft { display: none; } }
 :lang(zh) thead th { white-space: nowrap; }
+.ways { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px; margin-top: 22px; }
+.ways a { display: inline-flex; align-items: center; min-height: 44px; }
